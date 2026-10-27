@@ -1,0 +1,298 @@
+# socratic-mind
+
+**Socratic Argument Engine & Critical Thinking Gym.** socratic-mind trains critical thinking by acting as an intellectual adversary instead of an agreeable chatbot: the user states a thesis about a dilemma, and the system challenges it, names logical fallacies from a fixed list, and guides the user through exactly three Socratic turns that end in a structured synthesis report. The full project has three services: a Streamlit frontend, a FastAPI backend that owns the database and the session state machine, and an internal AI service.
+
+> **EX1 scope: this repository currently contains the backend only.** There is no frontend and no AI service yet. EX1 is a CRUD API for dilemmas and Socratic sessions, with Pydantic validation, persistent SQLite storage, automated tests and a Dockerfile.
+
+## Contents
+
+- [Prerequisites](#prerequisites)
+- [Get the code](#get-the-code)
+- [Run locally](#run-locally)
+- [Run with Docker](#run-with-docker)
+- [Configuration: DATABASE_URL](#configuration-database_url)
+- [API](#api)
+- [Rules you might not expect](#rules-you-might-not-expect)
+- [Project layout](#project-layout)
+- [Open-source contributions](#open-source-contributions)
+- [AI-use note](#ai-use-note)
+
+## Prerequisites
+
+| Tool | Used for | Install |
+|---|---|---|
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python, dependencies, running the app and tests locally | `brew install uv` or `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| [Docker](https://docs.docker.com/get-docker/) | Building and running the container (Docker Desktop must be **running**) | Docker Desktop or Docker Engine |
+| git, curl | Cloning and calling the API | Usually preinstalled on macOS and Linux |
+
+You do not need to install Python yourself. The project needs Python 3.12 or newer, and `uv sync` downloads a suitable version if none is installed.
+
+## Get the code
+
+```bash
+git clone https://github.com/EASS-PART-A-2026-X/socratic-mind.git
+cd socratic-mind/backend
+```
+
+**All commands below are run from the `backend/` folder.**
+
+## Run locally
+
+```bash
+# 1. Install the exact locked dependencies (including dev tools) into backend/.venv
+uv sync
+
+# 2. Start the API on http://127.0.0.1:8000 (Ctrl+C to stop)
+uv run uvicorn app.main:app --reload
+```
+
+On startup the app creates the database file `backend/data/app.db` and seeds 4 example dilemmas. Restarting doesn't duplicate them.
+
+In a second terminal:
+
+```bash
+curl -sS localhost:8000/health
+# {"status":"ok"}
+```
+
+Interactive API docs are at http://127.0.0.1:8000/docs.
+
+### Tests and code quality
+
+```bash
+uv run pytest                 # 60 tests
+uv run ruff check .           # lint
+uv run ruff format --check .  # formatting
+```
+
+The tests don't need the server running. Each test uses its own in-memory SQLite database, so they never touch `data/app.db` or the Docker volume. The restart test is the exception: it needs a real file, so it uses a temporary SQLite file that pytest deletes afterwards.
+
+## Run with Docker
+
+> Local and Docker both use port 8000. **Stop the local server (Ctrl+C) before starting the container.**
+
+```bash
+# Build the image (dependencies from uv.lock, without dev tools)
+docker build -t socratic-mind-backend .
+
+# Remove any old container with this name (no output if there is none)
+docker rm -f backend
+
+# Run it: port 8000 on localhost only, database on the named volume "backend-data"
+docker run -d --name backend -p 127.0.0.1:8000:8000 -v backend-data:/app/data socratic-mind-backend
+
+# Check health (retries while the server starts)
+curl -sS --retry 10 --retry-all-errors --retry-delay 1 localhost:8000/health
+# {"status":"ok"}
+
+# The app runs as a non-root user
+docker exec backend id
+# uid=10001(appuser) gid=10001(appuser) groups=10001(appuser)
+```
+
+You may see `curl: (52) Empty reply from server` once before `{"status":"ok"}`. That is the first retry arriving before the server is ready, and it's harmless.
+
+### Check that data survives removing the container
+
+The SQLite file lives in the named volume `backend-data`, not in the container. Removing the container doesn't remove the volume.
+
+```bash
+# 1. Create a dilemma
+curl -sS -X POST localhost:8000/dilemmas -H 'Content-Type: application/json' \
+  -d '{"title":"Persistence check","prompt":"Will this survive docker rm?","category":"test"}'
+
+# 2. Remove the container completely, then start a new one with the same volume
+docker rm -f backend
+docker run -d --name backend -p 127.0.0.1:8000:8000 -v backend-data:/app/data socratic-mind-backend
+
+# 3. The dilemma is still listed
+curl -sS --retry 10 --retry-all-errors --retry-delay 1 localhost:8000/dilemmas
+```
+
+### Clean up
+
+```bash
+docker rm -f backend             # stop and remove the container (data is kept)
+docker volume rm backend-data    # delete the data permanently
+```
+
+## Configuration: DATABASE_URL
+
+`DATABASE_URL` is the only setting. It's a SQLAlchemy database URL that tells the backend where to store its data. The app creates the folder for a SQLite file if it doesn't exist.
+
+| Where | Value | Database file |
+|---|---|---|
+| Local (default in the code) | `sqlite:///data/app.db` | `backend/data/app.db`. The path is relative to the folder you start the app from, so start it from `backend/`. |
+| Docker (set in the Dockerfile) | `sqlite:////app/data/app.db` | `/app/data/app.db`, inside the `backend-data` volume. Four slashes means an absolute path. |
+
+The app reads the **environment variable** only. It doesn't load a `.env` file by itself. [`.env.example`](.env.example) at the repo root shows the variable and its default. To use it:
+
+```bash
+cp ../.env.example ../.env                                      # then edit ../.env if you want
+uv run --env-file ../.env uvicorn app.main:app --reload         # local
+DATABASE_URL=sqlite:///data/other.db uv run uvicorn app.main:app  # or a one-off override
+```
+
+In Docker, keep the database under `/app/data`. That folder is the volume, and it's the only place the non-root user is allowed to write.
+
+## API
+
+Base URL: `http://127.0.0.1:8000`. Requests and responses are JSON.
+
+| Method | Path | What it does | Success |
+|---|---|---|---|
+| GET | `/health` | Liveness check, returns `{"status":"ok"}` | 200 |
+| POST | `/dilemmas` | Create a dilemma | 201 |
+| GET | `/dilemmas` | List all dilemmas, by id | 200 |
+| GET | `/dilemmas/{id}` | Get one dilemma | 200 |
+| PATCH | `/dilemmas/{id}` | Change some fields of a dilemma | 200 |
+| DELETE | `/dilemmas/{id}` | Delete a dilemma that has no sessions | 204 |
+| POST | `/sessions` | Start a session for a dilemma (state `TURN_1`) | 201 |
+| GET | `/sessions` | List all sessions, by id | 200 |
+| GET | `/sessions/{id}` | Get one session | 200 |
+| PATCH | `/sessions/{id}` | Edit the thesis and/or advance the state one step | 200 |
+| DELETE | `/sessions/{id}` | Delete a session | 204 |
+
+### Fields
+
+| Resource | Field | Rules |
+|---|---|---|
+| Dilemma | `id` | Set by the server |
+| | `title` | Required, 1–120 characters |
+| | `prompt` | Required, not empty |
+| | `category` | Required, 1–50 characters (free text, e.g. `ethics`) |
+| Session | `id` | Set by the server |
+| | `dilemma_id` | Required on create, must be an existing dilemma, can't be changed |
+| | `thesis` | Required, not empty |
+| | `state` | `TURN_1` → `TURN_2` → `TURN_3` → `COMPLETED`. Always starts at `TURN_1`. |
+| | `created_at` | Set by the server (UTC), can't be changed |
+
+Leading and trailing spaces are removed from text fields, so `"   "` counts as empty.
+
+### Examples
+
+These run in order on a **fresh** database, which has the 4 seed dilemmas with ids 1–4, so the new dilemma gets id 5 and the new session id 1. On an existing database, use the ids returned by the create calls. `-w` prints the HTTP status code after each response.
+
+**Dilemmas**
+
+```bash
+# Create → 201
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/dilemmas \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Is honesty always good?","prompt":"Should you tell a painful truth when a kind lie would spare someone?","category":"ethics"}'
+
+# List → 200
+curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/dilemmas
+
+# Read one → 200
+curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/dilemmas/5
+
+# Update only the title → 200
+curl -sS -w '\nHTTP %{http_code}\n' -X PATCH localhost:8000/dilemmas/5 \
+  -H 'Content-Type: application/json' -d '{"title":"Is honesty always the best policy?"}'
+```
+
+**Sessions**
+
+```bash
+# Create (starts at TURN_1) → 201
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/sessions \
+  -H 'Content-Type: application/json' \
+  -d '{"dilemma_id":5,"thesis":"Honesty is always right because trust depends on it."}'
+
+# List → 200, read one → 200
+curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/sessions
+curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/sessions/1
+
+# Advance one step, TURN_1 → TURN_2 → 200
+curl -sS -w '\nHTTP %{http_code}\n' -X PATCH localhost:8000/sessions/1 \
+  -H 'Content-Type: application/json' -d '{"state":"TURN_2"}'
+```
+
+**Delete** (the session first, because a dilemma with sessions can't be deleted)
+
+```bash
+curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/sessions/1   # → 204
+curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5   # → 204
+```
+
+## Rules you might not expect
+
+| Situation | Status | Example |
+|---|---|---|
+| The id doesn't exist (GET, PATCH or DELETE) | **404** | `GET /dilemmas/999` |
+| Invalid input: missing or empty field, title over 120 characters, wrong type, unknown state such as `TURN_4` | **422** | `POST /dilemmas` with `"title": ""` |
+| A field the client may not set: `id`, `state` on create, `dilemma_id` or `created_at` on update | **422** | `POST /sessions` with `"state": "COMPLETED"` |
+| `null` in a PATCH body (leave a field out to keep it unchanged) | **422** | `PATCH /dilemmas/1` with `{"title": null}` |
+| A session pointing to a dilemma that doesn't exist | **422** | `POST /sessions` with `"dilemma_id": 999` |
+| Deleting a dilemma that still has sessions | **409** | Delete its sessions first |
+| A session state that skips a step | **409** | `TURN_1` → `TURN_3` |
+| A session state that goes backwards or stays the same | **409** | `TURN_2` → `TURN_1` |
+| Any change to a `COMPLETED` session, including editing the thesis | **409** | `PATCH` with `{"thesis": "..."}` |
+| Deleted seed dilemma | — | Seeding matches on title, so a deleted seed dilemma is added back on the next restart |
+
+To try the errors (after the create examples above, before deleting):
+
+```bash
+curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/dilemmas/999                     # 404
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/sessions \
+  -H 'Content-Type: application/json' -d '{"dilemma_id":999,"thesis":"x"}'           # 422
+curl -sS -w '\nHTTP %{http_code}\n' -X PATCH localhost:8000/sessions/1 \
+  -H 'Content-Type: application/json' -d '{"state":"COMPLETED"}'                     # 409 (skips TURN_3)
+curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5             # 409 (has a session)
+```
+
+## Project layout
+
+```
+.
+├── README.md
+├── .env.example
+├── proposal.md                 # full project proposal
+└── backend/
+    ├── Dockerfile
+    ├── .dockerignore
+    ├── pyproject.toml          # dependencies, pytest and ruff settings
+    ├── uv.lock                 # exact locked versions
+    ├── app/
+    │   ├── main.py             # app factory, startup (tables + seed), /health
+    │   ├── db.py               # DATABASE_URL, engine, DB session dependency
+    │   ├── models.py           # tables and request validation
+    │   ├── seed.py             # the 4 seed dilemmas
+    │   └── routers/
+    │       ├── dilemmas.py
+    │       └── sessions.py     # includes the one-step state rule
+    └── tests/
+        ├── conftest.py         # in-memory app fixture
+        ├── test_dilemmas.py
+        ├── test_sessions.py
+        └── test_persistence.py # restart and DATABASE_URL tests
+```
+
+## Open-source contributions
+
+| Student name and GitHub handle | Official repository | License URL | Star count and date checked | PR URL | Contribution summary | Merge evidence |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+## AI-use note
+**Tools:** Claude Code (wrote the code, tests, Dockerfile and README from my work orders),
+Claude chat and Gemini (reviewed my project idea and proposal against the course requirements).
+I went back and forth between Claude and Gemini, comparing their feedback on each version
+of the proposal, to arrive at the design that fit the requirements best.
+
+**What I asked for:** a review of whether my project idea fits the EASS three-service
+requirements; help refining the proposal (fixed fallacy enum, 3-turn state machine,
+separating CI tests from model evaluation); three work orders for Claude Code covering
+the CRUD API with tests, the backend Dockerfile, and the README with .env.example;
+and help with git, GitHub and pull requests.
+
+**What I changed or rejected:** I rejected a design with a fourth background-worker
+service and free-text fallacy labels, and kept a fixed enum and three services. After
+reviewing the generated code, I asked to enforce one-step state transitions, lock
+dependencies with uv.lock, add ruff, switch the test client to httpx2, and use
+Python 3.14 in the image to match my local environment.
+
+**How I verified it:** ran `uv run pytest` (60 passed), `uv run ruff check .` and
+`uv run ruff format --check .`, built and ran the Docker image, checked that it runs
+as uid 10001, and confirmed a dilemma survived removing and restarting the container.
