@@ -276,6 +276,12 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
 | Roni (@r0nik123) | https://github.com/JuliaLang/julia | https://github.com/JuliaLang/julia/blob/master/LICENSE.md | 49,230 (checked 2026-10-31) | https://github.com/JuliaLang/julia/pull/64497 | Docs: clarified that the Bézout coefficient bounds in the `gcdx` docstring use non-strict inequalities when \|a\| or \|b\| equals the gcd (fixes #64141) | Merged 2026-10-30 into `master`, merge commit [f78c708](https://github.com/JuliaLang/julia/commit/f78c708381df6e92e73c88446477ebe7a33ef123) |
 | Roni (@r0nik123) | https://github.com/Automattic/harper | https://github.com/Automattic/harper/blob/master/LICENSE | 17,305 (checked 2026-10-31, the day the PR was opened) | https://github.com/Automattic/harper/pull/4767 | Docs: added the missing frontmatter `title` to the Weir language docs page so it matches the other docs pages and is indexed for site search (fixes #4742) | Open, awaiting review |
 
+### Other contributions (not counted toward the requirement)
+
+| Repository | PR URL | Contribution summary | Status |
+|---|---|---|---|
+| https://github.com/repowise-dev/repowise (8,065 stars, checked 2026-10-31) | https://github.com/repowise-dev/repowise/pull/5019 | CLI: `decision add` now shows the missing required flags with a one-line command example instead of prompt text when it runs non-interactively, with a test (closes #5002) | Merged 2026-10-31 into `main`, merge commit [9a51b43](https://github.com/repowise-dev/repowise/commit/9a51b43db2711f4a28352fe9d3023e58f33cab9c) |
+
 ## AI-use note
 **Tools:** Claude Code (wrote the code, tests, Dockerfile and README from my work orders),
 Claude chat and Gemini (reviewed my project idea and proposal against the course requirements).
