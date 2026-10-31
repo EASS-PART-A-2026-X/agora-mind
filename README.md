@@ -273,7 +273,7 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
 
 | Student name and GitHub handle | Official repository | License URL | Star count and date checked | PR URL | Contribution summary | Merge evidence |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| Roni (@r0nik123) | https://github.com/JuliaLang/julia | https://github.com/JuliaLang/julia/blob/master/LICENSE.md | 49,230 (checked 2026-10-31) | https://github.com/JuliaLang/julia/pull/64497 | Docs: clarified that the Bézout coefficient bounds in the `gcdx` docstring use non-strict inequalities when \|a\| or \|b\| equals the gcd (fixes #64141) | Merged 2026-10-30 into `master`, merge commit [f78c708](https://github.com/JuliaLang/julia/commit/f78c708381df6e92e73c88446477ebe7a33ef123) |
 
 ## AI-use note
 **Tools:** Claude Code (wrote the code, tests, Dockerfile and README from my work orders),
