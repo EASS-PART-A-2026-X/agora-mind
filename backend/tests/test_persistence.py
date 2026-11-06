@@ -4,9 +4,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, SQLModel
 
+from app.db import make_engine
 from app.main import create_app
-from app.seed import SEED_DILEMMAS
+from app.models import DilemmaCreate, SocraticSession
+from app.seed import SEED_DILEMMAS, seed_dilemmas
 
 
 def test_data_survives_restart(tmp_path: Path) -> None:
@@ -42,3 +46,24 @@ def test_database_url_from_environment(
         assert client.get("/health").status_code == 200
 
     assert db_file.exists()
+
+
+def test_seed_is_valid_and_idempotent(tmp_path: Path) -> None:
+    for row in SEED_DILEMMAS:
+        DilemmaCreate.model_validate(row)
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'seed.db'}")
+    SQLModel.metadata.create_all(engine)
+    assert seed_dilemmas(engine) == len(SEED_DILEMMAS)
+    assert seed_dilemmas(engine) == 0
+    engine.dispose()
+
+
+def test_database_enforces_foreign_keys(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'fk.db'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(SocraticSession(dilemma_id=999, thesis="Orphan"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+    engine.dispose()

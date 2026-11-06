@@ -46,7 +46,7 @@ uv sync
 uv run uvicorn app.main:app --reload
 ```
 
-On startup the app creates the database file `backend/data/app.db` and seeds 4 example dilemmas. Restarting doesn't duplicate them.
+On startup the app creates the database file `backend/data/app.db` and seeds 4 example dilemmas, validated like any POST body. Restarting doesn't duplicate them.
 
 In a second terminal:
 
@@ -60,12 +60,12 @@ Interactive API docs are at http://127.0.0.1:8000/docs.
 ### Tests and code quality
 
 ```bash
-uv run pytest                 # 60 tests
+uv run pytest                 # 62 tests
 uv run ruff check .           # lint
 uv run ruff format --check .  # formatting
 ```
 
-The tests don't need the server running. Each test uses its own in-memory SQLite database, so they never touch `data/app.db` or the Docker volume. The restart test is the exception: it needs a real file, so it uses a temporary SQLite file that pytest deletes afterwards.
+The tests don't need the server running. Each test uses its own in-memory SQLite database, so they never touch `data/app.db` or the Docker volume. The tests in `test_persistence.py` are the exception: they need a real file, so they use a temporary SQLite file that pytest deletes afterwards.
 
 ## Run with Docker
 
@@ -266,7 +266,7 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
         ├── conftest.py         # in-memory app fixture
         ├── test_dilemmas.py
         ├── test_sessions.py
-        └── test_persistence.py # restart and DATABASE_URL tests
+        └── test_persistence.py # restart, DATABASE_URL, seed and foreign-key tests
 ```
 
 ## Open-source contributions
@@ -300,6 +300,6 @@ reviewing the generated code, I asked to enforce one-step state transitions, loc
 dependencies with uv.lock, add ruff, switch the test client to httpx2, and use
 Python 3.14 in the image to match my local environment.
 
-**How I verified it:** ran `uv run pytest` (60 passed), `uv run ruff check .` and
+**How I verified it:** ran `uv run pytest` (62 passed), `uv run ruff check .` and
 `uv run ruff format --check .`, built and ran the Docker image, checked that it runs
 as uid 10001, and confirmed a dilemma survived removing and restarting the container.

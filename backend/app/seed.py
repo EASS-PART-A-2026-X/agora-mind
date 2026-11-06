@@ -1,7 +1,7 @@
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
-from app.models import Dilemma
+from app.models import Dilemma, DilemmaCreate
 
 SEED_DILEMMAS: list[dict[str, str]] = [
     {
@@ -35,8 +35,12 @@ def seed_dilemmas(engine: Engine) -> int:
     """Insert seed dilemmas whose title is missing. Returns how many were added."""
     with Session(engine) as db:
         existing = set(db.exec(select(Dilemma.title)).all())
+        # Table models don't validate, so seed rows go through the create schema
+        # like any POST body.
         new = [
-            Dilemma(**data) for data in SEED_DILEMMAS if data["title"] not in existing
+            Dilemma(**DilemmaCreate.model_validate(data).model_dump())
+            for data in SEED_DILEMMAS
+            if data["title"] not in existing
         ]
         db.add_all(new)
         db.commit()
