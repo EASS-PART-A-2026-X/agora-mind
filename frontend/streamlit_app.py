@@ -31,6 +31,17 @@ def show_error(exc: api.HTTPStatusError) -> None:
         st.error(f"The backend returned {exc.response.status_code}.")
 
 
+# The backend owns the state machine. These only turn a state into a label
+# and name the one next state to ask for; the backend decides if it is allowed.
+PROGRESS = {
+    "TURN_1": "Turn 1 of 3",
+    "TURN_2": "Turn 2 of 3",
+    "TURN_3": "Turn 3 of 3",
+    "COMPLETED": "Completed",
+}
+NEXT_STATE = {"TURN_1": "TURN_2", "TURN_2": "TURN_3", "TURN_3": "COMPLETED"}
+
+
 def dilemma_fields(key: str, dilemma: dict | None = None) -> dict:
     """Draw the dilemma inputs; return exactly the fields the API accepts."""
     d = dilemma or {}
@@ -58,8 +69,12 @@ if notice := st.session_state.pop("notice", None):
     st.success(notice)
 
 dilemmas = api.list_dilemmas()
+sessions = api.list_sessions()
+titles = {d["id"]: d["title"] for d in dilemmas}
 
-browse, add = st.tabs(["Dilemmas", "Add a dilemma"])
+browse, add, session_tab, start = st.tabs(
+    ["Dilemmas", "Add a dilemma", "Sessions", "Start a session"]
+)
 
 with browse:
     for dilemma in dilemmas:
@@ -108,3 +123,69 @@ with add, st.form("add-dilemma", clear_on_submit=True):
                 show_error(exc)
             else:
                 notify(f"Added {plain(created['title'])}.")
+
+with session_tab:
+    for session in sessions:
+        sid = session["id"]
+        state = session["state"]
+        progress = PROGRESS[state]
+        title = titles.get(session["dilemma_id"], f"dilemma {session['dilemma_id']}")
+        with st.expander(f"Session {sid} · {plain(title)} · {progress}"):
+            with st.form(f"session-{sid}"):
+                if state == "COMPLETED":
+                    st.markdown(plain(session["thesis"]))
+                    save = advance = False
+                    delete = st.form_submit_button(
+                        "Delete session", key=f"session-{sid}-delete", width="stretch"
+                    )
+                else:
+                    thesis = st.text_area(
+                        "Thesis", value=session["thesis"], key=f"session-{sid}-thesis"
+                    )
+                    save_col, next_col, delete_col = st.columns(3)
+                    save = save_col.form_submit_button(
+                        "Save thesis", key=f"session-{sid}-save", width="stretch"
+                    )
+                    advance = next_col.form_submit_button(
+                        "Next turn", key=f"session-{sid}-next", width="stretch"
+                    )
+                    delete = delete_col.form_submit_button(
+                        "Delete session", key=f"session-{sid}-delete", width="stretch"
+                    )
+                try:
+                    if save:
+                        api.update_session(sid, thesis=thesis)
+                        notify(f"Saved the thesis of session {sid}.")
+                    if advance:
+                        moved = api.update_session(sid, state=NEXT_STATE[state])
+                        notify(f"Session {sid}: {PROGRESS[moved['state']]}.")
+                    if delete:
+                        api.delete_session(sid)
+                        notify(f"Deleted session {sid}.")
+                except api.HTTPStatusError as exc:
+                    show_error(exc)
+
+with start, st.form("start-session"):
+    # New keys after each created session give an empty form; a rejected
+    # submit keeps the same keys, so the typed thesis stays.
+    version = st.session_state.setdefault("start_version", 0)
+    dilemma_id = st.selectbox(
+        "Dilemma",
+        options=list(titles),
+        format_func=titles.get,
+        key=f"start-{version}-dilemma",
+    )
+    thesis = st.text_area("Your thesis", key=f"start-{version}-thesis")
+    if st.form_submit_button(
+        "Start session", key="start-session-submit", width="stretch"
+    ):
+        if not thesis.strip():
+            st.warning("Write your thesis before starting.")
+        else:
+            try:
+                created = api.create_session(dilemma_id, thesis)
+            except api.HTTPStatusError as exc:
+                show_error(exc)
+            else:
+                st.session_state["start_version"] = version + 1
+                notify(f"Started session {created['id']}.")
