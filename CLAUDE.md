@@ -1,8 +1,8 @@
 # socratic-mind
 
-Course project (EASS, three services). Today the repo has the backend only.
-EX2 adds a Streamlit frontend in `frontend/`. The AI service is EX3 and is out
-of scope for now.
+Course project (EASS, three services). The repo has the backend in
+`backend/` and the EX2 Streamlit frontend in `frontend/`. The AI service is
+EX3 and is out of scope for now.
 
 ## How to work here
 

@@ -365,7 +365,7 @@ def turn_markers(state: str) -> str:
     """Markdown for the three turns, built only from the session state.
 
     Shape and words carry the meaning, color only repeats it: ✓ done,
-    ◉ ... (now) current in terracotta, ○ still to come; all olive when completed.
+    ◉ ... (now) current in lamp gold, ○ still to come; all olive when completed.
     """
     if state == "COMPLETED":
         return ":green-badge[" + " · ".join(f"✓ {n}" for n in ROMAN) + " · Completed]"

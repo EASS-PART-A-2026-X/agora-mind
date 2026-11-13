@@ -3,6 +3,8 @@
 **Socratic Argument Engine & Critical Thinking Gym.** socratic-mind trains critical thinking by acting as an intellectual adversary instead of an agreeable chatbot: the user states a thesis about a dilemma, and the system challenges it, names logical fallacies from a fixed list, and guides the user through exactly three Socratic turns that end in a structured synthesis report. The full project has three services: a Streamlit frontend, a FastAPI backend that owns the database and the session state machine, and an internal AI service.
 
 > **EX2 scope: this repository contains the backend and the frontend.** There is no AI service yet. The backend (EX1) is a CRUD API for dilemmas and Socratic sessions, with Pydantic validation, persistent SQLite storage, automated tests and a Dockerfile. The frontend (EX2) is a Streamlit page that lists, adds, edits and deletes dilemmas, and starts, advances and deletes sessions, reaching data only through the backend's HTTP API.
+>
+> In EX2, **Next turn** only moves a session one step through the state machine; the Socratic questions arrive with the AI service in EX3.
 
 Streamlit fits this product because its UI is a handful of forms and lists that can be built in plain Python without writing any JavaScript. The cost is that every click reruns the whole script, so the page reloads both lists on each interaction, and text typed into a form exists only in the browser until it is submitted.
 
@@ -166,7 +168,9 @@ The frontend finds the backend through the environment variable `BACKEND_URL`, d
 BACKEND_URL=http://localhost:9000 uv run streamlit run streamlit_app.py
 ```
 
-The page shows a **Refresh** button under the heading. It only reloads the data, in the same browser session. If the backend is down or answers with an error, the page shows a sentence saying what happened and what to do next, never a traceback.
+The page uses a dark "agora at dusk" theme, and each session shows its three turns as ✓ done, ◉ now and ○ to come, with an olive badge once it is completed. The theme loads its fonts (GFS Didot and Alegreya) from Google Fonts, so without internet access the page falls back to a standard serif font.
+
+The page shows a **Refresh** button near the top. It only reloads the data, in the same browser session. If the backend is down or answers with an error, the page shows a sentence saying what happened and what to do next, never a traceback.
 
 ## Test the frontend
 
@@ -215,6 +219,11 @@ Start the backend and the frontend as in [Run the frontend](#run-the-frontend), 
 5. Open the **Start a session** tab. Your thesis is still in the box.
 
 The draft is kept only once **Start session** has been pressed. A Streamlit form sends its text to the server only on submit, so a thesis typed and never submitted is lost if you press Refresh while the backend is down.
+
+**Invalid input is explained in words**
+
+1. Open the **Add a dilemma** tab. Type a title and a category, and leave **Prompt** empty.
+2. Press **Add dilemma**. The page shows `Please fix: prompt: String should have at least 1 character`, which names the field, and no dilemma is added.
 
 ## API
 
@@ -335,7 +344,7 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
 │   ├── pyproject.toml          # dependencies, pytest and ruff settings
 │   ├── uv.lock                 # exact locked versions
 │   ├── .python-version         # 3.14
-│   ├── .streamlit/config.toml  # headless, localhost only, no usage stats
+│   ├── .streamlit/config.toml  # headless, localhost only, no usage stats, night theme colors and fonts
 │   ├── streamlit_app.py        # the page: tabs, forms, messages
 │   ├── api.py                  # the only file that talks HTTP: BACKEND_URL, timeout, errors
 │   ├── tests/
@@ -378,7 +387,9 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
 
 ## AI-use note
 **Tools:** Claude Code (wrote the code, tests, Dockerfile and README from my work orders),
-Claude chat and Gemini (reviewed my project idea and proposal against the course requirements).
+Claude chat and Gemini (reviewed my project idea and proposal against the course requirements;
+in EX2, Claude chat also proposed the visual design and reviewed the frontend against
+CLAUDE.md and the course pages).
 I went back and forth between Claude and Gemini, comparing their feedback on each version
 of the proposal, to arrive at the design that fit the requirements best.
 
@@ -405,7 +416,9 @@ then one work order per step for Claude Code: the `frontend/` uv project and `ap
 the dilemma tabs; edit and delete; the session tabs; AppTest, respx and boundary tests
 written against the UI contract before the error states existed; the error boundary in
 `api.py` and the four page states; keeping the start-session thesis across a stopped
-backend; a Playwright end-to-end test; and this README section.
+backend; a Playwright end-to-end test; this README section; and a night theme ("the agora at
+dusk": an inline-SVG sky, a Greek key border, an owl emblem and olive dividers, with colors
+and fonts in config.toml).
 
 **What I changed or rejected:** I added the contract gaps the check found (extra keys in
 422 errors, 422 for a non-integer id in the path, body checked before 404/409, `Z` on
@@ -413,5 +426,17 @@ backend; a Playwright end-to-end test; and this README section.
 rules forbid, so I chose to re-export the error class from `api.py` instead. When AppTest
 could not reproduce the lost thesis draft, I asked for a stop instead of a workaround,
 and the loss was then confirmed and the fix checked in a real browser.
+A theme module proposed in Claude chat broke my CLAUDE.md rules (allowed imports, one
+static CSS string, data-testid selectors, the h1 text), and Claude Code stopped instead of
+applying it. I updated the Design section first and kept the CSS in `streamlit_app.py`.
+After a contrast check I set `greenTextColor`, so olive text stays above 4.5:1.
 
-**How I verified it (EX2):** _to be written._
+**How I verified it (EX2):** on commit `[SHA]` (macOS, Python 3.14, Streamlit 1.67), from
+`frontend/`: `uv run pytest` (14 passed), `uv run ruff check .` and
+`uv run ruff format --check .` (clean), and with both services running,
+`uv run pytest e2e --base-url http://localhost:8501` (1 passed). To check that a test
+catches a real fault, I removed the `try` around the list calls: `test_backend_down`
+failed, and passed again after I restored the code. I followed the three manual checks
+above in the browser. Limits: the AppTest tests use backend replies I wrote by hand, so
+only the e2e test checks the real backend contract, and it covers add, start, reload and
+delete, not edit or the error states.

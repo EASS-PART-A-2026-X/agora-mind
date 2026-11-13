@@ -14,6 +14,9 @@ secondaryBackgroundColor = "#24345C"  # aegean (inputs, expanders)
 textColor = "#ECE6DA"                 # marble
 primaryColor = "#E0B45C"              # lamp gold, the one accent
 greenColor = "#8A9A5B"                # olive; st.success and the completed badge
+# Olive text for st.success, :green[] and the completed badge; keeps 4.5:1 on
+# the derived badge background over night and aegean.
+greenTextColor = "#B5C383"
 
 # "<fallback stack>:<url>". Streamlit 1.67 splits on the first colon: the part
 # before it becomes the CSS font-family, the part after it is the stylesheet
