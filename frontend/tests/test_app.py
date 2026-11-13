@@ -240,3 +240,24 @@ def test_next_turn_409_says_session_moved_on(backend) -> None:
         "This session has already moved on or is completed. "
         "Press Refresh to see where it stands." in texts(at.error)
     )
+
+
+# m
+def test_start_thesis_survives_a_stopped_backend(backend) -> None:
+    at = start_app(backend)
+    by_label(at.text_area, "Your thesis").set_value("My draft")
+
+    down = httpx.ConnectError("refused")
+    backend.get("/dilemmas").mock(side_effect=down)
+    backend.get("/sessions").mock(side_effect=down)
+    post = backend.post("/sessions").mock(side_effect=down)
+    at.button(key="start-session-submit").click().run()
+    assert not at.exception
+    assert len(at.tabs) == 0  # the page stopped; the form was not drawn
+    assert post.call_count == 0
+
+    backend.get("/dilemmas").respond(200, json=[DILEMMA])
+    backend.get("/sessions").respond(200, json=[])
+    at.button(key="refresh").click().run()
+    assert not at.exception
+    assert by_label(at.text_area, "Your thesis").value == "My draft"

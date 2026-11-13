@@ -59,6 +59,13 @@ def dilemma_fields(key: str, dilemma: dict | None = None) -> dict:
 if notice := st.session_state.pop("notice", None):
     st.success(notice)
 
+# Streamlit forgets a widget's value once a run stops before drawing it (as
+# st.stop() does when the backend is down). Copy the start-session thesis to a
+# plain key first, so the form can start from it when it comes back.
+version = st.session_state.setdefault("start_version", 0)
+if f"start-{version}-thesis" in st.session_state:
+    st.session_state["start_draft"] = st.session_state[f"start-{version}-thesis"]
+
 try:
     with st.spinner("Loading dilemmas and sessions..."):
         dilemmas = api.list_dilemmas()
@@ -172,14 +179,17 @@ with start:
         with st.form("start-session"):
             # New keys after each created session give an empty form; a
             # rejected submit keeps the same keys, so the typed thesis stays.
-            version = st.session_state.setdefault("start_version", 0)
             dilemma_id = st.selectbox(
                 "Dilemma",
                 options=list(titles),
                 format_func=titles.get,
                 key=f"start-{version}-dilemma",
             )
-            thesis = st.text_area("Your thesis", key=f"start-{version}-thesis")
+            thesis = st.text_area(
+                "Your thesis",
+                value=st.session_state.get("start_draft", ""),
+                key=f"start-{version}-thesis",
+            )
             if st.form_submit_button(
                 "Start session", key="start-session-submit", width="stretch"
             ):
@@ -192,4 +202,5 @@ with start:
                         st.error(plain(str(exc)))
                     else:
                         st.session_state["start_version"] = version + 1
+                        st.session_state.pop("start_draft", None)
                         notify(f"Started session {created['id']}.")
