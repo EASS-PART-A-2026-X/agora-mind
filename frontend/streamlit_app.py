@@ -6,6 +6,7 @@ import api
 
 st.set_page_config(page_title="socratic-mind")
 st.title("socratic-mind")
+st.button("Refresh", key="refresh")  # a click only reruns the script
 
 MARKDOWN_ESCAPES = str.maketrans({c: "\\" + c for c in string.punctuation})
 
@@ -19,16 +20,6 @@ def notify(message: str) -> None:
     """Keep a success message for the next run, then rerun."""
     st.session_state["notice"] = message
     st.rerun()
-
-
-def show_error(exc: api.HTTPStatusError) -> None:
-    if exc.response.status_code == 422:
-        problems = [
-            f"{err['loc'][-1]}: {err['msg']}" for err in exc.response.json()["detail"]
-        ]
-        st.error(plain("Please fix: " + "; ".join(problems)))
-    else:
-        st.error(f"The backend returned {exc.response.status_code}.")
 
 
 # The backend owns the state machine. These only turn a state into a label
@@ -68,8 +59,13 @@ def dilemma_fields(key: str, dilemma: dict | None = None) -> dict:
 if notice := st.session_state.pop("notice", None):
     st.success(notice)
 
-dilemmas = api.list_dilemmas()
-sessions = api.list_sessions()
+try:
+    with st.spinner("Loading dilemmas and sessions..."):
+        dilemmas = api.list_dilemmas()
+        sessions = api.list_sessions()
+except api.BackendError as exc:
+    st.error(plain(str(exc)))
+    st.stop()  # nothing else on this page works without the backend
 titles = {d["id"]: d["title"] for d in dilemmas}
 
 browse, add, session_tab, start = st.tabs(
@@ -77,6 +73,8 @@ browse, add, session_tab, start = st.tabs(
 )
 
 with browse:
+    if not dilemmas:
+        st.info("No dilemmas yet. Add one in the 'Add a dilemma' tab.")
     for dilemma in dilemmas:
         did = dilemma["id"]
         label = f"{plain(dilemma['title'])} · {plain(dilemma['category'])}"
@@ -95,15 +93,15 @@ with browse:
                 else:
                     try:
                         saved = api.update_dilemma(did, **changes)
-                    except api.HTTPStatusError as exc:
-                        show_error(exc)
+                    except api.BackendError as exc:
+                        st.error(plain(str(exc)))
                     else:
                         notify(f"Saved {plain(saved['title'])}.")
             if delete:
                 try:
                     api.delete_dilemma(did)
-                except api.HTTPStatusError as exc:
-                    show_error(exc)
+                except api.BackendError as exc:
+                    st.error(plain(str(exc)))
                 else:
                     # 204 has no body, so the title comes from the list we showed.
                     notify(f"Deleted {plain(dilemma['title'])}.")
@@ -119,12 +117,14 @@ with add, st.form("add-dilemma", clear_on_submit=True):
         else:
             try:
                 created = api.create_dilemma(**new_dilemma)
-            except api.HTTPStatusError as exc:
-                show_error(exc)
+            except api.BackendError as exc:
+                st.error(plain(str(exc)))
             else:
                 notify(f"Added {plain(created['title'])}.")
 
 with session_tab:
+    if not sessions:
+        st.info("No sessions yet. Start one in the 'Start a session' tab.")
     for session in sessions:
         sid = session["id"]
         state = session["state"]
@@ -162,30 +162,34 @@ with session_tab:
                     if delete:
                         api.delete_session(sid)
                         notify(f"Deleted session {sid}.")
-                except api.HTTPStatusError as exc:
-                    show_error(exc)
+                except api.BackendError as exc:
+                    st.error(plain(str(exc)))
 
-with start, st.form("start-session"):
-    # New keys after each created session give an empty form; a rejected
-    # submit keeps the same keys, so the typed thesis stays.
-    version = st.session_state.setdefault("start_version", 0)
-    dilemma_id = st.selectbox(
-        "Dilemma",
-        options=list(titles),
-        format_func=titles.get,
-        key=f"start-{version}-dilemma",
-    )
-    thesis = st.text_area("Your thesis", key=f"start-{version}-thesis")
-    if st.form_submit_button(
-        "Start session", key="start-session-submit", width="stretch"
-    ):
-        if not thesis.strip():
-            st.warning("Write your thesis before starting.")
-        else:
-            try:
-                created = api.create_session(dilemma_id, thesis)
-            except api.HTTPStatusError as exc:
-                show_error(exc)
-            else:
-                st.session_state["start_version"] = version + 1
-                notify(f"Started session {created['id']}.")
+with start:
+    if not dilemmas:
+        st.info("Add a dilemma first.")
+    else:
+        with st.form("start-session"):
+            # New keys after each created session give an empty form; a
+            # rejected submit keeps the same keys, so the typed thesis stays.
+            version = st.session_state.setdefault("start_version", 0)
+            dilemma_id = st.selectbox(
+                "Dilemma",
+                options=list(titles),
+                format_func=titles.get,
+                key=f"start-{version}-dilemma",
+            )
+            thesis = st.text_area("Your thesis", key=f"start-{version}-thesis")
+            if st.form_submit_button(
+                "Start session", key="start-session-submit", width="stretch"
+            ):
+                if not thesis.strip():
+                    st.warning("Write your thesis before starting.")
+                else:
+                    try:
+                        created = api.create_session(dilemma_id, thesis)
+                    except api.BackendError as exc:
+                        st.error(plain(str(exc)))
+                    else:
+                        st.session_state["start_version"] = version + 1
+                        notify(f"Started session {created['id']}.")
