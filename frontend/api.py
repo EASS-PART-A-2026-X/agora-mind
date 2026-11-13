@@ -7,6 +7,9 @@ import httpx
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
 
+# The page catches this without importing httpx itself.
+HTTPStatusError = httpx.HTTPStatusError
+
 
 def list_dilemmas() -> list[dict]:
     r = httpx.get(f"{BACKEND_URL}/dilemmas", timeout=TIMEOUT)

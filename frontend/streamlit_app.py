@@ -1,0 +1,83 @@
+import string
+
+import streamlit as st
+
+import api
+
+st.set_page_config(page_title="socratic-mind")
+st.title("socratic-mind")
+
+MARKDOWN_ESCAPES = str.maketrans({c: "\\" + c for c in string.punctuation})
+
+
+def plain(text: str) -> str:
+    """Escape Markdown so user text shows exactly as typed."""
+    return text.translate(MARKDOWN_ESCAPES)
+
+
+def notify(message: str) -> None:
+    """Keep a success message for the next run, then rerun."""
+    st.session_state["notice"] = message
+    st.rerun()
+
+
+def show_error(exc: api.HTTPStatusError) -> None:
+    if exc.response.status_code == 422:
+        problems = [
+            f"{err['loc'][-1]}: {err['msg']}" for err in exc.response.json()["detail"]
+        ]
+        st.error(plain("Please fix: " + "; ".join(problems)))
+    else:
+        st.error(f"The backend returned {exc.response.status_code}.")
+
+
+def dilemma_fields(key: str, dilemma: dict | None = None) -> dict:
+    """Draw the dilemma inputs; return exactly the fields the API accepts."""
+    d = dilemma or {}
+    return {
+        "title": st.text_input(
+            "Title",
+            value=d.get("title", ""),
+            max_chars=120,
+            required=True,
+            key=f"{key}-title",
+        ),
+        "prompt": st.text_area(
+            "Prompt", value=d.get("prompt", ""), key=f"{key}-prompt"
+        ),
+        "category": st.text_input(
+            "Category",
+            value=d.get("category", ""),
+            max_chars=50,
+            key=f"{key}-category",
+        ),
+    }
+
+
+if notice := st.session_state.pop("notice", None):
+    st.success(notice)
+
+dilemmas = api.list_dilemmas()
+
+browse, add = st.tabs(["Dilemmas", "Add a dilemma"])
+
+with browse:
+    for dilemma in dilemmas:
+        with st.expander(f"{plain(dilemma['title'])} · {plain(dilemma['category'])}"):
+            st.markdown(plain(dilemma["prompt"]))
+
+with add, st.form("add-dilemma", clear_on_submit=True):
+    new_dilemma = dilemma_fields("add-dilemma")
+    submitted = st.form_submit_button(
+        "Add dilemma", key="add-dilemma-submit", width="stretch"
+    )
+    if submitted:
+        if not new_dilemma["title"].strip():
+            st.warning("Give the dilemma a title before saving.")
+        else:
+            try:
+                created = api.create_dilemma(**new_dilemma)
+            except api.HTTPStatusError as exc:
+                show_error(exc)
+            else:
+                notify(f"Added {plain(created['title'])}.")
