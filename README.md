@@ -431,12 +431,14 @@ static CSS string, data-testid selectors, the h1 text), and Claude Code stopped 
 applying it. I updated the Design section first and kept the CSS in `streamlit_app.py`.
 After a contrast check I set `greenTextColor`, so olive text stays above 4.5:1.
 
-**How I verified it (EX2):** on commit `[SHA]` (macOS, Python 3.14, Streamlit 1.67), from
+**How I verified it (EX2):** on commit `087f5ee` (macOS, Python 3.14, Streamlit 1.67), from
 `frontend/`: `uv run pytest` (14 passed), `uv run ruff check .` and
 `uv run ruff format --check .` (clean), and with both services running,
 `uv run pytest e2e --base-url http://localhost:8501` (1 passed). To check that a test
-catches a real fault, I removed the `try` around the list calls: `test_backend_down`
-failed, and passed again after I restored the code. I followed the three manual checks
+catches a real fault, I removed the `try` around the list calls: `test_backend_down`,
+`test_list_answers_500` and `test_start_thesis_survives_a_stopped_backend` failed on
+`assert not at.exception` (3 failed, 11 passed), and all 14 passed again after
+`git restore streamlit_app.py`. I followed the three manual checks
 above in the browser. Limits: the AppTest tests use backend replies I wrote by hand, so
 only the e2e test checks the real backend contract, and it covers add, start, reload and
 delete, not edit or the error states.
