@@ -10,6 +10,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
+    "pytest-playwright>=0.10.0",
+    "respx>=0.23.1",
     "ruff>=0.17.5",
 ]
 
@@ -19,3 +22,8 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]  # e2e/ needs a running app; run it explicitly
+filterwarnings = ["error"]
