@@ -90,7 +90,7 @@ Checked against `backend/app` on 13 Nov 2026. JSON in and out.
 - Update body: any subset of those three. `null` is rejected with 422.
 
 **Session** as returned: `id` (int), `dilemma_id` (int), `thesis`, `state`,
-`created_at` (ISO date-time, UTC).
+`created_at` (ISO date-time, UTC, ends with `Z`).
 
 - Create body: exactly `dilemma_id` (positive int) and `thesis` (not empty).
   Sending `state` is a 422. A `dilemma_id` that does not exist is a 422.
@@ -110,6 +110,9 @@ Checked against `backend/app` on 13 Nov 2026. JSON in and out.
   `"Dilemma 5 has sessions; delete them first"`,
   `"Session 3 is COMPLETED and can no longer change"`,
   `"Cannot move session 3 from TURN_1 to TURN_3; the only allowed next state is TURN_2"`.
+- FastAPI's own 422 items also carry `input` and sometimes `ctx`; read only `loc` and `msg`.
+- A non-integer id in the path (`/sessions/abc`) is a 422 with `loc == ["path", "session_id"]`.
+- The body is checked first: an invalid PATCH body is a 422 even for a missing id or a `COMPLETED` session.
 
 **Seed data.** Every backend start adds the 4 seed dilemmas whose titles are
 missing. A seed that was deleted or renamed therefore comes back on the next
