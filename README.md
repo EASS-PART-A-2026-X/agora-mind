@@ -2,7 +2,11 @@
 
 **Socratic Argument Engine & Critical Thinking Gym.** socratic-mind trains critical thinking by acting as an intellectual adversary instead of an agreeable chatbot: the user states a thesis about a dilemma, and the system challenges it, names logical fallacies from a fixed list, and guides the user through exactly three Socratic turns that end in a structured synthesis report. The full project has three services: a Streamlit frontend, a FastAPI backend that owns the database and the session state machine, and an internal AI service.
 
-> **EX1 scope: this repository currently contains the backend only.** There is no frontend and no AI service yet. EX1 is a CRUD API for dilemmas and Socratic sessions, with Pydantic validation, persistent SQLite storage, automated tests and a Dockerfile.
+> **EX2 scope: this repository contains the backend and the frontend.** There is no AI service yet. The backend (EX1) is a CRUD API for dilemmas and Socratic sessions, with Pydantic validation, persistent SQLite storage, automated tests and a Dockerfile. The frontend (EX2) is a Streamlit page that lists, adds, edits and deletes dilemmas, and starts, advances and deletes sessions, reaching data only through the backend's HTTP API.
+>
+> In EX2, **Next turn** only moves a session one step through the state machine; the Socratic questions arrive with the AI service in EX3.
+
+Streamlit fits this product because its UI is a handful of forms and lists that can be built in plain Python without writing any JavaScript. The cost is that every click reruns the whole script, so the page reloads both lists on each interaction, and text typed into a form exists only in the browser until it is submitted.
 
 ## Contents
 
@@ -11,6 +15,9 @@
 - [Run locally](#run-locally)
 - [Run with Docker](#run-with-docker)
 - [Configuration: DATABASE_URL](#configuration-database_url)
+- [Run the frontend](#run-the-frontend)
+- [Test the frontend](#test-the-frontend)
+- [Manual checks](#manual-checks)
 - [API](#api)
 - [Rules you might not expect](#rules-you-might-not-expect)
 - [Project layout](#project-layout)
@@ -25,7 +32,7 @@
 | [Docker](https://docs.docker.com/get-docker/) | Building and running the container (Docker Desktop must be **running**) | Docker Desktop or Docker Engine |
 | git, curl | Cloning and calling the API | Usually preinstalled on macOS and Linux |
 
-You do not need to install Python yourself. The project needs Python 3.12 or newer, and `uv sync` downloads a suitable version if none is installed.
+You do not need to install Python yourself. The backend needs Python 3.12 or newer and the frontend Python 3.14, and `uv sync` downloads a suitable version if none is installed.
 
 ## Get the code
 
@@ -34,7 +41,7 @@ git clone https://github.com/EASS-PART-A-2026-X/socratic-mind.git
 cd socratic-mind/backend
 ```
 
-**All commands below are run from the `backend/` folder.**
+**The backend sections (Run locally, Run with Docker, Configuration) are run from the `backend/` folder. The frontend sections are run from `frontend/`.**
 
 ## Run locally
 
@@ -118,7 +125,7 @@ docker volume rm backend-data    # delete the data permanently
 
 ## Configuration: DATABASE_URL
 
-`DATABASE_URL` is the only setting. It's a SQLAlchemy database URL that tells the backend where to store its data. The app creates the folder for a SQLite file if it doesn't exist.
+`DATABASE_URL` is the backend's only setting. It's a SQLAlchemy database URL that tells the backend where to store its data. The app creates the folder for a SQLite file if it doesn't exist.
 
 | Where | Value | Database file |
 |---|---|---|
@@ -134,6 +141,89 @@ DATABASE_URL=sqlite:///data/other.db uv run uvicorn app.main:app  # or a one-off
 ```
 
 In Docker, keep the database under `/app/data`. That folder is the volume, and it's the only place the non-root user is allowed to write.
+
+## Run the frontend
+
+The frontend needs the backend running. Use two terminals and leave both open.
+
+**Terminal 1, the backend** (from `backend/`):
+
+```bash
+uv sync
+uv run uvicorn app.main:app --reload
+```
+
+**Terminal 2, the frontend** (from `frontend/`):
+
+```bash
+uv sync
+uv run streamlit run streamlit_app.py
+```
+
+Open http://localhost:8501.
+
+The frontend finds the backend through the environment variable `BACKEND_URL`, default `http://localhost:8000`. Like the backend, it reads the environment variable only, not a `.env` file. To point it somewhere else:
+
+```bash
+BACKEND_URL=http://localhost:9000 uv run streamlit run streamlit_app.py
+```
+
+The page uses a dark "agora at dusk" theme, and each session shows its three turns as ✓ done, ◉ now and ○ to come, with an olive badge once it is completed. The theme loads its fonts (GFS Didot and Alegreya) from Google Fonts, so without internet access the page falls back to a standard serif font.
+
+The page shows a **Refresh** button near the top. It only reloads the data, in the same browser session. If the backend is down or answers with an error, the page shows a sentence saying what happened and what to do next, never a traceback.
+
+## Test the frontend
+
+From `frontend/`:
+
+```bash
+uv run pytest                 # 14 tests
+uv run ruff check .           # lint
+uv run ruff format --check .  # formatting
+```
+
+These tests don't need the backend or the frontend running. They run the page in-process with Streamlit's AppTest and fake the backend's HTTP answers with respx. `tests/test_boundary.py` checks that the page imports nothing but `api`, `streamlit` and `string`.
+
+The browser test in `e2e/` drives the real app in Chromium. Install the browser once:
+
+```bash
+uv run playwright install chromium
+```
+
+Then **start the backend and the frontend first** (the two terminals in [Run the frontend](#run-the-frontend)), and in a third terminal, from `frontend/`:
+
+```bash
+uv run pytest e2e --base-url http://localhost:8501   # 1 test
+```
+
+It adds a dilemma with a unique title, starts a session on it, reloads the page, checks the session is listed at "Turn 1 of 3", then deletes the session and the dilemma through the UI. It cleans up after itself, but it does write to your real database while it runs. A plain `uv run pytest` doesn't collect `e2e/`.
+
+## Manual checks
+
+Start the backend and the frontend as in [Run the frontend](#run-the-frontend), and open http://localhost:8501.
+
+**Backend stopped, then restored**
+
+1. In terminal 1, stop the backend with Ctrl+C.
+2. In the browser, press **Refresh**.
+   The page shows, at the top: `Cannot reach the backend at http://localhost:8000. Start it (uv run uvicorn app.main:app --reload in backend/) and press Refresh.` The tabs are gone.
+3. Start the backend again: `uv run uvicorn app.main:app --reload`.
+4. Press **Refresh**. The error is gone and the four tabs are back.
+
+**The thesis draft survives a stopped backend**
+
+1. Open the **Start a session** tab, choose a dilemma and type a thesis.
+2. Stop the backend with Ctrl+C.
+3. Press **Start session**. The page shows the `Cannot reach the backend at http://localhost:8000. …` sentence at the top, and no session is created.
+4. Start the backend again and press **Refresh**.
+5. Open the **Start a session** tab. Your thesis is still in the box.
+
+The draft is kept only once **Start session** has been pressed. A Streamlit form sends its text to the server only on submit, so a thesis typed and never submitted is lost if you press Refresh while the backend is down.
+
+**Invalid input is explained in words**
+
+1. Open the **Add a dilemma** tab. Type a title and a category, and leave **Prompt** empty.
+2. Press **Add dilemma**. The page shows `Please fix: prompt: String should have at least 1 character`, which names the field, and no dilemma is added.
 
 ## API
 
@@ -248,7 +338,20 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
 .
 ├── README.md
 ├── .env.example
+├── CLAUDE.md                   # rules, backend contract and UI contract for EX2
 ├── proposal.md                 # full project proposal
+├── frontend/
+│   ├── pyproject.toml          # dependencies, pytest and ruff settings
+│   ├── uv.lock                 # exact locked versions
+│   ├── .python-version         # 3.14
+│   ├── .streamlit/config.toml  # headless, localhost only, no usage stats, night theme colors and fonts
+│   ├── streamlit_app.py        # the page: tabs, forms, messages
+│   ├── api.py                  # the only file that talks HTTP: BACKEND_URL, timeout, errors
+│   ├── tests/
+│   │   ├── test_app.py         # AppTest + respx: lists, forms, request bodies, error states
+│   │   └── test_boundary.py    # the page imports only api, streamlit and string
+│   └── e2e/
+│       └── test_e2e.py         # Playwright flow against the running app
 └── backend/
     ├── Dockerfile
     ├── .dockerignore
@@ -285,7 +388,9 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
 
 ## AI-use note
 **Tools:** Claude Code (wrote the code, tests, Dockerfile and README from my work orders),
-Claude chat and Gemini (reviewed my project idea and proposal against the course requirements).
+Claude chat and Gemini (reviewed my project idea and proposal against the course requirements;
+in EX2, Claude chat also proposed the visual design and reviewed the frontend against
+CLAUDE.md and the course pages).
 I went back and forth between Claude and Gemini, comparing their feedback on each version
 of the proposal, to arrive at the design that fit the requirements best.
 
@@ -301,6 +406,40 @@ reviewing the generated code, I asked to enforce one-step state transitions, loc
 dependencies with uv.lock, add ruff, switch the test client to httpx2, and use
 Python 3.14 in the image to match my local environment.
 
-**How I verified it:** ran `uv run pytest` (62 passed), `uv run ruff check .` and
+**How I verified it (EX1):** ran `uv run pytest` (62 passed), `uv run ruff check .` and
 `uv run ruff format --check .`, built and ran the Docker image, checked that it runs
 as uid 10001, and confirmed a dilemma survived removing and restarting the container.
+
+### EX2: the frontend
+
+**What I asked for:** a check of the backend contract in CLAUDE.md against the code,
+then one work order per step for Claude Code: the `frontend/` uv project and `api.py`;
+the dilemma tabs; edit and delete; the session tabs; AppTest, respx and boundary tests
+written against the UI contract before the error states existed; the error boundary in
+`api.py` and the four page states; keeping the start-session thesis across a stopped
+backend; a Playwright end-to-end test; this README section; and a night theme ("the agora at
+dusk": an inline-SVG sky, a Greek key border, an owl emblem and olive dividers, with colors
+and fonts in config.toml).
+
+**What I changed or rejected:** I added the contract gaps the check found (extra keys in
+422 errors, 422 for a non-integer id in the path, body checked before 404/409, `Z` on
+`created_at`) to CLAUDE.md. The Lecture 4 page imports `httpx` to catch errors, which my
+rules forbid, so I chose to re-export the error class from `api.py` instead. When AppTest
+could not reproduce the lost thesis draft, I asked for a stop instead of a workaround,
+and the loss was then confirmed and the fix checked in a real browser.
+A theme module proposed in Claude chat broke my CLAUDE.md rules (allowed imports, one
+static CSS string, data-testid selectors, the h1 text), and Claude Code stopped instead of
+applying it. I updated the Design section first and kept the CSS in `streamlit_app.py`.
+After a contrast check I set `greenTextColor`, so olive text stays above 4.5:1.
+
+**How I verified it (EX2):** on commit `087f5ee` (macOS, Python 3.14, Streamlit 1.67), from
+`frontend/`: `uv run pytest` (14 passed), `uv run ruff check .` and
+`uv run ruff format --check .` (clean), and with both services running,
+`uv run pytest e2e --base-url http://localhost:8501` (1 passed). To check that a test
+catches a real fault, I removed the `try` around the list calls: `test_backend_down`,
+`test_list_answers_500` and `test_start_thesis_survives_a_stopped_backend` failed on
+`assert not at.exception` (3 failed, 11 passed), and all 14 passed again after
+`git restore streamlit_app.py`. I followed the three manual checks
+above in the browser. Limits: the AppTest tests use backend replies I wrote by hand, so
+only the e2e test checks the real backend contract, and it covers add, start, reload and
+delete, not edit or the error states.

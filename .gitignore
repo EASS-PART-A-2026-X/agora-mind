@@ -26,3 +26,6 @@ data/
 
 # Course notes
 *.pages
+
+# Playwright output
+test-results/
