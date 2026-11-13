@@ -194,3 +194,44 @@ Error messages (`api.py` raises them, the page shows `str(error)`):
 | 409 on updating a session | `This session has already moved on or is completed. Press Refresh to see where it stands.` |
 | Any other error status | `The backend failed ({code}). Check its logs.` |
 | 2xx reply that is not JSON | `The service at {BACKEND_URL} did not answer like the socratic-mind API. Check BACKEND_URL.` |
+
+
+## Design
+
+Mood: the agora at dusk. A dark night sky over the Acropolis; the content
+sits on a translucent dark panel with a Greek key border along its top.
+Athena's owl as an emblem above the h1, olive-branch dividers between main
+sections. Calm, generous spacing, few elements. It should feel like a
+dialogue, not a dashboard.
+
+Palette
+- Background (night) #141E38, secondary background (aegean) #24345C
+- Text (marble) #ECE6DA, muted text #A9B1C6
+- Primary (lamp gold, the one accent) #E0B45C
+- Completed and ornaments (olive) #8A9A5B
+Any text must keep a contrast of at least 4.5:1 with its background.
+Measured: marble on night 13.3, on aegean 9.8; gold on night 8.5, on aegean
+6.3; muted on night 7.7, on aegean 5.7; olive on night 5.4, but on aegean
+only 4.0, so olive is never text on the aegean background.
+Meaning is never carried by color alone.
+
+Type: GFS Didot for headings, Alegreya for body text, each with a serif
+fallback stack.
+
+Voice: short, second person, curious. Tagline under the heading:
+"Examine a claim. Defend it through three questions."
+Quote, small: "The unexamined life is not worth living." (Socrates, in
+Plato's Apology)
+
+Design rules
+- Labels, keys, tab names and messages in the UI contract do not change
+  unless a prompt says so. Tests depend on them.
+- The h1 text stays "socratic-mind".
+- Theme first: colors and fonts go in .streamlit/config.toml. CSS only for
+  what the theme cannot do.
+- CSS is one static string in streamlit_app.py. Selectors use data-testid
+  attributes or our own classes, never generated st-emotion-cache-* names.
+- Never put user or backend text inside HTML. User text is shown only
+  through normal Streamlit elements, after plain().
+- No external images. Ornaments (for example a Greek key border) are CSS or
+  inline SVG.
