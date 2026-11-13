@@ -63,8 +63,35 @@ browse, add = st.tabs(["Dilemmas", "Add a dilemma"])
 
 with browse:
     for dilemma in dilemmas:
-        with st.expander(f"{plain(dilemma['title'])} · {plain(dilemma['category'])}"):
-            st.markdown(plain(dilemma["prompt"]))
+        did = dilemma["id"]
+        label = f"{plain(dilemma['title'])} · {plain(dilemma['category'])}"
+        with st.expander(label), st.form(f"dilemma-{did}"):
+            changes = dilemma_fields(f"dilemma-{did}", dilemma)
+            save_col, delete_col = st.columns(2)
+            save = save_col.form_submit_button(
+                "Save dilemma", key=f"dilemma-{did}-save", width="stretch"
+            )
+            delete = delete_col.form_submit_button(
+                "Delete dilemma", key=f"dilemma-{did}-delete", width="stretch"
+            )
+            if save:
+                if not changes["title"].strip():
+                    st.warning("Give the dilemma a title before saving.")
+                else:
+                    try:
+                        saved = api.update_dilemma(did, **changes)
+                    except api.HTTPStatusError as exc:
+                        show_error(exc)
+                    else:
+                        notify(f"Saved {plain(saved['title'])}.")
+            if delete:
+                try:
+                    api.delete_dilemma(did)
+                except api.HTTPStatusError as exc:
+                    show_error(exc)
+                else:
+                    # 204 has no body, so the title comes from the list we showed.
+                    notify(f"Deleted {plain(dilemma['title'])}.")
 
 with add, st.form("add-dilemma", clear_on_submit=True):
     new_dilemma = dilemma_fields("add-dilemma")
