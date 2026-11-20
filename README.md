@@ -1,12 +1,13 @@
 # socratic-mind
 
-**Socratic Argument Engine & Critical Thinking Gym.** socratic-mind trains critical thinking by acting as an intellectual adversary instead of an agreeable chatbot: the user states a thesis about a dilemma, and the system challenges it, names logical fallacies from a fixed list, and guides the user through exactly three Socratic turns that end in a structured synthesis report. The full project has three services: a Streamlit frontend, a FastAPI backend that owns the database and the session state machine, and an internal AI service.
+**Negotiation training with a counterpart that has real limits.** You describe a negotiation you are about to have (a salary and job terms, a purchase, a freelance price), list what you are negotiating over with your starting point and your target, and practise it as a conversation of up to 10 rounds. At any round you can fork the conversation and try a different answer, without losing the original. When you close, you see what the other side would really have accepted and how much you left on the table. These numbers are computed by the backend code, not judged by a model.
 
-> **EX2 scope: this repository contains the backend and the frontend.** There is no AI service yet. The backend (EX1) is a CRUD API for dilemmas and Socratic sessions, with Pydantic validation, persistent SQLite storage, automated tests and a Dockerfile. The frontend (EX2) is a Streamlit page that lists, adds, edits and deletes dilemmas, and starts, advances and deletes sessions, reaching data only through the backend's HTTP API.
+Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation training.
+<!-- TODO: add "with the instructor's approval" to the line above only after the approval is confirmed. -->
+
+> **EX1 scope: this branch contains the backend only.** The frontend, the AI service, Docker Compose, deployment and PostHog analytics come in later exercises. In EX1 nobody answers your messages yet: each round stores your message, and the counterpart's reply (`counterpart_message`) stays `null` until the AI service exists (EX3).
 >
-> In EX2, **Next turn** only moves a session one step through the state machine; the Socratic questions arrive with the AI service in EX3.
-
-Streamlit fits this product because its UI is a handful of forms and lists that can be built in plain Python without writing any JavaScript. The cost is that every click reruns the whole script, so the page reloads both lists on each interaction, and text typed into a form exists only in the browser until it is submitted.
+> The `frontend/` folder still holds the EX2 Streamlit page of the Socratic app. It calls endpoints that no longer exist and will be rebuilt for negotiation later. The last state of the Socratic app is tagged `socratic-final`.
 
 ## Contents
 
@@ -15,11 +16,9 @@ Streamlit fits this product because its UI is a handful of forms and lists that 
 - [Run locally](#run-locally)
 - [Run with Docker](#run-with-docker)
 - [Configuration: DATABASE_URL](#configuration-database_url)
-- [Run the frontend](#run-the-frontend)
-- [Test the frontend](#test-the-frontend)
-- [Manual checks](#manual-checks)
 - [API](#api)
 - [Rules you might not expect](#rules-you-might-not-expect)
+- [Design decisions](#design-decisions)
 - [Project layout](#project-layout)
 - [Open-source contributions](#open-source-contributions)
 - [AI-use note](#ai-use-note)
@@ -32,16 +31,16 @@ Streamlit fits this product because its UI is a handful of forms and lists that 
 | [Docker](https://docs.docker.com/get-docker/) | Building and running the container (Docker Desktop must be **running**) | Docker Desktop or Docker Engine |
 | git, curl | Cloning and calling the API | Usually preinstalled on macOS and Linux |
 
-You do not need to install Python yourself. The backend needs Python 3.12 or newer and the frontend Python 3.14, and `uv sync` downloads a suitable version if none is installed.
+You do not need to install Python yourself. The backend needs Python 3.12 or newer, and `uv sync` downloads a suitable version if none is installed. The Docker image uses Python 3.14.
 
 ## Get the code
 
 ```bash
-git clone https://github.com/EASS-PART-A-2026-X/socratic-mind.git
+git clone -b pivot/negotiation https://github.com/EASS-PART-A-2026-X/socratic-mind.git
 cd socratic-mind/backend
 ```
 
-**The backend sections (Run locally, Run with Docker, Configuration) are run from the `backend/` folder. The frontend sections are run from `frontend/`.**
+**Every command below runs from the `backend/` folder.**
 
 ## Run locally
 
@@ -53,7 +52,7 @@ uv sync
 uv run uvicorn app.main:app --reload
 ```
 
-On startup the app creates the database file `backend/data/app.db` and seeds 4 example dilemmas, validated like any POST body. Restarting doesn't duplicate them.
+On startup the app creates the database file `backend/data/app.db` and adds 3 example scenarios, one of each kind. Restarting doesn't duplicate them.
 
 In a second terminal:
 
@@ -67,12 +66,12 @@ Interactive API docs are at http://127.0.0.1:8000/docs.
 ### Tests and code quality
 
 ```bash
-uv run pytest                 # 62 tests
+uv run pytest                 # 344 tests
 uv run ruff check .           # lint
 uv run ruff format --check .  # formatting
 ```
 
-The tests don't need the server running. Each test uses its own in-memory SQLite database, so they never touch `data/app.db` or the Docker volume. The tests in `test_persistence.py` are the exception: they need a real file, so they use a temporary SQLite file that pytest deletes afterwards.
+The tests don't need the server running. Most use their own in-memory SQLite database, so they never touch `data/app.db` or the Docker volume. The tests that need a real file (restart, `DATABASE_URL`, seed, foreign keys) use temporary SQLite files that pytest deletes afterwards. Any warning fails the run (`filterwarnings = ["error"]`).
 
 ## Run with Docker
 
@@ -80,13 +79,13 @@ The tests don't need the server running. Each test uses its own in-memory SQLite
 
 ```bash
 # Build the image (dependencies from uv.lock, without dev tools)
-docker build -t socratic-mind-backend .
+docker build -t negotiation-backend .
 
-# Remove any old container with this name (no output if there is none)
+# Remove any old container with this name (an error message if there is none is fine)
 docker rm -f backend
 
 # Run it: port 8000 on localhost only, database on the named volume "backend-data"
-docker run -d --name backend -p 127.0.0.1:8000:8000 -v backend-data:/app/data socratic-mind-backend
+docker run -d --name backend -p 127.0.0.1:8000:8000 -v backend-data:/app/data negotiation-backend
 
 # Check health (retries while the server starts)
 curl -sS --retry 10 --retry-all-errors --retry-delay 1 localhost:8000/health
@@ -97,23 +96,23 @@ docker exec backend id
 # uid=10001(appuser) gid=10001(appuser) groups=10001(appuser)
 ```
 
-You may see `curl: (52) Empty reply from server` once before `{"status":"ok"}`. That is the first retry arriving before the server is ready, and it's harmless.
+You may see `curl: (52) Empty reply from server` once before `{"status":"ok"}`. That is the first retry arriving before the server is ready, and it's harmless. Docker's own health status (`docker inspect --format '{{.State.Health.Status}}' backend`) shows `starting` for about 30 seconds, until the first health check runs.
 
 ### Check that data survives removing the container
 
 The SQLite file lives in the named volume `backend-data`, not in the container. Removing the container doesn't remove the volume.
 
 ```bash
-# 1. Create a dilemma
-curl -sS -X POST localhost:8000/dilemmas -H 'Content-Type: application/json' \
-  -d '{"title":"Persistence check","prompt":"Will this survive docker rm?","category":"test"}'
+# 1. Create a scenario
+curl -sS -X POST localhost:8000/scenarios -H 'Content-Type: application/json' \
+  -d '{"title":"Persistence check","kind":"FREELANCE","counterpart":"the client","items":[{"name":"Day rate","unit":"CURRENCY","direction":"MORE","start_value":1200,"target_value":1500}]}'
 
 # 2. Remove the container completely, then start a new one with the same volume
 docker rm -f backend
-docker run -d --name backend -p 127.0.0.1:8000:8000 -v backend-data:/app/data socratic-mind-backend
+docker run -d --name backend -p 127.0.0.1:8000:8000 -v backend-data:/app/data negotiation-backend
 
-# 3. The dilemma is still listed
-curl -sS --retry 10 --retry-all-errors --retry-delay 1 localhost:8000/dilemmas
+# 3. "Persistence check" is still listed
+curl -sS --retry 10 --retry-all-errors --retry-delay 1 localhost:8000/scenarios
 ```
 
 ### Clean up
@@ -135,95 +134,12 @@ docker volume rm backend-data    # delete the data permanently
 The app reads the **environment variable** only. It doesn't load a `.env` file by itself. [`.env.example`](.env.example) at the repo root shows the variable and its default. To use it:
 
 ```bash
-cp ../.env.example ../.env                                      # then edit ../.env if you want
-uv run --env-file ../.env uvicorn app.main:app --reload         # local
+cp ../.env.example ../.env                                        # then edit ../.env if you want
+uv run --env-file ../.env uvicorn app.main:app --reload           # local
 DATABASE_URL=sqlite:///data/other.db uv run uvicorn app.main:app  # or a one-off override
 ```
 
 In Docker, keep the database under `/app/data`. That folder is the volume, and it's the only place the non-root user is allowed to write.
-
-## Run the frontend
-
-The frontend needs the backend running. Use two terminals and leave both open.
-
-**Terminal 1, the backend** (from `backend/`):
-
-```bash
-uv sync
-uv run uvicorn app.main:app --reload
-```
-
-**Terminal 2, the frontend** (from `frontend/`):
-
-```bash
-uv sync
-uv run streamlit run streamlit_app.py
-```
-
-Open http://localhost:8501.
-
-The frontend finds the backend through the environment variable `BACKEND_URL`, default `http://localhost:8000`. Like the backend, it reads the environment variable only, not a `.env` file. To point it somewhere else:
-
-```bash
-BACKEND_URL=http://localhost:9000 uv run streamlit run streamlit_app.py
-```
-
-The page uses a dark "agora at dusk" theme, and each session shows its three turns as ✓ done, ◉ now and ○ to come, with an olive badge once it is completed. The theme loads its fonts (GFS Didot and Alegreya) from Google Fonts, so without internet access the page falls back to a standard serif font.
-
-The page shows a **Refresh** button near the top. It only reloads the data, in the same browser session. If the backend is down or answers with an error, the page shows a sentence saying what happened and what to do next, never a traceback.
-
-## Test the frontend
-
-From `frontend/`:
-
-```bash
-uv run pytest                 # 14 tests
-uv run ruff check .           # lint
-uv run ruff format --check .  # formatting
-```
-
-These tests don't need the backend or the frontend running. They run the page in-process with Streamlit's AppTest and fake the backend's HTTP answers with respx. `tests/test_boundary.py` checks that the page imports nothing but `api`, `streamlit` and `string`.
-
-The browser test in `e2e/` drives the real app in Chromium. Install the browser once:
-
-```bash
-uv run playwright install chromium
-```
-
-Then **start the backend and the frontend first** (the two terminals in [Run the frontend](#run-the-frontend)), and in a third terminal, from `frontend/`:
-
-```bash
-uv run pytest e2e --base-url http://localhost:8501   # 1 test
-```
-
-It adds a dilemma with a unique title, starts a session on it, reloads the page, checks the session is listed at "Turn 1 of 3", then deletes the session and the dilemma through the UI. It cleans up after itself, but it does write to your real database while it runs. A plain `uv run pytest` doesn't collect `e2e/`.
-
-## Manual checks
-
-Start the backend and the frontend as in [Run the frontend](#run-the-frontend), and open http://localhost:8501.
-
-**Backend stopped, then restored**
-
-1. In terminal 1, stop the backend with Ctrl+C.
-2. In the browser, press **Refresh**.
-   The page shows, at the top: `Cannot reach the backend at http://localhost:8000. Start it (uv run uvicorn app.main:app --reload in backend/) and press Refresh.` The tabs are gone.
-3. Start the backend again: `uv run uvicorn app.main:app --reload`.
-4. Press **Refresh**. The error is gone and the four tabs are back.
-
-**The thesis draft survives a stopped backend**
-
-1. Open the **Start a session** tab, choose a dilemma and type a thesis.
-2. Stop the backend with Ctrl+C.
-3. Press **Start session**. The page shows the `Cannot reach the backend at http://localhost:8000. …` sentence at the top, and no session is created.
-4. Start the backend again and press **Refresh**.
-5. Open the **Start a session** tab. Your thesis is still in the box.
-
-The draft is kept only once **Start session** has been pressed. A Streamlit form sends its text to the server only on submit, so a thesis typed and never submitted is lost if you press Refresh while the backend is down.
-
-**Invalid input is explained in words**
-
-1. Open the **Add a dilemma** tab. Type a title and a category, and leave **Prompt** empty.
-2. Press **Add dilemma**. The page shows `Please fix: prompt: String should have at least 1 character`, which names the field, and no dilemma is added.
 
 ## API
 
@@ -232,144 +148,163 @@ Base URL: `http://127.0.0.1:8000`. Requests and responses are JSON.
 | Method | Path | What it does | Success |
 |---|---|---|---|
 | GET | `/health` | Liveness check, returns `{"status":"ok"}` | 200 |
-| POST | `/dilemmas` | Create a dilemma | 201 |
-| GET | `/dilemmas` | List all dilemmas, by id | 200 |
-| GET | `/dilemmas/{id}` | Get one dilemma | 200 |
-| PATCH | `/dilemmas/{id}` | Change some fields of a dilemma | 200 |
-| DELETE | `/dilemmas/{id}` | Delete a dilemma that has no sessions | 204 |
-| POST | `/sessions` | Start a session for a dilemma (state `TURN_1`) | 201 |
-| GET | `/sessions` | List all sessions, by id | 200 |
-| GET | `/sessions/{id}` | Get one session | 200 |
-| PATCH | `/sessions/{id}` | Edit the thesis and/or advance the state one step | 200 |
-| DELETE | `/sessions/{id}` | Delete a session | 204 |
+| POST | `/scenarios` | Create a scenario with 1–6 items; the server draws a hidden limit for each item | 201 |
+| GET | `/scenarios?offset=&limit=` | List scenarios by id (`offset` ≥ 0, default 0; `limit` 1–100, default 50) | 200 |
+| GET | `/scenarios/{id}` | Get one scenario with its items | 200 |
+| PATCH | `/scenarios/{id}` | Change some fields; `items` replaces the whole list | 200 |
+| DELETE | `/scenarios/{id}` | Delete a scenario and its items | 204 |
+| POST | `/scenarios/{id}/attempts` | Start an attempt (status `ACTIVE`) | 201 |
+| GET | `/attempts?scenario_id=&offset=&limit=` | List attempts by id, optionally for one scenario | 200 |
+| GET | `/attempts/{id}` | Get one attempt with its rounds | 200 |
+| POST | `/attempts/{id}/rounds` | Add your next message as the next round | 201 |
+| POST | `/attempts/{id}/fork` | Start a new attempt that branches off at a past round | 201 |
+| POST | `/attempts/{id}/close` | End the attempt as `DEAL` (with the agreed values) or `NO_DEAL` | 200 |
+| GET | `/attempts/{id}/outcome` | After close: per item, the agreed value, the hidden limit and a verdict | 200 |
+| DELETE | `/attempts/{id}` | Delete an attempt, its rounds and agreed values | 204 |
 
 ### Fields
 
 | Resource | Field | Rules |
 |---|---|---|
-| Dilemma | `id` | Set by the server |
-| | `title` | Required, 1–120 characters |
-| | `prompt` | Required, not empty |
-| | `category` | Required, 1–50 characters (free text, e.g. `ethics`) |
-| Session | `id` | Set by the server |
-| | `dilemma_id` | Required on create, must be an existing dilemma, can't be changed |
-| | `thesis` | Required, not empty |
-| | `state` | `TURN_1` → `TURN_2` → `TURN_3` → `COMPLETED`. Always starts at `TURN_1`. |
-| | `created_at` | Set by the server (UTC), can't be changed |
+| Scenario | `title` | Required, 1–120 characters |
+| | `kind` | `JOB_TERMS`, `PURCHASE` or `FREELANCE` |
+| | `counterpart` | Required, 1–80 characters, who you negotiate with (e.g. `my manager`) |
+| | `context` | Optional, up to 2000 characters, default `""` |
+| | `difficulty` | `EASY`, `MEDIUM` (default) or `HARD`. Sets how far toward your target the hidden limit lies. |
+| | `items` | 1–6 items, names unique ignoring case |
+| | `id`, `created_at` | Set by the server (`created_at` in UTC, ends with `Z`) |
+| Item | `name` | Required, 1–60 characters |
+| | `unit` | `CURRENCY`, `DAYS`, `HOURS`, `PERCENT` or `COUNT` |
+| | `direction` | `MORE` if you want a higher value (a salary), `LESS` if you want a lower one (a price) |
+| | `start_value`, `target_value` | Numbers ≥ 0, finite, and at most 100 for `PERCENT`. The target must be strictly better than the start: higher for `MORE`, lower for `LESS`. |
+| | `id`, `position` | Set by the server; `position` is 1, 2, … in the order sent |
+| Attempt | `status` | `ACTIVE` → `DEAL` or `NO_DEAL`, set by the server |
+| | `parent_attempt_id`, `forked_at_round` | Set on a fork, otherwise `null` |
+| | `rounds`, `rounds_used`, `max_rounds` | The rounds by number, how many there are, and the cap (always 10) |
+| Round | `number` | Set by the server: 1 to 10 |
+| | `user_message` | Required, 1–2000 characters |
+| | `counterpart_message` | Always `null` in EX1 |
+| Fork body | `from_round`, `user_message` | `from_round` from 1 to the parent's number of rounds |
+| Close body | `outcome`, `agreed` | `DEAL` needs at least one round and exactly one `{item_id, value}` for every item; `NO_DEAL` needs an empty list or no `agreed`, and is allowed with 0 rounds |
 
-Leading and trailing spaces are removed from text fields, so `"   "` counts as empty.
+Leading and trailing spaces are removed from text fields, so `"   "` counts as empty. Unknown fields are rejected.
 
 ### Examples
 
-These run in order on a **fresh** database, which has the 4 seed dilemmas with ids 1–4, so the new dilemma gets id 5 and the new session id 1. On an existing database, use the ids returned by the create calls. `-w` prints the HTTP status code after each response.
-
-**Dilemmas**
+These run in order on a **fresh** database. It has the 3 seed scenarios (ids 1–3, items 1–8), so the new scenario gets id 4, its item id 9, and the attempts ids 1 and 2. On an existing database, use the ids returned by the create calls. `-w` prints the HTTP status code after each response.
 
 ```bash
-# Create → 201
-curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/dilemmas \
+# Create a scenario → 201 (no hidden_limit in the answer)
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/scenarios \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Is honesty always good?","prompt":"Should you tell a painful truth when a kind lie would spare someone?","category":"ethics"}'
+  -d '{"title":"Logo design","kind":"FREELANCE","counterpart":"the client","difficulty":"MEDIUM","items":[{"name":"Fee","unit":"CURRENCY","direction":"MORE","start_value":2000,"target_value":3000}]}'
 
-# List → 200
-curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/dilemmas
+# List with paging → 200
+curl -sS -w '\nHTTP %{http_code}\n' 'localhost:8000/scenarios?offset=0&limit=10'
 
-# Read one → 200
-curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/dilemmas/5
+# Start an attempt → 201, then two rounds → 201 each (numbers 1 and 2)
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/scenarios/4/attempts
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/attempts/1/rounds \
+  -H 'Content-Type: application/json' -d '{"user_message":"My fee for this is 3,200."}'
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/attempts/1/rounds \
+  -H 'Content-Type: application/json' -d '{"user_message":"I can do 2,900 if we keep two revisions."}'
 
-# Update only the title → 200
-curl -sS -w '\nHTTP %{http_code}\n' -X PATCH localhost:8000/dilemmas/5 \
-  -H 'Content-Type: application/json' -d '{"title":"Is honesty always the best policy?"}'
-```
+# Fork at round 2: attempt 2 copies round 1 and gets a new round 2 → 201
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/attempts/1/fork \
+  -H 'Content-Type: application/json' -d '{"from_round":2,"user_message":"3,000 is my floor."}'
 
-**Sessions**
+# A deal past what the counterpart accepts → 409 with a generic message
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/attempts/2/close \
+  -H 'Content-Type: application/json' -d '{"outcome":"DEAL","agreed":[{"item_id":9,"value":9000}]}'
 
-```bash
-# Create (starts at TURN_1) → 201
-curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/sessions \
-  -H 'Content-Type: application/json' \
-  -d '{"dilemma_id":5,"thesis":"Honesty is always right because trust depends on it."}'
+# The outcome is hidden while the attempt is ACTIVE → 409
+curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/attempts/1/outcome
 
-# List → 200, read one → 200
-curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/sessions
-curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/sessions/1
+# Close attempt 1 without a deal → 200, then read its outcome → 200 (now with hidden_limit)
+curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/attempts/1/close \
+  -H 'Content-Type: application/json' -d '{"outcome":"NO_DEAL"}'
+curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/attempts/1/outcome
 
-# Advance one step, TURN_1 → TURN_2 → 200
-curl -sS -w '\nHTTP %{http_code}\n' -X PATCH localhost:8000/sessions/1 \
-  -H 'Content-Type: application/json' -d '{"state":"TURN_2"}'
-```
+# Attempt 1 has a fork, so it can't be deleted yet → 409; delete the fork first → 204, 204
+curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/attempts/1
+curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/attempts/2
+curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/attempts/1
 
-**Delete** (the session first, because a dilemma with sessions can't be deleted)
-
-```bash
-curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/sessions/1   # → 204
-curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5   # → 204
+# With no attempts left, the scenario can be deleted → 204
+curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/scenarios/4
 ```
 
 ## Rules you might not expect
 
 | Situation | Status | Example |
 |---|---|---|
-| The id doesn't exist (GET, PATCH or DELETE) | **404** | `GET /dilemmas/999` |
-| Invalid input: missing or empty field, title over 120 characters, wrong type, unknown state such as `TURN_4` | **422** | `POST /dilemmas` with `"title": ""` |
-| A field the client may not set: `id`, `state` on create, `dilemma_id` or `created_at` on update | **422** | `POST /sessions` with `"state": "COMPLETED"` |
-| `null` in a PATCH body (leave a field out to keep it unchanged) | **422** | `PATCH /dilemmas/1` with `{"title": null}` |
-| A session pointing to a dilemma that doesn't exist | **422** | `POST /sessions` with `"dilemma_id": 999` |
-| Deleting a dilemma that still has sessions | **409** | Delete its sessions first |
-| A session state that skips a step | **409** | `TURN_1` → `TURN_3` |
-| A session state that goes backwards or stays the same | **409** | `TURN_2` → `TURN_1` |
-| Any change to a `COMPLETED` session, including editing the thesis | **409** | `PATCH` with `{"thesis": "..."}` |
-| Deleted seed dilemma | — | Seeding matches on title, so a deleted seed dilemma is added back on the next restart |
+| The id doesn't exist | **404** | `GET /attempts/999` |
+| The id in the path isn't a number | **422** | `GET /scenarios/abc` |
+| A target that isn't strictly better than the start | **422** | `MORE` with target 100 and start 100; `LESS` with target 110 and start 100 |
+| 0 items, more than 6, or two names that differ only in case | **422** | `"Salary"` and `"salary"` |
+| A negative number, `NaN` or `Infinity` | **422** | `"start_value": -1` |
+| A `PERCENT` start or target above 100 | **422** | `"target_value": 100.5` (100 is accepted) |
+| An unknown field, or a field the client may not set | **422** | `"hidden_limit"`, `"number"` on a round |
+| `null` in a PATCH body (leave a field out to keep it unchanged) | **422** | `PATCH /scenarios/1` with `{"title": null}` |
+| `from_round` below 1 or above the parent's number of rounds | **422** | Fork from round 4 of a 3-round attempt |
+| A `DEAL` without exactly one value per item, or a `NO_DEAL` with values | **422** | One item left out |
+| PATCH or DELETE of a scenario that has attempts | **409** | Delete its attempts first. Past attempts must keep meaning the same thing. |
+| An 11th round | **409** | `max_rounds` is 10; close the attempt or fork from an earlier round |
+| A round on a closed attempt, or closing an attempt twice | **409** | |
+| A `DEAL` on an attempt with no rounds | **409** | `"Attempt 1 has no rounds yet; send at least one before agreeing"`. A `NO_DEAL` with no rounds is allowed. |
+| A `DEAL` value outside the range from `start_value` to the hidden limit (both included) | **409** | Always `"The counterpart would not agree to these terms."` |
+| `/outcome` while the attempt is `ACTIVE` | **409** | Close it first |
+| Deleting an attempt that another attempt was forked from | **409** | Delete the fork first |
 
-To try the errors (after the create examples above, before deleting):
+- **The body is checked first.** An invalid body is a 422 even when the attempt is already closed or the scenario is locked by attempts.
+- **422 errors** have `detail` as a list of `{"loc": [...], "msg": "...", "type": "..."}`, where `loc[-1]` is the field. The input is not echoed back. 404 and 409 errors have `detail` as a plain sentence.
+- **Round numbers are the server's.** Each new round gets the next number; the client can't choose one.
+- **Forking** creates a new `ACTIVE` attempt on the same scenario, so with the same hidden limits. It copies rounds 1 to `from_round − 1` with both messages, then adds round `from_round` with your new message. Its next round is `from_round + 1`. The parent is never changed, and it can be `ACTIVE` or closed.
+- **Hidden limits are never returned before close.** No scenario, attempt or round response contains `hidden_limit`; only `/outcome` does, and only after close. If the limit were visible, practising against it would be pointless.
+- **Hidden limits keep practice meaningful, but they are not a security boundary against the user.** The refused-deal error is the same sentence every time and never names an item. Still, in EX1 the client declares the agreed values itself, so retrying a close with different values can narrow a limit down, and closing with `NO_DEAL` reveals every limit of the scenario on `/outcome`. Forks share their scenario's limits, so from then on the limits are known for every attempt on that scenario.
+- **Changing `items` or `difficulty` redraws the hidden limits.** Changing only the title, kind, counterpart or context keeps them.
+- **Outcome per item:** `REACHED_TARGET` if the agreed value is at least as good as your target, `MAXED_OUT` if it equals the hidden limit, `LEFT_ON_TABLE` otherwise, `NO_DEAL` if there was no deal. `gap_to_limit` is the distance to the limit for `LEFT_ON_TABLE`, 0 for `REACHED_TARGET` and `MAXED_OUT`, and `null` for `NO_DEAL`. `target_was_reachable` says whether the limit was at least as good as your target.
+- **Seed behaviour.** Every start adds the 3 seed scenarios whose title is missing. A seed that was deleted or renamed comes back on the next start, with the same hidden limits as before: they are drawn from `random.Random(42)`, so the demo is the same on every machine. Don't use the seeds for checks that edit or delete.
 
-```bash
-curl -sS -w '\nHTTP %{http_code}\n' localhost:8000/dilemmas/999                     # 404
-curl -sS -w '\nHTTP %{http_code}\n' -X POST localhost:8000/sessions \
-  -H 'Content-Type: application/json' -d '{"dilemma_id":999,"thesis":"x"}'           # 422
-curl -sS -w '\nHTTP %{http_code}\n' -X PATCH localhost:8000/sessions/1 \
-  -H 'Content-Type: application/json' -d '{"state":"COMPLETED"}'                     # 409 (skips TURN_3)
-curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5             # 409 (has a session)
-```
+## Design decisions
+
+- **The code enforces; nothing else decides.** Hidden limits, the 10-round cap, round numbers, which agreements are possible and every verdict are computed by the backend from stored numbers.
+- **The AI will only propose (EX3).** The AI service will write the counterpart's replies. It will have no database access and cannot accept or refuse a deal: the backend checks every agreement against the hidden limits.
+- **History is append-only; forks replace edits.** There is no PATCH or DELETE for a single round. To try a different answer, you fork, so every past attempt stays exactly as it happened.
+- **Limits are secret until close.** They are left out of every response schema except the outcome, and the refused-deal error never depends on them.
+- **From EX3, a deal must be one the counterpart offered.** A `DEAL` may only accept the counterpart's latest proposed values stored on the server, so you can't declare a deal the counterpart never offered.
+- **Known limitation: hidden limits are simulation values.** They are drawn at random within a range set by the difficulty. They are not a prediction of what your real manager, seller or client would accept.
 
 ## Project layout
 
 ```
 .
 ├── README.md
-├── .env.example
-├── CLAUDE.md                   # rules, backend contract and UI contract for EX2
+├── .env.example                # DATABASE_URL
+├── CLAUDE.md                   # working rules for the coding assistant
 ├── proposal.md                 # full project proposal
-├── frontend/
-│   ├── pyproject.toml          # dependencies, pytest and ruff settings
-│   ├── uv.lock                 # exact locked versions
-│   ├── .python-version         # 3.14
-│   ├── .streamlit/config.toml  # headless, localhost only, no usage stats, night theme colors and fonts
-│   ├── streamlit_app.py        # the page: tabs, forms, messages
-│   ├── api.py                  # the only file that talks HTTP: BACKEND_URL, timeout, errors
-│   ├── tests/
-│   │   ├── test_app.py         # AppTest + respx: lists, forms, request bodies, error states
-│   │   └── test_boundary.py    # the page imports only api, streamlit and string
-│   └── e2e/
-│       └── test_e2e.py         # Playwright flow against the running app
+├── frontend/                   # EX2 Streamlit page of the Socratic app; to be rebuilt
 └── backend/
-    ├── Dockerfile
+    ├── Dockerfile              # python:3.14-slim, uv 0.13.6, non-root uid 10001, healthcheck
     ├── .dockerignore
     ├── pyproject.toml          # dependencies, pytest and ruff settings
     ├── uv.lock                 # exact locked versions
     ├── app/
-    │   ├── main.py             # app factory, startup (tables + seed), /health
-    │   ├── db.py               # DATABASE_URL, engine, DB session dependency
-    │   ├── models.py           # tables and request validation
-    │   ├── seed.py             # the 4 seed dilemmas
+    │   ├── main.py             # app factory, startup (tables + seed), /health, 422 format
+    │   ├── db.py               # DATABASE_URL, engine, foreign keys on, DB session dependency
+    │   ├── models.py           # enums, tables, request schemas, public schemas
+    │   ├── limits.py           # hidden-limit generator and verdicts (pure functions)
+    │   ├── seed.py             # the 3 seed scenarios
     │   └── routers/
-    │       ├── dilemmas.py
-    │       └── sessions.py     # includes the one-step state rule
+    │       ├── scenarios.py    # scenario CRUD, limit drawing
+    │       └── attempts.py     # attempts, rounds, fork, close, outcome
     └── tests/
-        ├── conftest.py         # in-memory app fixture
-        ├── test_dilemmas.py
-        ├── test_sessions.py
-        └── test_persistence.py # restart, DATABASE_URL, seed and foreign-key tests
+        ├── conftest.py         # in-memory app fixture with a seeded Random
+        ├── test_models.py      # schemas and table constraints
+        ├── test_limits.py      # limit generation and verdicts, MORE and LESS
+        ├── test_scenarios.py   # scenario API, no-leak checks
+        ├── test_attempts.py    # rounds, cap, fork, close, outcome, delete
+        └── test_persistence.py # restart, seed, DATABASE_URL and foreign-key tests
 ```
 
 ## Open-source contributions
@@ -388,59 +323,31 @@ curl -sS -w '\nHTTP %{http_code}\n' -X DELETE localhost:8000/dilemmas/5         
 | https://github.com/repowise-dev/repowise (8,065 stars, checked 2026-10-31) | https://github.com/repowise-dev/repowise/pull/5019 | CLI: `decision add` now shows the missing required flags with a one-line command example instead of prompt text when it runs non-interactively, with a test (closes #5002) | Merged 2026-10-31 into `main`, merge commit [9a51b43](https://github.com/repowise-dev/repowise/commit/9a51b43db2711f4a28352fe9d3023e58f33cab9c) |
 
 ## AI-use note
-**Tools:** Claude Code (wrote the code, tests, Dockerfile and README from my work orders),
-Claude chat and Gemini (reviewed my project idea and proposal against the course requirements;
-in EX2, Claude chat also proposed the visual design and reviewed the frontend against
-CLAUDE.md and the course pages).
-I went back and forth between Claude and Gemini, comparing their feedback on each version
-of the proposal, to arrive at the design that fit the requirements best.
 
-**What I asked for:** a review of whether my project idea fits the EASS three-service
-requirements; help refining the proposal (fixed fallacy enum, 3-turn state machine,
-separating CI tests from model evaluation); three work orders for Claude Code covering
-the CRUD API with tests, the backend Dockerfile, and the README with .env.example;
-and help with git, GitHub and pull requests.
+**Tools:** Claude Code wrote the negotiation backend, its tests, the Docker changes, this README and `proposal.md` from my work orders.
+Claude chat (claude.ai) helped me decide on the pivot: it reviewed the negotiation idea against the EASS requirements on the course site, helped design the product flow, wrote the work orders I gave Claude Code, and reviewed the code, tests, README and proposal before I committed. Its review found a stale API contract in `CLAUDE.md`, a wrong section 9 in `proposal.md`, two AI tasks missing from the proposal, and a README claim that the generic close error stops anyone from finding a hidden limit (it doesn't); Task 6 fixed all four.
 
-**What I changed or rejected:** I rejected a design with a fourth background-worker
-service and free-text fallacy labels, and kept a fixed enum and three services. After
-reviewing the generated code, I asked to enforce one-step state transitions, lock
-dependencies with uv.lock, add ruff, switch the test client to httpx2, and use
-Python 3.14 in the image to match my local environment.
+**Method: one work order per step.** Each work order named the outcome, the only files that could change, the non-goals, the commands that verify it and when to stop and ask. The steps: (0) tag `main` as `socratic-final` and branch to `pivot/negotiation`; (1) domain models and the hidden-limit generator; (2) scenario CRUD and the seed; (3) attempts, rounds, forks, close and outcome; (4) persistence tests, warnings as errors, a mutation check and Docker; (5) this documentation; (6) fixes from that review: the `CLAUDE.md` contract, `PERCENT` values capped at 100, no `DEAL` before the first round, and the README and proposal corrections. `CLAUDE.md` adds standing rules: no commits, never edit a test to make it pass, stop when a task needs a file it doesn't list.
 
-**How I verified it (EX1):** ran `uv run pytest` (62 passed), `uv run ruff check .` and
-`uv run ruff format --check .`, built and ran the Docker image, checked that it runs
-as uid 10001, and confirmed a dilemma survived removing and restarting the container.
+**Where the work stopped or changed course:**
+- Task 3 needed `app/models.py`, which its work order didn't list. Claude Code asked first, and I approved the change.
+- A Task 2 test asserted that `hidden_limit` never appears in `/openapi.json`. Task 3 made `/outcome` return it on purpose, so the test failed. Claude Code stopped instead of editing it, and in Task 4 the test was narrowed to "only `OutcomePublic` has it, and only `/outcome` returns it".
+- The Task 2 tests found that a `NaN` or `Infinity` in a request gave a 500, because FastAPI's default 422 echoes the input and cannot encode it as JSON. The 422 handler now returns only `loc`, `msg` and `type`.
 
-### EX2: the frontend
+**My own decisions:**
+- I chose to pivot from the Socratic app to negotiation training, and to keep the repository name.
+- I rejected a salary-only product and asked for three scenario kinds (job terms, a purchase, freelance), so more people have a reason to use it.
+- Forking from a past round ("what if I had answered differently") was my idea.
+- I rejected a numeric score in favour of feedback per item, grounded in numbers the code computes.
+- I rejected sharing by email in favour of a share link (planned, not built).
+- I asked for the conversation to feel like a normal chat, with the structure kept behind it.
+- I kept the old `frontend/` folder for now instead of deleting it, to reuse its setup in EX2.
 
-**What I asked for:** a check of the backend contract in CLAUDE.md against the code,
-then one work order per step for Claude Code: the `frontend/` uv project and `api.py`;
-the dilemma tabs; edit and delete; the session tabs; AppTest, respx and boundary tests
-written against the UI contract before the error states existed; the error boundary in
-`api.py` and the four page states; keeping the start-session thesis across a stopped
-backend; a Playwright end-to-end test; this README section; and a night theme ("the agora at
-dusk": an inline-SVG sky, a Greek key border, an owl emblem and olive dividers, with colors
-and fonts in config.toml).
+**How it was checked** (backend, on 2026-11-20, macOS, Python 3.14, uncommitted work on `pivot/negotiation`):
+- `uv run pytest`: 344 passed, with every warning turned into an error. `uv run ruff check .` and `uv run ruff format --check .`: clean.
+- Mutation check: changing the `commit()` that saves a new round to `flush()` made `test_data_survives_restart` fail (`assert 422 == 201`, at the fork step, because the rounds were never saved). With `commit()` restored, it passed.
+- Docker: built `negotiation-backend`, ran it with the `backend-data` volume, created a scenario, removed the container, started a new one on the same volume, and the scenario was still listed. `docker exec backend id` printed `uid=10001(appuser)`.
 
-**What I changed or rejected:** I added the contract gaps the check found (extra keys in
-422 errors, 422 for a non-integer id in the path, body checked before 404/409, `Z` on
-`created_at`) to CLAUDE.md. The Lecture 4 page imports `httpx` to catch errors, which my
-rules forbid, so I chose to re-export the error class from `api.py` instead. When AppTest
-could not reproduce the lost thesis draft, I asked for a stop instead of a workaround,
-and the loss was then confirmed and the fix checked in a real browser.
-A theme module proposed in Claude chat broke my CLAUDE.md rules (allowed imports, one
-static CSS string, data-testid selectors, the h1 text), and Claude Code stopped instead of
-applying it. I updated the Design section first and kept the CSS in `streamlit_app.py`.
-After a contrast check I set `greenTextColor`, so olive text stays above 4.5:1.
+**What I re-ran myself** (on 2026-11-20, before committing, from `backend/`): `uv run pytest` (344 passed), `uv run ruff check .` (All checks passed!) and `uv run ruff format --check .` (16 files already formatted).
 
-**How I verified it (EX2):** on commit `087f5ee` (macOS, Python 3.14, Streamlit 1.67), from
-`frontend/`: `uv run pytest` (14 passed), `uv run ruff check .` and
-`uv run ruff format --check .` (clean), and with both services running,
-`uv run pytest e2e --base-url http://localhost:8501` (1 passed). To check that a test
-catches a real fault, I removed the `try` around the list calls: `test_backend_down`,
-`test_list_answers_500` and `test_start_thesis_survives_a_stopped_backend` failed on
-`assert not at.exception` (3 failed, 11 passed), and all 14 passed again after
-`git restore streamlit_app.py`. I followed the three manual checks
-above in the browser. Limits: the AppTest tests use backend replies I wrote by hand, so
-only the e2e test checks the real backend contract, and it covers add, start, reload and
-delete, not edit or the error states.
+**Earlier work:** the AI-use notes for the Socratic app, submitted as EX1 and EX2, are in the README at tag [`socratic-final`](https://github.com/EASS-PART-A-2026-X/socratic-mind/blob/socratic-final/README.md#ai-use-note).
