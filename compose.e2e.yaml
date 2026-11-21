@@ -1,0 +1,24 @@
+# The browser test's own stack: a throwaway database and other ports, so test
+# data never reaches the default project's backend-data volume.
+#
+#   docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d
+#   (from frontend/) uv run pytest e2e --base-url http://localhost:8601
+#   docker compose -p socratic-e2e down -v
+#
+# The project name (-p socratic-e2e) keeps its containers and network apart
+# from the default `socratic-mind` project; both can run at the same time.
+services:
+  backend:
+    volumes: !override
+      # In memory: the database starts empty (with the examples) on every
+      # start and disappears with the container.
+      - type: tmpfs
+        target: /app/data
+        tmpfs:
+          mode: 01777  # the app runs as a non-root user and must write here
+    ports: !override
+      - "127.0.0.1:8100:8000"
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:8601:8501"

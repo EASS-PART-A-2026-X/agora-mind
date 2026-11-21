@@ -1,10 +1,11 @@
 [project]
 name = "socratic-mind-backend"
 version = "0.1.0"
-description = "socratic-mind backend: CRUD API for dilemmas and Socratic sessions"
+description = "socratic-mind backend: negotiation training API (scenarios, attempts, rounds, forks, outcome)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
+    "python-multipart>=0.0.20",
     "sqlmodel>=0.0.22",
     "uvicorn[standard]>=0.30",
 ]
@@ -19,6 +20,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+filterwarnings = ["error"]
 
 [tool.ruff]
 line-length = 88
