@@ -1,11 +1,21 @@
-"""One flow through the real app in a real browser.
+"""One negotiation flow through the real app in a real browser.
 
-Start the backend (port 8000) and the frontend (port 8501) first, then run:
-    uv run pytest e2e --base-url http://localhost:8501
+It runs only against the e2e stack, which has a throwaway database and its own
+ports, so test data never reaches your negotiations. From the repo root:
+    docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d
+then from frontend/:
+    uv run pytest e2e --base-url http://localhost:8601
+and afterwards, from the repo root:
+    docker compose -p socratic-e2e down -v
+
+Every run still uses its own title and deletes what it created, so several
+runs against one e2e stack don't see each other's data. Labels and messages
+are the UI contract in CLAUDE.md. Waiting is done by web-first expect() only: no sleeps.
 """
 
 import re
 import uuid
+from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -18,60 +28,177 @@ pytestmark = pytest.mark.filterwarnings(
     ":pytest.PytestRemovedIn10Warning"
 )
 
-
-def open_tab(page: Page, name: str):
-    """Click a tab and return its panel, so locators stay inside it."""
-    page.get_by_role("tab", name=name, exact=True).click()
-    return page.get_by_role("tabpanel", name=name, exact=True)
+E2E_PORT = 8601  # compose.e2e.yaml; the default stack (8501) holds real data
 
 
-def test_dilemma_and_session_round_trip(page: Page) -> None:
-    title = f"E2E dilemma {uuid.uuid4().hex[:6]}"  # unique: the database persists
-    category = "e2e"
+@pytest.fixture(autouse=True)
+def only_the_e2e_stack(base_url: str | None) -> None:
+    """Refuse to run against anything but the e2e stack."""
+    if urlparse(base_url or "").port != E2E_PORT:
+        pytest.fail(
+            f"The browser test runs only against the e2e stack on port {E2E_PORT} "
+            f"(got --base-url {base_url!r}). Start it with: docker compose -p "
+            "socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d",
+            pytrace=False,
+        )
+
+
+COUNTERPART = "the client"
+LEAD = "My portfolio has three sites in their industry."
+BACKUP = "An eight-week deadline means turning down other work."
+TYPED = "Could we meet at 1,400 a day?"
+BRANCHED = "My rate for this is 1,500, and here is why."
+
+
+def button(page: Page, name: str):
+    return page.get_by_role("button", name=name, exact=True)
+
+
+def pill(page: Page, name: str):
+    """Single-choice pills are radios (role "radio" in a radiogroup)."""
+    return page.get_by_role("radio", name=name, exact=True)
+
+
+def text(page: Page, words: str):
+    return page.get_by_text(words, exact=True)
+
+
+def answer(page: Page, words: str, next_question: str) -> None:
+    """Type an answer in the set-up chat and wait for the next question."""
+    box = page.get_by_placeholder("Type your answer…")
+    box.fill(words)
+    box.press("Enter")
+    expect(text(page, next_question)).to_be_visible()
+
+
+def choose(page: Page, option: str, next_question: str) -> None:
+    pill(page, option).click()
+    expect(text(page, next_question)).to_be_visible()
+
+
+def add_argument(page: Page, words: str, lead: bool) -> None:
+    """Add one argument, then wait for its own row: a notice from the last
+    save can still be on screen while the page reruns."""
+    button(page, "Add argument").click()
+    form = page.get_by_test_id("stForm").filter(has=page.get_by_label("Your argument"))
+    expect(form.get_by_label("Your argument")).to_be_visible()
+    form.get_by_label("Your argument").fill(words)
+    if lead:
+        form.get_by_role("radio", name="Lead with this", exact=True).click()
+    form.get_by_role("button", name="Save", exact=True).click()
+    expect(text(page, words)).to_be_visible()
+    expect(form.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+
+
+def open_try(page: Page, number: int) -> None:
+    page.get_by_role("button", name=re.compile(rf"^Try {number} · ")).click()
+
+
+def test_negotiation_round_trip(page: Page) -> None:
+    title = f"E2E rate talk {uuid.uuid4().hex[:6]}"  # unique: the database persists
     page.goto("/")
-    expect(page.get_by_role("heading", name="socratic-mind")).to_be_visible()
+    sidebar = page.get_by_test_id("stSidebar")
+    expect(sidebar.get_by_text("socratic-mind")).to_be_visible()
 
-    # 1. Add a dilemma. Each edit form also has a "Title", so stay in the panel.
-    add = open_tab(page, "Add a dilemma")
-    add.get_by_label("Title", exact=True).fill(title)
-    add.get_by_label("Prompt", exact=True).fill("Is a test ever finished?")
-    add.get_by_label("Category", exact=True).fill(category)
-    add.get_by_role("button", name="Add dilemma", exact=True).click()
-    expect(page.get_by_text(f"Added {title}.", exact=True)).to_be_visible()
+    # 1. Set up the negotiation through the chat, with a floor.
+    sidebar.get_by_role("button", name="New negotiation").click()
+    expect(text(page, "Let's set this up together. What are you negotiating? "
+                "Give it a short name.")).to_be_visible()  # fmt: skip
+    answer(page, title, "Who's on the other side?")
+    answer(page, COUNTERPART, "What kind of negotiation is it?")
+    choose(page, "Freelance", "What's the first thing you want to agree on?")
+    answer(page, "Day rate", "How is it measured?")
+    choose(page, "Money", "Do you want more of it, or less?")
+    choose(page, "More", "What is it now?")
+    answer(page, "1,000", "And the number you're aiming for?")
+    floor_question = (
+        "One more, and it's the one most people skip: what's the least you'd "
+        "accept? Below it, you'd rather walk away."
+    )
+    answer(page, "1.5k", floor_question)
+    answer(page, "1200", "Anything else on the table?")
+    choose(page, "That's it", "When is the real conversation?")
+    pill(page, "No date yet").click()
+    button(page, "Create and open the room").click()
+    expect(text(page, f"Created “{title}”.")).to_be_visible()
+    expect(text(page, "The negotiation room")).to_be_visible()
 
-    # 2. Start a session on it.
-    start = open_tab(page, "Start a session")
-    start.get_by_label("Dilemma", exact=True).click()
-    page.get_by_role("option", name=title, exact=True).click()
-    start.get_by_label("Your thesis", exact=True).fill("Tests end when they pass.")
-    start.get_by_role("button", name="Start session", exact=True).click()
-    started = page.get_by_text(re.compile(r"^Started session \d+\.$"))
-    expect(started).to_be_visible()
-    session_id = re.search(r"\d+", started.inner_text()).group()
+    # The readiness steps, each with its why. No date was set, so that step
+    # is the one marked "Now".
+    steps = page.locator(".st-key-room-steps")
+    for words, why in (
+        ("Set a date for the real talk", "A date turns practice into a plan."),
+        ("Write your arguments", "Two or three points you want them to hear."),
+        ("Practise once", "Say it out loud once before it counts."),
+        ("Close a deal above your floor", "Proof you can get what you need."),
+    ):
+        expect(steps.get_by_text(words)).to_be_visible()
+        expect(steps.get_by_text(why, exact=True)).to_be_visible()
+    expect(steps.get_by_text("0 of 4 ready")).to_be_visible()
 
-    # 3. Reload: what follows comes from the backend, not from browser state.
+    # 2. Two arguments in the room: one to lead with, one in reserve.
+    add_argument(page, LEAD, lead=True)
+    add_argument(page, BACKUP, lead=False)
+    expect(text(page, LEAD)).to_be_visible()
+    expect(text(page, BACKUP)).to_be_visible()
+    expect(steps.get_by_text("1 of 4 ready")).to_be_visible()  # arguments: done
+
+    # 3. Practise: one argument pill, one typed message.
+    button(page, "Start practising").click()
+    expect(text(page, f"Try 1 · with {COUNTERPART} · Medium")).to_be_visible()
+    pill(page, LEAD).click()
+    expect(text(page, "Round 2")).to_be_visible()
+    reply = page.get_by_placeholder(f"Your reply to {COUNTERPART}…")
+    reply.fill(TYPED)
+    reply.press("Enter")
+    expect(text(page, "Round 3")).to_be_visible()
+
+    # 4. Reload: the conversation comes from the backend, not the browser.
     page.reload()
-    expect(page.get_by_role("heading", name="socratic-mind")).to_be_visible()
-
-    # 4. The session is listed at turn 1.
-    sessions = open_tab(page, "Sessions")
-    session_label = f"Session {session_id} · {title} · Turn 1 of 3"
-    expect(sessions.get_by_text(session_label, exact=True)).to_be_visible()
-
-    # 5. Delete the session through its expander (role "group").
-    row = sessions.get_by_role("group").filter(has_text=session_label)
-    row.get_by_text(session_label, exact=True).click()  # open it
-    row.get_by_role("button", name="Delete session", exact=True).click()
+    # The lead argument shows twice: in your sent bubble and as its pill.
+    expect(text(page, LEAD)).to_have_count(2)
+    expect(text(page, TYPED)).to_be_visible()
     expect(
-        page.get_by_text(f"Deleted session {session_id}.", exact=True)
+        text(page, "Thanks for raising this. Where I stand today: Day rate 1,000.")
     ).to_be_visible()
-    expect(sessions.get_by_text(session_label, exact=True)).to_have_count(0)
 
-    # 6. Delete the dilemma; it is gone from the list.
-    dilemmas = open_tab(page, "Dilemmas")
-    dilemma_label = f"{title} · {category}"
-    row = dilemmas.get_by_role("group").filter(has_text=dilemma_label)
-    row.get_by_text(dilemma_label, exact=True).click()  # open it
-    row.get_by_role("button", name="Delete dilemma", exact=True).click()
-    expect(page.get_by_text(f"Deleted {title}.", exact=True)).to_be_visible()
-    expect(dilemmas.get_by_text(dilemma_label, exact=True)).to_have_count(0)
+    # 5. Branch from round 1 with a different answer: Try 2 opens.
+    button(page, "Try a different answer here").first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Your new answer for round 1").fill(BRANCHED)
+    dialog.get_by_role("button", name="Branch from here", exact=True).click()
+    expect(text(page, "New try branched from Try 1 at round 1.")).to_be_visible()
+    expect(text(page, f"Try 2 · with {COUNTERPART} · Medium")).to_be_visible()
+
+    # 6. Accept in the first try and see where their line was.
+    button(page, "← The room").click()
+    open_try(page, 1)
+    expect(text(page, f"Try 1 · with {COUNTERPART} · Medium")).to_be_visible()
+    button(page, "Accept this offer").click()
+    expect(text(page, "You accepted the offer.")).to_be_visible()
+    expect(text(page, "Revealed: where their line was")).to_be_visible()
+
+    # 7. Back to the room by clicking its whole card on the Overview: both
+    # tries are there, and practising and the deal count as steps.
+    sidebar.get_by_role("button", name="Overview").click()
+    card = button(page, f"Open {title}")
+    card.focus()  # the card is a real, keyboard-focusable button
+    card.press("Enter")
+    expect(text(page, "The negotiation room")).to_be_visible()
+    expect(steps.get_by_text("2 of 4 ready")).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile(r"^Try 1 · "))).to_be_visible()
+    expect(button(page, "Try 2 · in progress, round 2")).to_be_visible()
+
+    # 8. Clean up: close and delete Try 2, delete Try 1, delete the negotiation.
+    open_try(page, 2)
+    button(page, "Walk away").click()
+    expect(text(page, "You walked away.")).to_be_visible()
+    button(page, "Delete this try").click()
+    expect(text(page, "Deleted Try 2.")).to_be_visible()
+    open_try(page, 1)
+    expect(text(page, "Revealed: where their line was")).to_be_visible()
+    button(page, "Delete this try").click()
+    expect(text(page, "Deleted Try 1.")).to_be_visible()
+    button(page, "Delete negotiation").click()
+    expect(text(page, f"Deleted “{title}”.")).to_be_visible()
+    expect(sidebar.get_by_role("button", name=title, exact=True)).to_have_count(0)
