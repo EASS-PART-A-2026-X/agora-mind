@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Annotated, Any, ClassVar, Literal, Self
@@ -25,11 +26,13 @@ MAX_KIND_LABEL = 30
 MAX_UNIT_LABEL = 20
 MAX_DISPLAY_NAME = 40
 MAX_AVATAR_BYTES = 300 * 1024
+MAX_PROFILE_IMAGES = 12
+MAX_DRAFT_BYTES = 20 * 1024
 PROFILE_ID = 1  # a single user until ownership comes
-# The preset avatars the frontend can draw, plus "upload" for the user's image.
+DRAFT_ID = 1  # one set-up draft until ownership comes
+# The preset avatars the frontend can draw; an uploaded picture is "image:<id>".
 AVATAR_PRESETS = tuple(f"preset-{n}" for n in range(1, 9))
-AVATAR_UPLOAD = "upload"
-AvatarId = Literal[*AVATAR_PRESETS, AVATAR_UPLOAD]
+IMAGE_AVATAR = "image:"
 
 
 def utc_now() -> datetime:
@@ -110,6 +113,19 @@ class Scenario(SQLModel, table=True):
     # True only for the examples the backend adds to an empty database. Never
     # set by a client: ScenarioCreate and ScenarioUpdate have no such field.
     is_example: bool = Field(default=False)
+
+
+class SavedLabel(SQLModel, table=True):
+    """A kind or unit name the user confirmed in the set-up, kept for next
+    time even if that negotiation was never created. Unique per kind,
+    ignoring case (checked by the route)."""
+
+    __tablename__ = "saved_labels"
+
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str = Field(max_length=4, index=True)  # "kind" or "unit"
+    text: str = Field(max_length=MAX_KIND_LABEL)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class AppMeta(SQLModel, table=True):
@@ -209,7 +225,12 @@ class AgreedValue(SQLModel, table=True):
 
 
 class Profile(SQLModel, table=True):
-    """The one user's profile (id PROFILE_ID), created on first read."""
+    """The one user's profile (id PROFILE_ID), created on first read.
+
+    `avatar` is a preset id or "image:<id>" (a ProfileImage). `avatar_image`
+    is the single image of an older database; it is moved into
+    profile_images on start and stays empty from then on.
+    """
 
     __tablename__ = "profile"
 
@@ -217,6 +238,29 @@ class Profile(SQLModel, table=True):
     display_name: str = Field(default="You", max_length=MAX_DISPLAY_NAME)
     avatar: str = Field(default=AVATAR_PRESETS[0])
     avatar_image: bytes | None = Field(default=None, sa_column=Column(LargeBinary))
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class ProfileImage(SQLModel, table=True):
+    """A picture the user uploaded (PNG or JPEG, at most 300 KB, as sent)."""
+
+    __tablename__ = "profile_images"
+
+    id: int | None = Field(default=None, primary_key=True)
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class SetupDraft(SQLModel, table=True):
+    """The set-up chat's state, kept for the frontend (one row, DRAFT_ID).
+    The backend stores it as sent and never reads it."""
+
+    __tablename__ = "setup_drafts"
+
+    id: int | None = Field(default=None, primary_key=True)
+    state: dict[str, Any] = Field(
+        default_factory=dict, sa_column=Column(JSON, nullable=False)
+    )
     updated_at: datetime = Field(default_factory=utc_now)
 
 
@@ -477,11 +521,85 @@ class ScenarioUpdate(PartialUpdate):
     counterpart_traits: Traits | None = None
 
 
+def _avatar_id(value: str) -> str:
+    """A preset id, or "image:<id>" with a positive whole id."""
+    if value in AVATAR_PRESETS:
+        return value
+    number = value.removeprefix(IMAGE_AVATAR)
+    if value.startswith(IMAGE_AVATAR) and number.isascii() and number.isdigit():
+        if int(number) > 0 and not number.startswith("0"):
+            return value
+    raise PydanticCustomError(
+        "avatar_unknown",
+        'Pick one of the pictures: "preset-1" to "preset-8", or "image:<id>".',
+    )
+
+
+AvatarId = Annotated[str, AfterValidator(_avatar_id)]
+
+
+def image_avatar(image_id: int) -> str:
+    return f"{IMAGE_AVATAR}{image_id}"
+
+
 class ProfileUpdate(PartialUpdate):
-    """`avatar` is a preset id or "upload" (which needs an uploaded image)."""
+    """`avatar` is a preset id or "image:<id>" (an uploaded picture)."""
 
     display_name: DisplayName | None = None
     avatar: AvatarId | None = None
+
+
+def draft_size(state: dict[str, Any]) -> int:
+    """Bytes of the state as compact UTF-8 JSON, the size that is limited."""
+    return len(json.dumps(state, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+class DraftPut(BaseModel):
+    """PUT /draft: exactly `state`, a JSON object of at most 20 KB. Text in it
+    is kept exactly as sent (no stripping)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: dict[str, Any]
+
+    @field_validator("state")
+    @classmethod
+    def fits(cls, state: dict[str, Any]) -> dict[str, Any]:
+        if draft_size(state) > MAX_DRAFT_BYTES:
+            raise PydanticCustomError(
+                "draft_too_large", "The draft is larger than 20 KB."
+            )
+        return state
+
+
+class ScenarioCopy(StrictModel):
+    """POST /scenarios/{id}/copy: the level the copy is practised at."""
+
+    difficulty: Difficulty
+
+
+LabelText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_KIND_LABEL),
+]
+
+
+class LabelCreate(StrictModel):
+    """POST /labels. A unit name is limited to what a unit_label can hold."""
+
+    kind: Literal["kind", "unit"]
+    text: LabelText
+
+    @field_validator("text")
+    @classmethod
+    def unit_names_fit(cls, text: str, info: ValidationInfo) -> str:
+        if info.data.get("kind") == "unit" and len(text) > MAX_UNIT_LABEL:
+            raise PydanticCustomError(
+                "unit_label_too_long",
+                "A unit name can be at most {max} characters; shorten it.",
+                {"max": MAX_UNIT_LABEL},
+            )
+        return text
 
 
 class ArgumentCreate(StrictModel):
@@ -659,8 +777,16 @@ class SummaryPublic(BaseModel):
     ready_steps: int
 
 
+class SavedLabelPublic(PublicModel):
+    id: int
+    kind: Literal["kind", "unit"]
+    text: str
+    created_at: UtcDatetime
+
+
 class LabelsPublic(BaseModel):
-    """Labels already in use, for suggestions. Distinct, sorted ignoring case."""
+    """Saved labels plus labels in use, for suggestions. Distinct ignoring
+    case, sorted ignoring case."""
 
     kind_labels: list[str]
     unit_labels: list[str]
@@ -673,5 +799,14 @@ class ItemCheckPublic(BaseModel):
 class ProfilePublic(PublicModel):
     display_name: str
     avatar: str
-    has_avatar_image: bool
+    updated_at: UtcDatetime
+
+
+class ProfileImagePublic(PublicModel):
+    id: int
+    created_at: UtcDatetime
+
+
+class DraftPublic(PublicModel):
+    state: dict[str, Any]
     updated_at: UtcDatetime

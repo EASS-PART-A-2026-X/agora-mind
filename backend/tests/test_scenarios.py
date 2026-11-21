@@ -80,7 +80,9 @@ def test_health(client: TestClient) -> None:
 
 def test_seed_has_one_scenario_per_kind(client: TestClient) -> None:
     body = client.get("/scenarios").json()
-    assert [s["title"] for s in body] == [row["title"] for row in SEED_SCENARIOS]
+    # Newest first: the examples were added in SEED_SCENARIOS order.
+    titles = [row["title"] for row in reversed(SEED_SCENARIOS)]
+    assert [s["title"] for s in body] == titles
     # OTHER has no seed: it needs a label of the user's own.
     assert sorted(s["kind"] for s in body) == sorted(set(ScenarioKind) - {"OTHER"})
 
@@ -291,12 +293,13 @@ def test_rejected_create_writes_nothing(client: TestClient) -> None:
 # --- list and pagination ---
 
 
-def test_list_is_ordered_by_id_and_paginates(client: TestClient) -> None:
+def test_list_is_newest_first_and_paginates(client: TestClient) -> None:
     for n in range(4):
         client.post("/scenarios", json=scenario_body(title=f"Mine {n}"))
     everything = client.get("/scenarios").json()
     ids = [s["id"] for s in everything]
-    assert ids == sorted(ids)
+    assert ids == sorted(ids, reverse=True)
+    assert everything[0]["title"] == "Mine 3"  # the newest
     assert len(everything) == len(SEED_SCENARIOS) + 4
 
     page = client.get("/scenarios", params={"offset": 2, "limit": 3}).json()

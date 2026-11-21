@@ -138,8 +138,9 @@ def _titles_and_flags(client: TestClient) -> list[tuple[str, bool]]:
 
 def test_first_start_adds_the_examples(tmp_path: Path) -> None:
     with TestClient(create_app(f"sqlite:///{tmp_path / 'app.db'}")) as client:
+        # Newest first, so the last example added comes first.
         assert _titles_and_flags(client) == [
-            (row["title"], True) for row in SEED_SCENARIOS
+            (row["title"], True) for row in reversed(SEED_SCENARIOS)
         ]
 
 
@@ -229,9 +230,9 @@ def test_upgrade_marks_the_existing_seeds_as_examples(tmp_path: Path) -> None:
     finally:
         engine.dispose()
     with TestClient(create_app(url)) as client:
-        assert _titles_and_flags(client) == [
-            *((row["title"], True) for row in SEED_SCENARIOS),
+        assert _titles_and_flags(client) == [  # newest first
             ("Mine", False),
+            *((row["title"], True) for row in reversed(SEED_SCENARIOS)),
         ]
     # The upgrade's title list is the seed list.
     [fill] = [fill for _, column, _, fill in ADDED_COLUMNS if column == "is_example"]

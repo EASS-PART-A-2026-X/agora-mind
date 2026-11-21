@@ -4,6 +4,7 @@ to drive the page in-process (AppTest).
 Names, keys and sentences in the tests come from the UI contract in CLAUDE.md.
 """
 
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -175,7 +176,6 @@ def outcome_row(source: dict, agreed: float | None, limit: float, verdict: str):
 PROFILE = {
     "display_name": "You",
     "avatar": "preset-1",
-    "has_avatar_image": False,
     "updated_at": CREATED,
 }
 
@@ -198,7 +198,8 @@ class FakeBackend:
         self.arguments: dict[int, list[dict]] = {}
         self.labels: dict = {"kind_labels": [], "unit_labels": []}
         self.profile: dict = dict(PROFILE)
-        self.avatar_image: bytes | None = None
+        self.images: dict[int, bytes] = {}  # uploaded pictures by id
+        self.draft: dict | None = None  # the set-up's state, as last PUT
 
         self.health = mock.get("/health").respond(200, json={"status": "ok"})
         self.list_scenarios = mock.get("/scenarios").mock(side_effect=self._scenarios)
@@ -224,16 +225,74 @@ class FakeBackend:
         self.get_profile = mock.get("/profile").mock(
             side_effect=lambda request: httpx.Response(200, json=self.profile)
         )
-        self.get_avatar = mock.get("/profile/avatar").mock(side_effect=self._avatar)
+        self.list_images = mock.get("/profile/images").mock(
+            side_effect=lambda request: httpx.Response(
+                200,
+                json=[{"id": i, "created_at": CREATED} for i in sorted(self.images)],
+            )
+        )
+        self.get_image = mock.get(path__regex=r"^/profile/images/(?P<iid>\d+)$").mock(
+            side_effect=self._image
+        )
+        self.delete_image = mock.delete(
+            path__regex=r"^/profile/images/(?P<iid>\d+)$"
+        ).mock(side_effect=self._delete_image)
+        # Starting a try: a new ACTIVE attempt with no rounds, kept and served.
+        self.create_attempt = mock.post(
+            path__regex=r"^/scenarios/(?P<sid>\d+)/attempts$"
+        ).mock(side_effect=self._new_attempt)
+        # The draft is kept like the backend keeps it: one, replaced by PUT.
+        self.get_draft = mock.get("/draft").mock(side_effect=self._get_draft)
+        self.put_draft = mock.put("/draft").mock(side_effect=self._put_draft)
+        self.delete_draft = mock.delete("/draft").mock(side_effect=self._delete_draft)
         # Every item passes the check unless a test says otherwise.
         self.check_item = mock.post("/items/check").respond(200, json={"ok": True})
+        # Saving a label echoes it back (201), like the backend.
+        self.save_label = mock.post("/labels").mock(side_effect=self._save_label)
 
-    def _avatar(self, request: httpx.Request) -> httpx.Response:
-        if self.avatar_image is None:
-            return httpx.Response(404, json={"detail": "There is no avatar image yet"})
+    def _save_label(self, request: httpx.Request) -> httpx.Response:
+        """Like the backend: kept, and offered by GET /labels from then on."""
+        sent = json.loads(request.content)
+        listed = self.labels[f"{sent['kind']}_labels"]
+        if sent["text"].casefold() not in [t.casefold() for t in listed]:
+            listed.append(sent["text"])
+        row = {"id": len(self.save_label.calls), **sent, "created_at": CREATED}
+        return httpx.Response(201, json=row)
+
+    def _image(self, request: httpx.Request, iid: str) -> httpx.Response:
+        if int(iid) not in self.images:
+            return httpx.Response(404, json={"detail": f"Picture {iid} not found"})
         return httpx.Response(
-            200, content=self.avatar_image, headers={"content-type": "image/png"}
+            200, content=self.images[int(iid)], headers={"content-type": "image/png"}
         )
+
+    def _delete_image(self, request: httpx.Request, iid: str) -> httpx.Response:
+        if self.images.pop(int(iid), None) is None:
+            return httpx.Response(404, json={"detail": f"Picture {iid} not found"})
+        if self.profile["avatar"] == f"image:{iid}":
+            self.profile = {**self.profile, "avatar": "preset-1"}
+        return httpx.Response(204)
+
+    def _new_attempt(self, request: httpx.Request, sid: str) -> httpx.Response:
+        new_id = max([a["id"] for a in self.attempts], default=90) + 1
+        created = attempt(new_id, [], scenario_id=int(sid))
+        self.attempts.append(created)
+        return httpx.Response(201, json=created)
+
+    def _get_draft(self, request: httpx.Request) -> httpx.Response:
+        if self.draft is None:
+            return httpx.Response(404, json={"detail": "There is no draft"})
+        return httpx.Response(200, json={"state": self.draft, "updated_at": CREATED})
+
+    def _put_draft(self, request: httpx.Request) -> httpx.Response:
+        self.draft = json.loads(request.content)["state"]
+        return httpx.Response(200, json={"state": self.draft, "updated_at": CREATED})
+
+    def _delete_draft(self, request: httpx.Request) -> httpx.Response:
+        if self.draft is None:
+            return httpx.Response(404, json={"detail": "There is no draft"})
+        self.draft = None
+        return httpx.Response(204)
 
     @staticmethod
     def _page(request: httpx.Request, rows: list[dict]) -> httpx.Response:

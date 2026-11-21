@@ -10,12 +10,14 @@ from app.db import get_database_url, make_engine, upgrade_schema
 from app.routers import (
     arguments,
     attempts,
+    draft,
     items,
     labels,
     profile,
     scenarios,
     summary,
 )
+from app.routers.profile import move_legacy_avatar
 from app.seed import seed_scenarios
 
 
@@ -27,6 +29,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
         engine = make_engine(database_url or get_database_url())
         SQLModel.metadata.create_all(engine)
         upgrade_schema(engine)
+        move_legacy_avatar(engine)
         seed_scenarios(engine)
         app.state.engine = engine
         yield
@@ -40,6 +43,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app.include_router(items.router)
     app.include_router(labels.router)
     app.include_router(profile.router)
+    app.include_router(draft.router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(

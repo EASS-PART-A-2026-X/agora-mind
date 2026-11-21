@@ -454,22 +454,116 @@ def test_closest_label(typed, candidates, expected) -> None:
 
 
 def test_profile_calls_send_exactly_their_fields(mock) -> None:
-    profile = {"display_name": "Roni", "avatar": "preset-2", "has_avatar_image": False}
+    profile = {"display_name": "Roni", "avatar": "preset-2", "updated_at": "x"}
     patch = mock.patch("/profile").respond(200, json=profile)
     api.update_profile({"display_name": "Roni", "avatar": "preset-2"})
     assert body(patch) == {"display_name": "Roni", "avatar": "preset-2"}
     with pytest.raises(ValueError):
         api.update_profile({"email": "x"})
-    put = mock.put("/profile/avatar").respond(200, json=profile)
-    api.upload_avatar("me.png", b"\x89PNG\r\n\x1a\n", "image/png")
-    sent = put.calls.last.request
+    post = mock.post("/profile/images").respond(201, json={"id": 4, "created_at": "x"})
+    assert api.add_profile_image("me.png", b"\x89PNG\r\n\x1a\n", "image/png") == {
+        "id": 4,
+        "created_at": "x",
+    }
+    sent = post.calls.last.request
     assert sent.headers["content-type"].startswith("multipart/form-data")
     assert b'name="file"; filename="me.png"' in sent.content
 
 
-def test_no_avatar_image_is_none(mock) -> None:
-    mock.get("/profile/avatar").respond(404, json={"detail": "no"})
-    assert api.get_avatar_image() is None
+def test_a_missing_picture_is_none(mock) -> None:
+    mock.get("/profile/images/3").respond(404, json={"detail": "Picture 3 not found"})
+    assert api.get_profile_image(3) is None
+
+
+def test_a_damaged_picture_is_none(mock) -> None:
+    # The right first bytes, but not an image: shown, it would raise.
+    mock.get("/profile/images/3").respond(200, content=b"\x89PNG\r\n\x1a\n" + b"0" * 9)
+    assert api.get_profile_image(3) is None
+
+
+def test_picture_calls(mock) -> None:
+    listed = mock.get("/profile/images").respond(
+        200, json=[{"id": 2, "created_at": "x"}]
+    )
+    assert api.list_profile_images() == [{"id": 2, "created_at": "x"}]
+    assert listed.called
+    gone = mock.delete("/profile/images/2").respond(204)
+    api.delete_profile_image(2)
+    assert gone.calls.last.request.content == b""
+    assert (api.image_avatar(5), api.image_id_of("image:5")) == ("image:5", 5)
+    assert api.image_id_of("preset-3") is None
+    assert api.image_id_of("image:x") is None
+
+
+def test_the_thirteenth_picture_is_explained(mock) -> None:
+    mock.post("/profile/images").respond(
+        409, json={"detail": "A profile can have at most 12 pictures"}
+    )
+    with pytest.raises(api.Conflict) as caught:
+        api.add_profile_image("me.png", b"\x89PNG", "image/png")
+    assert str(caught.value) == (
+        "You can keep at most 12 pictures. Remove one to add another."
+    )
+
+
+def test_a_picture_too_large_names_the_uploader(mock) -> None:
+    detail = [
+        {
+            "loc": ["body", "file"],
+            "msg": "That image is larger than 300 KB. Pick a smaller one.",
+            "type": "avatar_too_large",
+        }
+    ]
+    mock.post("/profile/images").respond(422, json={"detail": detail})
+    with pytest.raises(api.InvalidInput) as caught:
+        api.add_profile_image("big.png", b"\x89PNG", "image/png")
+    assert str(caught.value) == (
+        "Add a picture: That image is larger than 300 KB. Pick a smaller one."
+    )
+
+
+# --- R8: the draft and the copy ---
+
+
+def test_draft_calls_send_exactly_their_bodies(mock) -> None:
+    state = {"step": "title", "log": []}
+    put = mock.put("/draft").respond(200, json={"state": state, "updated_at": "x"})
+    api.save_draft(state)
+    assert body(put) == {"state": state}
+    mock.get("/draft").respond(200, json={"state": state, "updated_at": "x"})
+    assert api.get_draft() == state
+    gone = mock.delete("/draft").respond(204)
+    api.delete_draft()
+    assert gone.calls.last.request.content == b""
+
+
+def test_no_draft_is_none_and_deleting_none_is_fine(mock) -> None:
+    mock.get("/draft").respond(404, json={"detail": "There is no draft"})
+    mock.delete("/draft").respond(404, json={"detail": "There is no draft"})
+    assert api.get_draft() is None
+    api.delete_draft()  # nothing to delete is not an error
+
+
+def test_draft_size_counts_compact_utf8_bytes() -> None:
+    assert api.draft_size({"a": "é"}) == len('{"a":"é"}'.encode())
+    assert api.MAX_DRAFT_BYTES == 20 * 1024
+
+
+def test_fit_draft_leaves_out_the_oldest_undo_snapshots() -> None:
+    old, new = {"n": "x" * 15000}, {"n": "y" * 6000}  # 21 KB together
+    state = {"log": ["kept"], "history": [old, new]}
+    fitted = api.fit_draft(state)
+    assert fitted == {"log": ["kept"], "history": [new]}
+    assert state["history"] == [old, new]  # the set-up itself is unchanged
+    small = {"log": [], "history": [new]}
+    assert api.fit_draft(small) == small
+    assert api.fit_draft({"log": ["z" * 30000], "history": [new]}) is None
+
+
+def test_copy_posts_exactly_the_difficulty(mock) -> None:
+    route = mock.post("/scenarios/4/copy").respond(201, json=SCENARIO)
+    assert api.copy_scenario(4, "HARD") == SCENARIO
+    assert body(route) == {"difficulty": "HARD"}
 
 
 @pytest.mark.parametrize(
@@ -491,3 +585,30 @@ def test_initials_avatar_holds_only_letters_from_the_text() -> None:
     svg = api.initials_avatar("<b> &x", api.PEACH)
     assert ">BX</text>" in svg  # markup in the name never reaches the SVG
     assert "<b>" not in svg
+
+
+# --- R7: saved labels, data: URIs, no difficulty ---
+
+
+def test_save_label_posts_exactly_kind_and_text(mock) -> None:
+    route = mock.post("/labels").respond(
+        201, json={"id": 1, "kind": "unit", "text": "sessions", "created_at": "x"}
+    )
+    assert api.save_label("unit", "sessions")["id"] == 1
+    assert body(route) == {"kind": "unit", "text": "sessions"}
+
+
+def test_create_scenario_leaves_out_difficulty_unless_given(mock) -> None:
+    route = mock.post("/scenarios").respond(201, json=SCENARIO)
+    api.create_scenario(title="T", counterpart="c", kind="PURCHASE", items=[])
+    assert "difficulty" not in body(route)
+
+
+def test_image_uri() -> None:
+    assert api.image_uri("/app/static/avatars/preset-1.png") == (
+        "/app/static/avatars/preset-1.png"
+    )
+    assert api.image_uri(b"\x89PNG\r\n\x1a\nxx").startswith("data:image/png;base64,")
+    assert api.image_uri(b"\xff\xd8\xffxx").startswith("data:image/jpeg;base64,")
+    svg = api.image_uri(api.default_avatar("Roni"))
+    assert svg.startswith("data:image/svg+xml;base64,")

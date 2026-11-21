@@ -22,6 +22,7 @@ Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation 
 - [Run the backend alone in Docker](#run-the-backend-alone-in-docker)
 - [Configuration](#configuration)
 - [API](#api)
+- [Where the CRUD is](#where-the-crud-is)
 - [Rules you might not expect](#rules-you-might-not-expect)
 - [Design decisions](#design-decisions)
 - [Project layout](#project-layout)
@@ -100,7 +101,7 @@ The frontend finds the backend through the environment variable **`BACKEND_URL`*
 From `backend/`:
 
 ```bash
-uv run pytest                 # 565 tests
+uv run pytest                 # 622 tests
 uv run ruff check .           # lint
 uv run ruff format --check .  # formatting
 ```
@@ -112,17 +113,17 @@ The tests don't need the server running. Most use their own in-memory SQLite dat
 From `frontend/`:
 
 ```bash
-uv run pytest                 # 144 tests; no backend needed
+uv run pytest                 # 207 tests; no backend needed
 uv run ruff check .           # lint
 uv run ruff format --check .  # formatting
 grep -nE "httpx|sqlmodel|sqlite|st\.connection" streamlit_app.py   # prints nothing
 ```
 
-- `tests/test_app.py` (79 tests) runs the page in-process with Streamlit's `AppTest`, against a fake backend made with `respx`. It drives the set-up chat (questions in order, a re-ask on a non-number, "18k" read as 18,000, the exact scenario JSON with `walk_away_value`, a 422 said in words that sends you back to the question), adds, edits and deletes arguments, checks that the room's steps and the locked Edit fields follow the backend's summary, that arguments become pills in the chat and send their text, the exact bodies of a round, a fork, accept and walk away, "+N this round" and "no move yet", "rounds left" from round 8, the reveal's hollow dot only for a fork whose parent is closed, a lost reply, the unsent text shown back, that no item name is ever inside the bars' HTML, and the tries tree (order, "from Try P, round R", "You tried instead:", and `/outcome` called only for closed tries), bar labels (equal values share one label, close ones go on another line, no row holds two labels closer than 22%), and that "Accept this offer" only appears once there is an offer. Since R5 and R6 it also covers the whole-card click, the steps with their why lines, that bars carry no ring or handle and at most one 10px dot, "Other…" kinds and units with earlier labels as pills, "Did you mean", the `/items/check` re-ask, avatars from the profile, the profile save and upload errors, the "Example" pill, that "Next up" skips examples, and Undo in the set-up chat.
-- `tests/test_api.py` (64 tests) checks `api.py` alone: exact bodies, the timeout on every call, reading lists page by page, every error sentence, the argument, label, item-check and profile calls, `closest_label`, initials, and the date helpers.
+- `tests/test_app.py` (130 tests) runs the page in-process with Streamlit's `AppTest`, against a fake backend made with `respx`. It drives the set-up chat (questions in order, a re-ask on a non-number, "18k" read as 18,000, the exact scenario JSON with `walk_away_value`, a 422 said in words that sends you back to the question), adds, edits and deletes arguments, checks that the room's steps and the locked Edit fields follow the backend's summary, that arguments become pills in the chat and send their text, the exact bodies of a round, a fork, accept and walk away, "+N this round" and "no move yet", "rounds left" from round 8, the reveal's hollow dot only for a fork whose parent is closed, a lost reply, the unsent text shown back, that no item name is ever inside the bars' HTML, and the tries tree (order, "from Try P, round R", "You tried instead:", and `/outcome` called only for closed tries), bar labels (equal values share one label, close ones go on another line, no row holds two labels closer than 22%), and that "Accept this offer" only appears once there is an offer. Since R5 and R6 it also covers the whole-card click, the steps with their why lines, that bars carry no ring or handle and at most one 10px dot, "Other…" kinds and units with earlier labels as pills, "Did you mean", the `/items/check` re-ask, avatars from the profile, the profile save and upload errors, the "Example" pill, that "Next up" skips examples, and Undo in the set-up chat. Since R8: the draft kept after every answer (and "Continue your draft or start over?", the sidebar's "Draft: …", Undo back to none, a set-up too long to keep), Discard, "Create and start practising" with the coach's tip, the item suggestions by kind, "Other" then the label (and Undo back through both), "Main point" / "Backup point", the practice level and its copy at another level, the picture tiles (saved on click, ×, the "+" upload, its 422 and 409), the compact track strip and the chat-first order, and that no bar holds any text (its words are a legend row; a custom unit's label never reaches HTML).
+- `tests/test_api.py` (76 tests) checks `api.py` alone: exact bodies, the timeout on every call, reading lists page by page, every error sentence, the argument, label, item-check, profile, picture, draft and copy calls, `fit_draft`, `closest_label`, initials, and the date helpers.
 - `tests/test_boundary.py` (1 test) checks that `streamlit_app.py` imports only `api`, `streamlit` and `string`.
 
-The browser test runs one whole flow in Chromium, with a unique title each run: set up a negotiation through the chat (with a floor), check the readiness steps, add two arguments, start practising, send an argument pill and a typed message, reload, branch from round 1, accept in the first try and see "Revealed: where their line was", open the room again by its card on the Overview and see both tries, then delete everything it created.
+The browser test runs one whole flow in Chromium, with a unique title each run: set up a negotiation through the chat (with a floor, a pencil change, and the sidebar's "Draft: …" entry), "Create and start practising" (the first try opens with the coach's tip), check the readiness steps in the room, copy the negotiation at Hard with "Practise at another level", add a main point and a backup point, start practising, send an argument pill and a typed message, reload, branch from round 1, accept in the first try and see "Revealed: where their line was", open the copy's room again by its card on the Overview and see both tries, then delete everything it created (both negotiations and their tries).
 
 **It runs only against its own stack, never against your data.** [`compose.e2e.yaml`](compose.e2e.yaml) gives the backend a throwaway database (an in-memory `tmpfs` at `/app/data`) and other host ports (backend 8100, frontend 8601), and the project name `socratic-e2e` keeps its containers and network apart from the default `socratic-mind` project, so both can run at once. The test refuses to start unless `--base-url` points at port 8601.
 
@@ -266,11 +267,12 @@ Base URL: `http://127.0.0.1:8000`. Requests and responses are JSON.
 |---|---|---|---|
 | GET | `/health` | Liveness check, returns `{"status":"ok"}` | 200 |
 | POST | `/scenarios` | Create a scenario with 1–6 items; the server draws a hidden limit for each item | 201 |
-| GET | `/scenarios?offset=&limit=` | List scenarios by id (`offset` ≥ 0, default 0; `limit` 1–100, default 50) | 200 |
+| GET | `/scenarios?offset=&limit=` | List scenarios, newest first (`offset` ≥ 0, default 0; `limit` 1–100, default 50) | 200 |
 | GET | `/scenarios/{id}` | Get one scenario with its items | 200 |
 | PATCH | `/scenarios/{id}` | Change some fields; `items` replaces the whole list | 200 |
 | DELETE | `/scenarios/{id}` | Delete a scenario, its items and its arguments | 204 |
 | GET | `/scenarios/{id}/summary` | Preparation progress and the best agreed value per item, computed by the backend | 200 |
+| POST | `/scenarios/{id}/copy` | The same negotiation (fields, items, arguments) at another `difficulty`, with new hidden limits and no tries; titled "<title> (<Level>)" | 201 |
 | POST | `/scenarios/{id}/arguments` | Add an argument (at most 10 per scenario) | 201 |
 | GET | `/scenarios/{id}/arguments` | The scenario's arguments, `LEAD` first, then by position | 200 |
 | PATCH | `/arguments/{id}` | Change an argument's `text` and/or `priority` | 200 |
@@ -285,10 +287,15 @@ Base URL: `http://127.0.0.1:8000`. Requests and responses are JSON.
 | DELETE | `/attempts/{id}` | Delete an attempt, its rounds with their offers, and its agreed values | 204 |
 | POST | `/items/check` | Check one item (same body as an item in a scenario) before creating anything; `{"ok": true}` or a 422 in plain sentences | 200 |
 | GET | `/labels` | The `kind_label`s and `unit_label`s already in use, for suggestions | 200 |
-| GET | `/profile` | Your profile: `display_name`, `avatar`, `has_avatar_image`, `updated_at` | 200 |
+| GET | `/profile` | Your profile: `display_name`, `avatar` (`preset-1` … `preset-8` or `image:<id>`), `updated_at` | 200 |
 | PATCH | `/profile` | Change `display_name` and/or `avatar` | 200 |
-| PUT | `/profile/avatar` | Upload an avatar image (multipart field `file`, PNG or JPEG, at most 300 KB); it becomes the avatar | 200 |
-| GET | `/profile/avatar` | The uploaded image as `image/png` or `image/jpeg`, or 404 if there is none | 200 |
+| POST | `/profile/images` | Upload a picture (multipart field `file`, PNG or JPEG, at most 300 KB, at most 12 pictures); choose it with `PATCH /profile` | 201 |
+| GET | `/profile/images` | Your pictures (`id`, `created_at`) by id | 200 |
+| GET | `/profile/images/{id}` | One picture as `image/png` or `image/jpeg` | 200 |
+| DELETE | `/profile/images/{id}` | Delete a picture; if it was your avatar, `preset-1` is | 204 |
+| GET | `/draft` | The set-up chat's saved state, or 404 if there is none | 200 |
+| PUT | `/draft` | Save the set-up chat's state (`{"state": {...}}`, at most 20 KB), replacing the draft | 200 |
+| DELETE | `/draft` | Delete the draft | 204 |
 
 ### Fields
 
@@ -325,8 +332,11 @@ Base URL: `http://127.0.0.1:8000`. Requests and responses are JSON.
 | | `priority` | `LEAD` (open with it) or `BACKUP` (default) |
 | | `id`, `scenario_id`, `position`, `created_at` | Set by the server; `position` is 1, 2, … in the order added |
 | Profile | `display_name` | 1–40 characters, default `"You"` |
-| | `avatar` | One of the 8 presets `preset-1` … `preset-8` (default `preset-1`), or `upload`, which needs an uploaded image |
-| | `has_avatar_image`, `updated_at` | Set by the server. Switching back to a preset keeps the uploaded image. |
+| | `avatar` | One of the 8 presets `preset-1` … `preset-8` (default `preset-1`), or `image:<id>` for an uploaded picture (409 if there is no such picture) |
+| | `updated_at` | Set by the server. Switching to a preset keeps the pictures. |
+| Picture upload | `file` | PNG or JPEG by its first bytes, at most 300 KB; at most 12 pictures (409 at the 13th) |
+| Draft body | `state` | A JSON object, at most 20 KB as compact UTF-8 JSON; stored as sent |
+| Copy body | `difficulty` | `EASY`, `MEDIUM` or `HARD`, nothing else |
 | Close body | `outcome` | `DEAL` or `NO_DEAL`, nothing else. A `DEAL` accepts the latest round's `counterpart_offer`, so it needs at least one round. `NO_DEAL` is allowed with 0 rounds. |
 
 Leading and trailing spaces are removed from text fields, so `"   "` counts as empty. Unknown fields are rejected.
@@ -398,6 +408,20 @@ curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/attempts/1
 # With no attempts left, the scenario can be deleted (its arguments go with it) → 204
 curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/scenarios/4
 ```
+
+## Where the CRUD is
+
+Every resource the backend stores, what creates, reads, changes and deletes it, and where you do that in the page.
+
+| Resource | Create | Read | Update | Delete | Where in the UI |
+|---|---|---|---|---|---|
+| Scenarios (negotiations) | `POST /scenarios`, `POST /scenarios/{id}/copy` | `GET /scenarios`, `GET /scenarios/{id}`, `GET /scenarios/{id}/summary` | `PATCH /scenarios/{id}` | `DELETE /scenarios/{id}` | Created by "Create and start practising" at the end of New negotiation, or as a copy by "Practise at another level" in the room. Listed in the sidebar and on the Overview (newest first); one is read in the room. Changed in the room's Edit dialog and by the Practice level pills (before the first try). Deleted by "Delete negotiation" at the bottom of the room. |
+| Arguments | `POST /scenarios/{id}/arguments` | `GET /scenarios/{id}/arguments` | `PATCH /arguments/{id}` | `DELETE /arguments/{id}` | The room's "Your arguments" card: "Add argument", then the ⋯ menu on a row for Edit and Delete. Read again as quick-reply pills in the practice chat. |
+| Tries (attempts, with their rounds) | `POST /scenarios/{id}/attempts`, `POST /attempts/{id}/fork`, `POST /attempts/{id}/rounds` (a round) | `GET /attempts?scenario_id=`, `GET /attempts/{id}`, `GET /attempts/{id}/outcome` | `POST /attempts/{id}/close` (the status) | `DELETE /attempts/{id}` | Started by "Start practising" (room), "Practise now" (Overview), "Practise again" (outcome) and "Create and start practising"; branched by "Try a different answer here". Each message you send adds a round. Closed by "Walk away" or "Accept this offer" in the bar above the input. Read in the room's "Your tries", the practice chat, the outcome and the tries tree. Deleted by "Delete this try" on the outcome. Rounds are never changed or deleted on their own. |
+| Profile | created on first read | `GET /profile` | `PATCH /profile` | — (one row) | The account row at the bottom of the sidebar: the display name saves on Enter or when you leave the field; clicking a picture tile saves it as your avatar. |
+| Profile pictures | `POST /profile/images` | `GET /profile/images`, `GET /profile/images/{id}` | — (a picture never changes; upload another) | `DELETE /profile/images/{id}` | In the same popover: the "+" tile uploads one (and chooses it), every picture is a tile, the × on a tile deletes it. Your avatar in the chats is read from here. |
+| Draft (the set-up) | `PUT /draft` (the first save) | `GET /draft` | `PUT /draft` (replaces it) | `DELETE /draft` | New negotiation saves it after every answer; the sidebar shows "Draft: <title>" while it exists. Opening New negotiation asks "Continue your draft or start over?" ("Start over" deletes it); "Discard" in the set-up's header deletes it after asking; creating the negotiation deletes it. |
+| Saved labels | `POST /labels` | `GET /labels` | — | `DELETE /labels/{id}` | Saved when you confirm your own kind or unit name in the set-up chat; offered as pills next time. There is no screen that deletes one yet. |
 
 ## Rules you might not expect
 
@@ -497,13 +521,14 @@ curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/scenarios/4
     │   ├── counterpart.py      # scripted counterpart: offers and replies (pure functions)
     │   ├── seed.py             # the 3 seed scenarios with floors and arguments
     │   └── routers/
-    │       ├── scenarios.py    # scenario CRUD, limit drawing
+    │       ├── scenarios.py    # scenario CRUD, copy at another level, limit drawing
     │       ├── attempts.py     # attempts, rounds, fork, close, outcome
     │       ├── arguments.py    # arguments: create, list, change, delete
     │       ├── summary.py      # GET /scenarios/{id}/summary
     │       ├── items.py        # POST /items/check
     │       ├── labels.py       # GET /labels
-    │       └── profile.py      # /profile and /profile/avatar (single user)
+    │       ├── profile.py      # /profile and /profile/images (single user)
+    │       └── draft.py        # /draft: the set-up chat's saved state
     └── tests/
         ├── conftest.py         # in-memory app fixture with a seeded Random
         ├── test_models.py      # schemas and table constraints
@@ -513,7 +538,8 @@ curl -sS -w 'HTTP %{http_code}\n' -X DELETE localhost:8000/scenarios/4
         ├── test_attempts.py    # rounds and offers, cap, fork, close, outcome, delete
         ├── test_prep.py        # floors, meeting and counterpart fields, arguments, above_floor, summary, seeds, upgrade
         ├── test_labels.py      # OTHER and kind_label, CUSTOM and unit_label, /labels, /items/check sentences
-        ├── test_profile.py     # profile round-trip, avatar upload and its 422s
+        ├── test_profile.py     # profile round-trip, pictures (upload, 12 limit, delete), older avatar moved
+        ├── test_draft_and_copy.py # the draft (20 KB limit) and copying at another level
         └── test_persistence.py # restart, seed, DATABASE_URL and foreign-key tests
 ```
 

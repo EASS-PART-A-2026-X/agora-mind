@@ -22,6 +22,10 @@ NO_ARGUMENTS = (
 )
 NEW_TRY = "New try started. Your first message opens the conversation."
 TEN_ROUNDS = "That's 10 rounds. Accept the offer or walk away."
+PRACTICE_NOTE = (
+    "Like a real conversation, what you say stays said. Want to try another "
+    "way? Branch from any of your messages afterwards."
+)
 NOT_A_NUMBER = (
     "'{typed}' isn't a number. Type the amount as digits, like 18,000 or 18k."
 )
@@ -49,7 +53,7 @@ UNIT_LABELS = {
 }
 UNIT_NAMES = {**UNIT_LABELS, "CUSTOM": "Other"}  # in Edit; CUSTOM shows its label
 DIRECTION_LABELS = {"MORE": "More", "LESS": "Less"}
-PRIORITY_LABELS = {"LEAD": "Lead with this", "BACKUP": "Backup"}
+PRIORITY_LABELS = {"LEAD": "Main point", "BACKUP": "Backup point"}
 PRIORITY_BADGE = {"LEAD": "green", "BACKUP": "violet"}
 
 TACTICS = {
@@ -103,7 +107,14 @@ CSS = """
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
   background: #EDE8F5;
 }
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin-top: -0.6rem; }
+[class*="st-key-nav-entry-"] { gap: 2px; }
+[class*="st-key-nav-entry-"] [data-testid="stBaseButton-tertiary"],
+[class*="st-key-nav-entry-"] [data-testid="stBaseButton-primary"] {
+  padding-top: 0.3rem; padding-bottom: 0.1rem; min-height: 0;
+}
+[class*="st-key-nav-entry-"] [data-testid="stCaptionContainer"] {
+  padding-left: 0.8rem;
+}
 .st-key-nav-heading [data-testid="stCaptionContainer"],
 [class*="st-key-label-"] p {
   text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600;
@@ -111,9 +122,83 @@ CSS = """
 }
 .st-key-nav-heading [data-testid="stCaptionContainer"] { margin: 1rem 0 0.2rem; }
 .st-key-sidebar-footer { margin-top: 3rem; }
+.st-key-profile_menu button {
+  justify-content: flex-start; border: none; border-radius: 12px;
+  padding: 0.4rem 0.6rem; background: transparent;
+}
+.st-key-profile_menu button:hover { background: #F4F0FA; }
+.st-key-profile_menu button > div { width: 100%; justify-content: space-between; }
+.st-key-profile_menu button > div > div:first-child {
+  flex: 1; display: flex; justify-content: flex-start;
+}
+.st-key-profile_menu button [data-testid="stMarkdownContainer"] { width: 100%; }
+.st-key-profile_menu button p {
+  display: flex; align-items: center; gap: 0.6rem; text-align: left;
+}
+.st-key-profile_menu button img {
+  width: 32px !important; height: 32px !important; max-height: none !important;
+  border-radius: 50%;
+}
+.st-key-profile-tiles { flex-wrap: wrap; gap: 0.4rem; }
+[class*="st-key-tile-"] { position: relative; width: 52px !important; }
+[class*="st-key-profile_pick_"] button {
+  width: 52px; height: 52px; min-height: 0; padding: 4px; border-radius: 999px;
+  border: 2px solid transparent; background: transparent;
+}
+[class*="st-key-profile_pick_"] button[kind="primary"],
+[class*="st-key-profile_pick_"] [data-testid="stBaseButton-primary"] {
+  border-color: #5B4A9A; background: #EDE8F5;
+}
+[class*="st-key-profile_pick_"] img {
+  height: 40px !important; width: 40px !important; max-height: none !important;
+  max-width: none !important; border-radius: 50%; object-fit: cover;
+}
+[class*="st-key-profile_remove_"] {
+  position: absolute; top: -4px; right: -4px; z-index: 2; width: auto !important;
+}
+[class*="st-key-profile_remove_"] button {
+  min-height: 0; padding: 0; width: 22px; height: 22px; border-radius: 50%;
+  background: #FFFDFB; border: 1px solid #E6DFEE; color: #2A2540;
+}
+[class*="st-key-profile_remove_"] button [data-testid="stMarkdownContainer"],
+[class*="st-key-setup_change_"] button [data-testid="stMarkdownContainer"] {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.st-key-tile-add [data-testid="stFileUploader"] section,
+.st-key-tile-add [data-testid="stFileUploaderDropzone"] {
+  width: 52px; height: 52px; min-height: 0; padding: 0; border-radius: 999px;
+  border: 2px dashed #A79FC0; background: #FFFDFB; display: flex;
+  align-items: center; justify-content: center; overflow: hidden;
+}
+.st-key-tile-add [data-testid="stFileUploaderDropzoneInstructions"],
+.st-key-tile-add [data-testid="stFileUploaderFile"],
+.st-key-tile-add [data-testid="stFileUploaderDropzone"] svg { display: none; }
+.st-key-tile-add [data-testid="stFileUploaderDropzone"] button {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0;
+  border: none; background: transparent; color: transparent; padding: 0;
+  font-size: 0;
+}
+.st-key-tile-add [data-testid="stFileUploaderDropzone"] button::after {
+  content: "+"; color: #5B4A9A; font-size: 1.6rem; line-height: 1;
+}
+.st-key-tile-add [data-testid="stFileUploaderDropzone"] button:focus-visible {
+  outline: 3px solid #5B4A9A; outline-offset: 2px; border-radius: 999px;
+}
+.st-key-tile-add [data-testid="stFileUploaderDropzone"] { position: relative; }
+.st-key-tile-add, .st-key-tile-add [data-testid="stFileUploader"],
+.st-key-tile-add [data-testid="stElementContainer"],
+[class*="st-key-profile_upload_"] {
+  width: 52px !important; max-width: 52px !important; min-width: 0;
+  overflow: hidden;
+}
+.st-key-tile-add [data-testid="stFileUploaderDropzone"] button {
+  display: flex; align-items: center; justify-content: center;
+}
+[class*="st-key-setup_change_"] button { min-height: 0; padding: 0 0.2rem; }
 h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
 .st-key-overview-header, .st-key-next-up, [class*="st-key-card-"],
-.st-key-room-steps, .st-key-track, .st-key-on-the-table, .st-key-revealed,
+.st-key-room-steps, .st-key-track, .st-key-revealed,
 .st-key-draft-card, [class*="st-key-try-"], [class*="st-key-box-"] {
   background: #FFFDFB;
 }
@@ -121,13 +206,15 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
   background: #EDE8F5; border-radius: 18px; padding: 1.4rem 1.5rem;
 }
 [class*="st-key-big-"] p, [class*="st-key-bigt-"] p {
-  font-family: SourceSerif4, Georgia, serif; font-size: 3.6rem;
-  line-height: 1.05; margin: 0;
+  font-family: SourceSerif4, Georgia, serif;
+  font-size: clamp(2rem, 3.6vw, 3.6rem); line-height: 1.05; margin: 0;
+  white-space: nowrap;
 }
 [class*="st-key-bigt-"] p { color: #5B4A9A; }
 [class*="st-key-num-"] p, [class*="st-key-numt-"] p {
-  font-family: SourceSerif4, Georgia, serif; font-size: 1.55rem;
-  font-weight: 600; margin: 0; white-space: nowrap;
+  font-family: SourceSerif4, Georgia, serif;
+  font-size: clamp(1.05rem, 1.5vw, 1.55rem); font-weight: 600; margin: 0;
+  white-space: nowrap;
 }
 [class*="st-key-numt-"] p { color: #5B4A9A; }
 [class*="st-key-monogram-"], [class*="st-key-mono-"] {
@@ -167,7 +254,9 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
 [data-testid="stChatInput"] {
   box-shadow: 0 6px 24px rgba(42, 37, 64, 0.08); border-radius: 18px;
 }
-[data-testid="stChatMessage"] { background: transparent; }
+[data-testid="stChatMessage"] {
+  background: transparent; padding-top: 0.25rem; padding-bottom: 0.25rem;
+}
 [data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"],
 [data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"] img {
   width: 40px; height: 40px; min-width: 40px; border-radius: 0; background: none;
@@ -191,20 +280,31 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
   outline: 3px solid #5B4A9A; outline-offset: 2px;
 }
 [class*="st-key-practise_now_"] { position: relative; z-index: 2; }
-.st-key-profile_avatar [role="radiogroup"] {
-  display: grid; grid-template-columns: repeat(4, auto); gap: 0.5rem;
-  justify-content: start;
+.st-key-quick-replies {
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+  padding-bottom: 0.3rem; scrollbar-width: thin;
 }
-.st-key-profile_avatar [role="radio"] { padding: 4px; border-radius: 999px; }
-.st-key-profile_avatar img {
-  height: 40px !important; width: 40px !important;
-  max-height: none !important; max-width: none !important; display: block;
+.st-key-quick-replies > div,
+.st-key-quick-replies [data-testid="stElementContainer"],
+.st-key-quick-replies [data-testid="stButtonGroup"] {
+  flex: none; width: max-content !important; max-width: none !important;
 }
+.st-key-quick-replies [data-testid="stButtonGroup"] > div,
+.st-key-quick-replies [role="radiogroup"] { flex-wrap: nowrap; }
+.st-key-quick-replies button { white-space: nowrap; }
+.st-key-on-the-table {
+  border-top: 1px solid #E6DFEE; padding-top: 0.5rem; gap: 0.6rem;
+}
+.st-key-track [data-testid="stExpander"] details { border: none; }
 [data-testid="stProgressBarTrack"] { background: #ECE6F4; }
 [data-testid="stBottomBlockContainer"] {
   max-width: 1180px; margin-left: auto; margin-right: auto;
   padding-left: 80px; padding-right: 80px;
 }
+@media (max-width: 640px) {
+  [data-testid="stBottomBlockContainer"] { padding-left: 1rem; padding-right: 1rem; }
+}
+[data-testid="stCaptionContainer"] { opacity: 1; color: #655F73; }
 </style>
 """
 
@@ -374,98 +474,7 @@ def _tick(color: str, dashed: bool = False, height: int = 22) -> str:
     )
 
 
-LABEL_GAP = 22.0  # labels closer than this (% of the bar) go on separate rows
-LABEL_ROW = 1.45  # rem per row of labels
-SINGLE_WORDS = {
-    "now": "Now",
-    "floor": "Your floor",
-    "line": "Their line",
-    "target": "Target",
-}
-EXTRA_COLOR = "#7A7486"  # a fork's parent, labelled "Try P <value>"
-FIRST_WORDS = {"now": "Now", "floor": "Floor", "line": "Their line", "target": "Target"}
-LATER_WORDS = {"floor": "your floor", "line": "their line", "target": "target"}
-LABEL_ORDER = ["now", "floor", "target", "line"]
-
-
-def label_text(kinds: list[str], value: str) -> str:
-    """One label for one value: "Now 1,200", or, when several marks share the
-    value, "Now and your floor 1,200", "Floor and their line 2"."""
-    if len(kinds) == 1:
-        return f"{SINGLE_WORDS[kinds[0]]} {value}"
-    later = " and ".join(LATER_WORDS[k] for k in kinds[1:])
-    return f"{FIRST_WORDS[kinds[0]]} and {later} {value}"
-
-
-def label_rows(marks: list[tuple[float, str, str, bool]], gap: float = LABEL_GAP):
-    """Give each label a row: the first row where it keeps `gap` from the label
-    before it. Returns (position, text, color, bold, row), left to right."""
-    last_on_row: list[float] = []
-    placed = []
-    for at, text, color, bold in sorted(marks, key=lambda m: m[0]):
-        for row, last in enumerate(last_on_row):
-            if at - last >= gap:
-                last_on_row[row] = at
-                break
-        else:
-            row = len(last_on_row)
-            last_on_row.append(at)
-        placed.append((at, text, color, bold, row))
-    return placed
-
-
-def _labels(labels: list[tuple[float, str, str, bool]]) -> str:
-    """Fixed words and numbers under a bar, staggered so none overlap. Each
-    label carries its position and row as data attributes (numbers only)."""
-    placed = label_rows(labels)
-    rows = 1 + max((row for *_, row in placed), default=0)
-    spans = []
-    for left, text, color, bold, row in placed:
-        if left <= 4:
-            align = "left:0;"
-        elif left >= 96:
-            align = "right:0;"
-        else:
-            align = f"left:{left:.2f}%;transform:translateX(-50%);"
-        weight = "600" if bold else "400"
-        spans.append(
-            f'<span data-pos="{left:.2f}" data-row="{row}" '
-            f'style="position:absolute;top:{row * LABEL_ROW:.2f}rem;{align}'
-            f'color:{color};font-weight:{weight};white-space:nowrap;">{text}</span>'
-        )
-    return (
-        f'<div style="position:relative;height:{rows * LABEL_ROW:.2f}rem;'
-        f'margin-top:0.5rem;font-size:0.9rem;">{"".join(spans)}</div>'
-    )
-
-
-def bar_labels(start, end, unit, floor, line, target, extra=None) -> list:
-    """Now, your floor, their line and target. Marks with the same value share
-    one label, so a floor on the start reads "Now and your floor 1,200".
-    `extra` is one more (value, fixed words) label, such as a fork's parent."""
-    points = [("now", start), ("floor", floor)]
-    if line is not None:
-        points.append(("line", line))
-    points.append(("target", target))
-    by_value: dict[float, list[str]] = {}
-    for kind, value in points:
-        by_value.setdefault(value, []).append(kind)
-    marks = []
-    for value, kinds in by_value.items():
-        kinds = sorted(kinds, key=LABEL_ORDER.index)
-        if "line" in kinds:
-            color, bold = GREEN, True
-        elif "floor" in kinds:
-            color, bold = INK, False
-        else:
-            color, bold = MUTED, False
-        text = label_text(kinds, fmt_value(value, unit))
-        marks.append((_pos(value, start, end), text, color, bold))
-    if extra is not None:
-        value, words = extra
-        text = f"{words} {fmt_value(value, unit)}"
-        marks.append((_pos(value, start, end), text, EXTRA_COLOR, False))
-    return marks
+EXTRA_COLOR = "#7A7486"  # a fork's parent: a muted dashed tick
 
 
 def bar_html(
@@ -473,19 +482,20 @@ def bar_html(
     aria: str,
     start: float,
     end: float,
-    unit: str,
     floor: float,
     fill_to: float | None = None,
     past: list[float] | tuple = (),
     current: float | None = None,
     room: tuple[float, float] | None = None,
     line: float | None = None,
-    parent: tuple[float, str] | None = None,
+    parent: float | None = None,
     target: float | None = None,
     gradient: bool = False,
+    height: int = 32,
 ) -> str:
-    """One horizontal bar, display-only. Every value is a number; the words
-    are fixed. Ticks mark the values; only `current` is a dot."""
+    """One horizontal bar, display-only, with no text on it (CLAUDE.md: no
+    floating labels; its words are a legend row drawn by legend()). Every
+    value is a number; ticks mark the values and only `current` is a dot."""
     target = end if target is None else target
 
     def span(cls: str, left: float, width: float, color: str) -> str:
@@ -495,6 +505,7 @@ def bar_html(
             f'border-radius:3px;background:{color};"></span>'
         )
 
+    tick = max(12, height - 10)
     rail = "linear-gradient(90deg,#F6E3D6,#EDE8F5)" if gradient else TRACK
     parts = [span("bar-rail", 0, 100, rail)]
     if room is not None:
@@ -502,23 +513,60 @@ def bar_html(
         parts.append(span("bar-room", a, b - a, ROOM))
     if fill_to is not None:
         parts.append(span("bar-fill", 0, _pos(fill_to, start, end), FILL))
-    parts.append(_marker(_pos(start, start, end), _tick(MUTED)))
-    parts.append(_marker(_pos(target, start, end), _tick(MUTED)))
-    parts.append(_marker(_pos(floor, start, end), _tick(INK, dashed=True)))
+    parts.append(_marker(_pos(start, start, end), _tick(MUTED, height=tick)))
+    parts.append(_marker(_pos(target, start, end), _tick(MUTED, height=tick)))
+    parts.append(_marker(_pos(floor, start, end), _tick(INK, True, tick)))
     if line is not None:
-        parts.append(_marker(_pos(line, start, end), _tick(GREEN, height=30)))
+        parts.append(_marker(_pos(line, start, end), _tick(GREEN, height=height)))
     for value in past:
         parts.append(_marker(_pos(value, start, end), _tick("#8E80C4", height=12)))
     if parent is not None:
-        parts.append(_marker(_pos(parent[0], start, end), _tick(EXTRA_COLOR, True)))
+        parts.append(_marker(_pos(parent, start, end), _tick(EXTRA_COLOR, True)))
     if current is not None:
         parts.append(_marker(_pos(current, start, end), _dot()))
-    out = (
-        f'<div role="img" aria-label="{aria}" style="margin:0.2rem 0 0.4rem;">'
-        f'<div style="position:relative;height:32px;">{"".join(parts)}</div>'
+    return (
+        f'<div role="img" aria-label="{aria}" style="margin:0.2rem 0 0.2rem;">'
+        f'<div style="position:relative;height:{height}px;">{"".join(parts)}</div>'
+        "</div>"
     )
-    out += _labels(bar_labels(start, end, unit, floor, line, target, parent))
-    return out + "</div>"
+
+
+def aria_value(value: float, unit: str) -> str:
+    """A value inside an aria-label. A custom unit's label is user text, and
+    user text never goes into HTML, so there it is the number alone."""
+    if unit.startswith("CUSTOM"):
+        return fmt_number(value)
+    return fmt_value(value, unit)
+
+
+def legend(
+    unit: str,
+    *,
+    start: float,
+    floor: float,
+    target: float,
+    line: float | None = None,
+    parent: tuple[int, float] | None = None,
+    dot: tuple[str, float] | None = None,
+) -> None:
+    """The words of a bar, as a legend row under it (normal Streamlit text):
+    one entry per mark the bar has, in a fixed order."""
+
+    def value(v: float) -> str:
+        return plain(fmt_value(v, unit))
+
+    parts = [
+        f"▏Now {value(start)}",
+        f"┆ Your floor {value(floor)}",
+        f"▏Target {value(target)}",
+    ]
+    if line is not None:
+        parts.append(f":green[▎Their line {value(line)}]")
+    if parent is not None:
+        parts.append(f"┆ Try {parent[0]} {value(parent[1])}")
+    if dot is not None:
+        parts.append(f":violet[●] {dot[0]} {value(dot[1])}")
+    st.caption(" · ".join(parts))
 
 
 def ring_html(ready: int) -> str:
@@ -543,9 +591,9 @@ def ring_html(ready: int) -> str:
 def numbers_aria(item: api.Item) -> str:
     unit = unit_of(item)
     return (
-        f"Now {fmt_value(item['start_value'], unit)}, your floor "
-        f"{fmt_value(item['walk_away_value'], unit)}, target "
-        f"{fmt_value(item['target_value'], unit)}"
+        f"Now {aria_value(item['start_value'], unit)}, your floor "
+        f"{aria_value(item['walk_away_value'], unit)}, target "
+        f"{aria_value(item['target_value'], unit)}"
     )
 
 
@@ -597,11 +645,11 @@ def write(call, *args, hint: str = ""):
     return None
 
 
-def delete(call, record_id: int) -> bool:
+def delete(call, *args) -> bool:
     """A delete (204, no body). True when it worked."""
     try:
         with st.spinner("Saving…"):
-            call(record_id)
+            call(*args)
     except api.BackendUnavailable as error:
         backend_down(error)
     except api.BackendError as error:
@@ -614,6 +662,19 @@ def start_try(scenario_id: int) -> None:
     created = write(api.create_attempt, scenario_id)
     if created is not None:
         open_screen(NEW_TRY, attempt=created["id"])
+
+
+def open_new() -> None:
+    """New negotiation: the session's copy of a set-up is dropped, so a draft
+    on the backend is offered with "Continue your draft or start over?"."""
+    st.session_state.pop("setup", None)
+    open_screen(new=1)
+
+
+def continue_draft(draft: dict) -> None:
+    """The sidebar's draft entry: go on with it without asking."""
+    st.session_state["setup"] = restore_setup(draft)
+    open_screen(new=1)
 
 
 # --- sidebar ---
@@ -631,66 +692,154 @@ LOGO = (
 )
 
 
-def picture_words(option: str) -> str:
-    """A profile picture pill: the preset's image (alt text its name)."""
-    if option == "upload":
-        return "Your picture"
-    return f"![{api.AVATAR_PRESETS[option]}]({api.preset_url(option)})"
+def picture_bytes(image_id: int) -> bytes | None:
+    """An uploaded picture, read once per session (a picture never changes;
+    a new one gets a new id). None when it is gone or can't be read."""
+    cache = st.session_state.setdefault("pictures", {})
+    if image_id not in cache:
+        try:
+            cache[image_id] = api.get_profile_image(image_id)
+        except api.BackendError:
+            return None  # not kept: the next run tries again
+    return cache[image_id]
 
 
-def save_profile(profile: api.Profile, name: str, picked: str | None, upload) -> None:
-    """A picked file goes first (it becomes the picture); then only what changed."""
-    changes: dict = {}
-    if name != profile["display_name"]:
-        changes["display_name"] = name
-    if upload is not None:
-        uploaded = write(
-            api.upload_avatar, upload.name, upload.getvalue(), upload.type or ""
-        )
-        if uploaded is None:
-            return
-    elif picked is not None and picked != profile["avatar"]:
-        changes["avatar"] = picked
-    if changes and write(api.update_profile, changes) is None:
+def picture_options(images: list[api.ProfileImage]) -> list[tuple[str, str, str]]:
+    """Every tile as (key part, avatar id, alt text): the 8 presets, then the
+    uploaded pictures by id."""
+    tiles = [(preset, preset, name) for preset, name in api.AVATAR_PRESETS.items()]
+    for n, image in enumerate(images, 1):
+        avatar = api.image_avatar(image["id"])
+        tiles.append((f"image-{image['id']}", avatar, f"Your picture {n}"))
+    return tiles
+
+
+def picture_src(avatar: str) -> str | None:
+    """Where a tile's image comes from: a bundled preset, or the picture's
+    bytes as a data: URI (built by api.py)."""
+    if avatar in api.AVATAR_PRESETS:
+        return api.preset_url(avatar)
+    image_id = api.image_id_of(avatar)
+    data = picture_bytes(image_id) if image_id is not None else None
+    return api.image_uri(data) if data else None
+
+
+def profile_problem(error: api.BackendError) -> None:
+    """A profile write failed in a callback: say it in the popover next run."""
+    if isinstance(error, api.InvalidInput):
+        st.session_state["profile_error"] = api.describe_422(error.detail)
+    else:
+        st.session_state["profile_error"] = str(error)
+
+
+def save_name(before: str) -> None:
+    """On Enter, or when the field loses focus: PATCH the name if it changed."""
+    name = st.session_state.get("profile_name", "").strip()
+    if name == before:
         return
-    if upload is None and not changes:
-        st.info("Nothing to change yet.")
+    try:
+        api.update_profile({"display_name": name})
+    except api.BackendError as error:
+        profile_problem(error)
+    else:
+        st.session_state["notice"] = "Profile saved."
+
+
+def add_picture(key: str) -> None:
+    """A file was chosen on the "+" tile: upload it, then make it the avatar.
+    The uploader gets a fresh key either way, so a file is sent once."""
+    upload = st.session_state.get(key)
+    if upload is None:
         return
-    st.session_state["notice"] = "Profile saved."
-    st.rerun()
+    st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1
+    try:
+        added = api.add_profile_image(upload.name, upload.getvalue(), upload.type or "")
+        api.update_profile({"avatar": api.image_avatar(added["id"])})
+    except api.BackendError as error:
+        profile_problem(error)
+    else:
+        st.session_state["notice"] = "Picture added."
 
 
-def profile_menu(profile: api.Profile) -> None:
-    with (
-        st.popover("Your profile", icon=":material/person:", key="profile_menu"),
-        st.form("profile_form", border=False),
-    ):
-        name = st.text_input(
-            "Display name", value=profile["display_name"], key="profile_name"
+def pick_picture(profile: api.Profile, avatar: str) -> None:
+    if avatar == profile["avatar"]:
+        return  # already the one: nothing to send
+    if write(api.update_profile, {"avatar": avatar}) is not None:
+        st.session_state["notice"] = "Picture saved."
+        st.rerun()
+
+
+def remove_picture(image_id: int) -> None:
+    """The × on an uploaded tile: DELETE /profile/images/{id}."""
+    if delete(api.delete_profile_image, image_id):
+        st.session_state.get("pictures", {}).pop(image_id, None)
+        st.session_state["notice"] = "Your picture was removed."
+        st.rerun()
+
+
+def profile_menu(profile: api.Profile, images: list[api.ProfileImage]) -> None:
+    """The account row at the bottom of the sidebar: avatar, name, chevron.
+    Inside, every change saves at once; there is no Save button."""
+    label = f"![]({api.image_uri(USER_AVATAR)}) {plain(profile['display_name'])}"
+    with st.popover(label, key="profile_menu", width="stretch"):
+        st.text_input(
+            "Display name",
+            value=profile["display_name"],
+            key="profile_name",
+            on_change=save_name,
+            args=(profile["display_name"],),
         )
-        options = list(api.AVATAR_PRESETS)
-        if profile["has_avatar_image"]:
-            options.append("upload")
-        picked = st.pills(
-            "Picture",
-            options,
-            default=profile["avatar"] if profile["avatar"] in options else None,
-            format_func=picture_words,
-            key="profile_avatar",
-        )
-        upload = st.file_uploader(
-            "Upload your own",
-            type=["png", "jpg", "jpeg"],
-            max_upload_size=1,  # MB; the backend allows at most 300 KB
-            key="profile_upload",
-        )
-        if st.form_submit_button("Save", type="primary"):
-            save_profile(profile, name, picked, upload)
+        if problem := st.session_state.pop("profile_error", None):
+            st.error(plain(problem))
+        st.markdown("Picture")
+        chosen = api.AVATAR_PRESETS.get(profile["avatar"], "")
+        with st.container(key="profile-tiles", horizontal=True, gap="small"):
+            for option, avatar, alt in picture_options(images):
+                if avatar == profile["avatar"]:
+                    chosen = alt
+                with st.container(key=f"tile-{option}", width="content"):
+                    src = picture_src(avatar)
+                    if st.button(
+                        f"![{alt}]({src})" if src else alt,
+                        key=f"profile_pick_{option}",
+                        type="primary" if avatar == profile["avatar"] else "tertiary",
+                    ):
+                        pick_picture(profile, avatar)
+                    image_id = api.image_id_of(avatar)
+                    if image_id is not None and st.button(
+                        f"Remove {alt[0].lower()}{alt[1:]}",
+                        icon=":material/close:",
+                        key=f"profile_remove_{image_id}",
+                        type="tertiary",
+                    ):
+                        remove_picture(image_id)
+            with st.container(key="tile-add", width="content"):
+                key = f"profile_upload_{st.session_state.get('upload_round', 0)}"
+                st.file_uploader(
+                    "Add a picture",
+                    type=["png", "jpg", "jpeg"],
+                    max_upload_size=1,  # MB; the backend allows at most 300 KB
+                    key=key,
+                    label_visibility="collapsed",
+                    on_change=add_picture,
+                    args=(key,),
+                )
+        if chosen:
+            st.caption(f"Picture: {chosen}")
 
 
-def sidebar(scenarios, summaries, screen: str, open_id: int | None, profile) -> None:
+def draft_title(draft: dict) -> str:
+    """The draft's title for the sidebar, or "New negotiation" before it has
+    one (the draft is the page's own data, kept on the backend)."""
+    answers = draft.get("answers")
+    title = answers.get("title") if isinstance(answers, dict) else None
+    return title if isinstance(title, str) and title else "New negotiation"
+
+
+def sidebar(scenarios, summaries, screen: str, open_id, profile, images, draft) -> None:
     with st.sidebar:
-        st.html(LOGO)  # fixed words only
+        with st.container(key="logo"):
+            st.html(LOGO)  # fixed words only
         if st.button(
             "Overview",
             icon=":material/home:",
@@ -698,34 +847,47 @@ def sidebar(scenarios, summaries, screen: str, open_id: int | None, profile) -> 
             type="primary" if screen == "overview" else "tertiary",
             width="stretch",
         ):
-            st.session_state.pop("setup", None)
+            st.session_state.pop("setup", None)  # the draft stays on the backend
             open_screen()
         if st.button(
             "New negotiation",
             icon=":material/add:",
             key="nav_new",
-            type="primary" if screen == "new" else "tertiary",
+            type="primary" if screen == "new" and draft is None else "tertiary",
             width="stretch",
         ):
-            open_screen(new=1)
+            open_new()
         with st.container(key="nav-heading"):
             st.caption("Your negotiations")
-        for scenario in scenarios:
+        if draft is not None:
+            with st.container(key="nav-draft"):
+                if st.button(
+                    plain(f"Draft: {draft_title(draft)}"),
+                    icon=":material/edit_note:",
+                    key="nav_draft",
+                    type="primary" if screen == "new" else "tertiary",
+                    width="stretch",
+                ):
+                    continue_draft(draft)
+        for scenario in scenarios:  # the backend's order: newest first
             sid = scenario["id"]
-            if st.button(
-                plain(scenario["title"]),
-                key=f"nav_scenario_{sid}",
-                type="primary" if sid == open_id else "tertiary",
-                width="stretch",
-            ):
-                open_screen(scenario=sid)
-            ready = summaries[sid]["ready_steps"]
-            line = f"{fmt_day(scenario['meeting_at'])} · {ready} of 4 ready"
-            st.caption(plain(line))
+            with st.container(key=f"nav-entry-{sid}"):
+                if st.button(
+                    plain(scenario["title"]),
+                    key=f"nav_scenario_{sid}",
+                    type="primary" if sid == open_id else "tertiary",
+                    width="stretch",
+                ):
+                    open_screen(scenario=sid)
+                ready = summaries[sid]["ready_steps"]
+                line = plain(f"{fmt_day(scenario['meeting_at'])} · {ready} of 4 ready")
+                if scenario.get("is_example"):
+                    line += " :gray-badge[Example]"
+                st.caption(line)
         with st.container(key="sidebar-footer"):
-            if profile is not None:
-                profile_menu(profile)
             st.caption(FOOTER)
+            if profile is not None:
+                profile_menu(profile, images)
 
 
 # --- 1) Overview ---
@@ -755,7 +917,7 @@ def overview(scenarios: list[api.Scenario], summaries: dict) -> None:
     upcoming = next_up(scenarios) if scenarios else None
 
     with st.container(border=True, key="overview-header"):
-        left, right = st.columns([4, 1.4], vertical_alignment="center")
+        left, right = st.columns([3.4, 1.8], vertical_alignment="center")
         with left:
             st.caption(f"{now:%A}, {now.day} {now:%B}")
             st.title(greeting)
@@ -781,7 +943,7 @@ def overview(scenarios: list[api.Scenario], summaries: dict) -> None:
         if right.button(
             "New negotiation", icon=":material/add:", key="overview_new", type="primary"
         ):
-            open_screen(new=1)
+            open_new()
 
     if not scenarios:
         st.info(NO_SCENARIOS)
@@ -855,16 +1017,22 @@ def next_up_card(scenario: api.Scenario, summary: api.Summary) -> None:
             st.html(
                 bar_html(
                     aria=f"{numbers_aria(first)}, best "
-                    f"{fmt_value(best['value'], unit)}",
+                    f"{aria_value(best['value'], unit)}",
                     start=first["start_value"],
                     end=first["target_value"],
-                    unit=unit,
                     floor=first["walk_away_value"],
                     fill_to=best["value"],
                     current=best["value"],
                 )
             )
-        practise_col, _ = st.columns([1, 4])
+            legend(
+                unit,
+                start=first["start_value"],
+                floor=first["walk_away_value"],
+                target=first["target_value"],
+                dot=("Best", best["value"]),
+            )
+        practise_col, _ = st.columns([1.5, 3.5])
         if practise_col.button(
             "Practise now", key=f"practise_now_{sid}", type="primary", width="stretch"
         ):
@@ -924,36 +1092,53 @@ NEXT_STEP = {
     "date": "draft",
 }
 QUESTIONS = {
-    "title": "Let's set this up together. What are you negotiating? "
-    "Give it a short name.",
+    "title": "Let's set this up together. What are you negotiating? Give it a "
+    "short name, like 'Raise talk' or 'Tutoring price'.",
     "counterpart": "Who's on the other side?",
     "kind": "What kind of negotiation is it?",
     "kind_label": "What would you call it?",
-    "unit": "How is it measured?",
+    "unit": "What kind of number is it?",
     "unit_label": "What do you measure it in?",
-    "direction": "Do you want more of it, or less?",
+    "direction": "Is a higher number better for you?",
     "start": "What is it now?",
     "target": "And the number you're aiming for?",
     "floor": "One more, and it's the one most people skip: what's the least you'd "
     "accept? Below it, you'd rather walk away.",
     "more": "Anything else on the table?",
     "date": "When is the real conversation?",
-    "draft": "Here's what you'll walk in with. Check it, pick how tough they "
-    "should be, and create it.",
+    "draft": "Here's what you'll walk in with. Change anything in place, then "
+    "create it.",
 }
 FLOOR_CAPTION = "Your floor stays private. You'll see it on the track while you talk."
+LONG_NAME = "That's a bit long for a name. Keep it, or shorten it?"
+LONG_NAME_AT = 40  # characters; the backend allows 120
+KEEP_IT, SHORTEN_IT = "Keep it", "Shorten it"
+CHANGE_ANSWER = "Change this answer"
 OTHER_PILL = "Other…"
 LABEL_PILL = "label:"  # pill code prefix for a label from GET /labels
+SETUP_UNIT_WORDS = {
+    "CURRENCY": "Money (a price, a salary)",
+    "DAYS": "Days",
+    "HOURS": "Hours",
+    "PERCENT": "Percent",
+    "COUNT": "A count",
+}
+SETUP_DIRECTION_WORDS = {
+    "MORE": "Higher is better (like a salary)",
+    "LESS": "Lower is better (like a price you pay)",
+}
 STATIC_CHOICES = {
-    "direction": DIRECTION_LABELS,
+    "direction": SETUP_DIRECTION_WORDS,
     "more": {"ADD": "Add another", "DONE": "That's it"},
 }
-# kind and unit: (the "Other…" code, built-in words, the GET /labels list)
+# kind and unit: (the "Other…" code, pill words, GET /labels list, POST /labels
+# kind, the built-in words a typed label is compared with)
 LABELLED = {
-    "kind": ("OTHER", KIND_LABELS, "kind_labels"),
-    "unit": ("CUSTOM", UNIT_LABELS, "unit_labels"),
+    "kind": ("OTHER", KIND_LABELS, "kind_labels", "kind", KIND_LABELS),
+    "unit": ("CUSTOM", SETUP_UNIT_WORDS, "unit_labels", "unit", UNIT_LABELS),
 }
 LABEL_STEPS = {"kind_label": "kind", "unit_label": "unit"}
+ITEM_STEPS = ["item_name", "unit", "direction", "start", "target", "floor"]
 ITEM_FIELDS = {
     "item_name": "name",
     "direction": "direction",
@@ -977,12 +1162,46 @@ FIELD_STEPS = {
     "target_value": "target",
     "walk_away_value": "floor",
     "meeting_at": "date",
-    "difficulty": "draft",
 }
 MAX_SETUP_ITEMS = 3
+FIRST_ITEM = (
+    "What exactly are you trying to agree on? For example a price, a salary, "
+    "an hourly rate, days off."
+)
+NEXT_ITEM = "What's the next thing you want to agree on?"
+# Suggestions under the item question, by kind (OTHER has none).
+ITEM_SUGGESTIONS = {
+    "JOB_TERMS": ["Salary", "Days off", "Remote days", "Bonus"],
+    "PURCHASE": ["Price", "Warranty months", "Delivery days"],
+    "FREELANCE": ["Hourly rate", "Project price", "Deadline days"],
+}
+OTHER_SHOWN = "Other"  # your message after choosing "Other…"
+SETUP_TIP = (
+    "Tip: add your main points in the room, and they'll show up here as quick replies."
+)
+RESUME = "Continue your draft or start over?"
+TOO_LONG_FOR_DRAFT = (
+    "This set-up is too long to keep as a draft. It stays here until you leave "
+    "the page."
+)
+EDIT_KEYS = (
+    "setup_edit_text",
+    "setup_edit_choice",
+    "setup_edit_label",
+    "setup_edit_date",
+    "setup_edit_time",
+    "setup_edit_no_date",
+)
+DRAFT_KEYS = (
+    "draft_title",
+    "draft_counterpart",
+    "draft_kind",
+    "draft_kind_label",
+    "draft_items",
+)
 
 
-def new_setup(keep: dict | None = None) -> dict:
+def new_setup() -> dict:
     return {
         "step": "title",
         "item": 0,
@@ -994,37 +1213,77 @@ def new_setup(keep: dict | None = None) -> dict:
         },
         "log": [],
         "asked": None,
-        "keep": keep,
-        "fix": False,
-        "confirm": None,  # a pending "Did you mean …?": {"typed", "match", "value"}
-        "history": [],  # snapshots before each answer, for Undo
+        "confirm": None,  # a pending "Did you mean …?" or long-name question
+        "resume": None,  # where to go back to after re-asking a fixed answer
+        "editing": None,  # the ref of the answer open in the pencil editor
+        "draft_errors": {},  # item index -> the backend's sentence
+        "history": [],  # snapshots before each step, for Undo
     }
 
 
 def question(state: dict) -> str:
     if state["step"] == "item_name":
-        if state["item"] == 0:
-            return "What's the first thing you want to agree on?"
-        return "What's the next thing you want to agree on?"
+        return FIRST_ITEM if state["item"] == 0 else NEXT_ITEM
     return QUESTIONS[state["step"]]
 
 
+def item_suggestions(state: dict) -> list[str]:
+    """The names offered for this kind, without names earlier items have."""
+    used = {
+        str(item.get("name", "")).casefold()
+        for n, item in enumerate(state["answers"]["items"])
+        if n != state["item"]
+    }
+    names = ITEM_SUGGESTIONS.get(state["answers"].get("kind", ""), [])
+    return [name for name in names if name.casefold() not in used]
+
+
 def ask(state: dict) -> None:
-    """Add the current question to the chat once."""
-    marker = (state["step"], state["item"])
-    if state["asked"] == marker:
+    """Add the current question to the chat once. The marker is a list, so it
+    reads the same after the draft's JSON round trip."""
+    marker = [state["step"], state["item"]]
+    if state["asked"] is not None and list(state["asked"]) == marker:
         return
     caption = FLOOR_CAPTION if state["step"] == "floor" else None
-    state["log"].append({"role": "coach", "text": question(state), "caption": caption})
+    state["log"].append(
+        {"role": "coach", "text": question(state), "caption": caption, "ref": None}
+    )
     state["asked"] = marker
 
 
-def say(state: dict, role: str, text: str) -> None:
-    state["log"].append({"role": role, "text": text, "caption": None})
+def say(state: dict, role: str, text: str, ref: str | None = None) -> None:
+    state["log"].append({"role": role, "text": text, "caption": None, "ref": ref})
 
 
-# What Undo restores: everything an answer can change.
-SNAPSHOT = ("step", "item", "answers", "log", "asked", "keep", "fix", "confirm")
+def ref_of(step: str, item: int) -> str | None:
+    """Which answer a step fills: "title", "kind", "date", or "<step>:<item>".
+    "more" is not an answer that can be changed."""
+    step = LABEL_STEPS.get(step, step)
+    if step == "more":
+        return None
+    return f"{step}:{item}" if step in ITEM_STEPS else step
+
+
+def parse_ref(ref: str) -> tuple[str, int]:
+    step, _, item = ref.partition(":")
+    return step, int(item) if item else 0
+
+
+def set_answer_text(state: dict, ref: str, text: str) -> None:
+    """The chat shows an answer as it is now, after a change in place."""
+    for entry in state["log"]:
+        if entry.get("ref") == ref:
+            entry["text"] = text
+
+
+def reset_draft_widgets() -> None:
+    """Draft inputs start again from the answers (after Undo or a pencil edit)."""
+    for key in DRAFT_KEYS:
+        st.session_state.pop(key, None)
+
+
+# What Undo restores: everything a step can change.
+SNAPSHOT = ("step", "item", "answers", "log", "asked", "confirm", "resume")
 
 
 def clone(value):
@@ -1037,14 +1296,17 @@ def clone(value):
 
 
 def remember(state: dict) -> None:
-    """Keep the set-up as it is before an answer, so Undo can go back to it."""
+    """Keep the set-up as it is before a step, so Undo can go back to it."""
     state.setdefault("history", []).append({k: clone(state[k]) for k in SNAPSHOT})
 
 
 def undo(state: dict) -> None:
-    """Back exactly one answer: that question is open again with its input,
-    and the answer and everything after it are gone."""
+    """Back exactly one step: that question is open again with its input, and
+    the answer (or the change) and everything after it are gone."""
     state.update(state["history"].pop())
+    state["editing"] = None
+    state["draft_errors"] = {}
+    reset_draft_widgets()
 
 
 def reask(state: dict, typed: str, sentence: str) -> None:
@@ -1056,13 +1318,17 @@ def reask(state: dict, typed: str, sentence: str) -> None:
     st.rerun()
 
 
-def choice_options(step: str, labels: api.Labels) -> dict[str, str]:
-    """Pill codes and their words; kind and unit add earlier labels and Other…"""
+def choice_options(step: str, labels: api.Labels, current=None) -> dict[str, str]:
+    """Pill codes and their words; kind and unit add earlier labels and Other…
+    `current` is an answer (code, label) whose label must be offered too."""
     if step in STATIC_CHOICES:
         return STATIC_CHOICES[step]
-    other, builtins, listed = LABELLED[step]
-    earlier = {f"{LABEL_PILL}{label}": label for label in labels[listed]}
-    return {**builtins, **earlier, other: OTHER_PILL}
+    other, words, listed, _, _ = LABELLED[step]
+    names = list(labels[listed])
+    if current and current[1] and current[1] not in names:
+        names.append(current[1])
+    earlier = {f"{LABEL_PILL}{label}": label for label in names}
+    return {**words, **earlier, other: OTHER_PILL}
 
 
 def choice_value(step: str, code: str):
@@ -1075,11 +1341,20 @@ def choice_value(step: str, code: str):
     return (code, "")
 
 
+def choice_code(step: str, value) -> str:
+    """The pill for an answer: the reverse of choice_value."""
+    if step not in LABELLED:
+        return value
+    code, label = value
+    return f"{LABEL_PILL}{label}" if label else code
+
+
 def shown_answer(step: str, value) -> str:
-    if step in LABELLED or step in LABEL_STEPS:
+    """An answer in the user's words, as the chat shows it."""
+    step = LABEL_STEPS.get(step, step)
+    if step in LABELLED:
         code, label = value
-        builtins = LABELLED[LABEL_STEPS.get(step, step)][1]
-        return label or builtins.get(code, OTHER_PILL)
+        return label or LABELLED[step][1].get(code, OTHER_PILL)
     if step in STATIC_CHOICES:
         return STATIC_CHOICES[step][value]
     if step in NUMBER_STEPS:
@@ -1089,65 +1364,69 @@ def shown_answer(step: str, value) -> str:
     return str(value)
 
 
-def kept_value(state: dict):
-    """The earlier answer for this question, after "Change something"."""
-    keep, step = state["keep"], state["step"]
-    if not keep or step in ("more", "draft"):
-        return None
-    if step in ("kind", "kind_label"):
-        if keep.get("kind") is None or (step == "kind_label" and not keep.get(step)):
-            return None
-        return (keep["kind"], keep.get("kind_label", ""))
-    items = keep.get("items", [])
-    current = items[state["item"]] if state["item"] < len(items) else {}
-    if step in ("unit", "unit_label"):
-        if current.get("unit") is None or (
-            step == "unit_label" and not current.get(step)
-        ):
-            return None
+def answer_value(state: dict, step: str, item: int):
+    """The current answer for a step (the reverse of store())."""
+    answers = state["answers"]
+    current = answers["items"][item]
+    if step == "kind":
+        return (answers["kind"], answers.get("kind_label", ""))
+    if step == "unit":
         return (current["unit"], current.get("unit_label", ""))
     if step in ITEM_FIELDS:
-        return current.get(ITEM_FIELDS[step])
+        return current[ITEM_FIELDS[step]]
     if step == "date":
-        return (keep.get("meeting_at"), keep.get("meeting_text"))
-    return keep.get(step)
+        return (answers["meeting_at"], answers["meeting_text"])
+    return answers[step]
 
 
-def answer(state: dict, value, shown: str) -> None:
-    remember(state)
-    state["confirm"] = None
-    step, answers = state["step"], state["answers"]
-    item = answers["items"][state["item"]]
-    say(state, "you", shown)
-    if step in ("kind", "kind_label"):
+def store(answers: dict, step: str, item: int, value) -> None:
+    step = LABEL_STEPS.get(step, step)
+    current = answers["items"][item]
+    if step == "kind":
         answers["kind"], answers["kind_label"] = value
-    elif step in ("unit", "unit_label"):
-        item["unit"], label = value
+    elif step == "unit":
+        current["unit"], label = value
         if label:
-            item["unit_label"] = label
+            current["unit_label"] = label
         else:
-            item.pop("unit_label", None)
+            current.pop("unit_label", None)
     elif step in ITEM_FIELDS:
-        item[ITEM_FIELDS[step]] = value
+        current[ITEM_FIELDS[step]] = value
     elif step == "date":
         answers["meeting_at"], answers["meeting_text"] = value
     elif step != "more":
         answers[step] = value
 
-    if step in LABELLED and value[0] == LABELLED[step][0] and not value[1]:
-        state["step"] = f"{step}_label"  # "Other…": ask for its name first
-    elif state["fix"]:  # back from a 422: straight on to the draft
-        state["fix"] = False
-        state["step"] = "draft"
-    elif step == "floor":
-        full = len(answers["items"]) >= MAX_SETUP_ITEMS
+
+def answer(state: dict, value, shown: str, ref_entry: int | None = None) -> None:
+    """Keep an answer and move on. Its message gets the pencil, unless
+    `ref_entry` names an earlier message that shows the answer itself."""
+    remember(state)
+    state["confirm"] = None
+    step, item = state["step"], state["item"]
+    store(state["answers"], step, item, value)
+    ref = ref_of(step, item)
+    for entry in state["log"]:  # only the newest answer to a question is changed
+        if ref is not None and entry.get("ref") == ref:
+            entry["ref"] = None
+    if ref_entry is not None:
+        state["log"][ref_entry]["ref"] = ref
+        say(state, "you", shown)
+    else:
+        say(state, "you", shown, ref=ref)
+
+    if step == "floor" and not state["resume"]:
+        full = len(state["answers"]["items"]) >= MAX_SETUP_ITEMS
         state["step"] = "date" if full else "more"
+    elif state["resume"]:
+        continue_after_fix(state, step, item)
     elif step == "more" and value == "ADD":
-        answers["items"].append({})
+        state["answers"]["items"].append({})
         state["item"] += 1
         state["step"] = "item_name"
     else:
         state["step"] = NEXT_STEP[step]
+    reset_draft_widgets()
 
 
 def setup_item(item: dict) -> api.ItemIn:
@@ -1159,6 +1438,62 @@ def setup_item(item: dict) -> api.ItemIn:
     if "walk_away_value" in item:
         out["walk_away_value"] = item["walk_away_value"]
     return out
+
+
+def culprit(error: dict, item: dict) -> str:
+    """The question whose answer an /items/check error is about."""
+    loc = [part for part in error.get("loc", []) if part != "body"]
+    if loc:
+        return FIELD_STEPS.get(str(loc[-1]), "target")
+    kind = error.get("type")
+    if kind == "floor_out_of_range":
+        return "floor"
+    if kind == "percent_over_100" and item.get("start_value", 0) > 100:
+        return "start"
+    return "target"
+
+
+def item_problem(item: dict) -> tuple[str, str] | None:
+    """POST /items/check on a whole item: None, or (question, sentence). Not
+    sent before the start and the target are known; a missing floor counts as
+    the start."""
+    if "start_value" not in item or "target_value" not in item:
+        return None
+    probe = dict(item)
+    probe.setdefault("walk_away_value", item["start_value"])
+    try:
+        with st.spinner("Checking…"):
+            api.check_item(setup_item(probe))
+    except api.BackendUnavailable as error:
+        backend_down(error)
+    except api.InvalidInput as error:
+        first = error.detail[0] if error.detail else {}
+        return culprit(first, probe), api.check_sentence(first)
+    except api.BackendError as error:
+        return "", str(error)
+    return None
+
+
+def reopen(state: dict, step: str, item: int, sentence: str) -> None:
+    """Ask an earlier question again (with why), then come back here."""
+    if not state["resume"]:
+        state["resume"] = {"step": state["step"], "item": state["item"]}
+    state["step"], state["item"] = step, item
+    if sentence:
+        say(state, "coach", sentence)
+    state["asked"] = None
+
+
+def continue_after_fix(state: dict, step: str, item: int) -> None:
+    """After a re-asked answer: check its item once more, then go back."""
+    if LABEL_STEPS.get(step, step) in ITEM_STEPS:
+        problem = item_problem(state["answers"]["items"][item])
+        if problem is not None and problem[0]:
+            reopen(state, problem[0], item, problem[1])
+            return
+    resume, state["resume"] = state["resume"], None
+    state["step"], state["item"] = resume["step"], resume["item"]
+    state["asked"] = None
 
 
 def check_number(state: dict, number: float, typed: str) -> None:
@@ -1181,10 +1516,26 @@ def check_number(state: dict, number: float, typed: str) -> None:
         reask(state, typed, str(error))
 
 
+def save_label(step: str, text: str) -> str | None:
+    """POST /labels for a confirmed kind or unit name. None, or a sentence."""
+    kind = LABELLED[LABEL_STEPS.get(step, step)][3]
+    try:
+        with st.spinner("Saving…"):
+            api.save_label(kind, text)
+    except api.BackendUnavailable as error:
+        backend_down(error)
+    except api.InvalidInput as error:
+        first = error.detail[0] if error.detail else {}
+        return api.check_sentence({"msg": first.get("msg", "is not valid")})
+    except api.BackendError as error:
+        return str(error)
+    return None
+
+
 def label_value(step: str, typed: str, labels: api.Labels):
     """A typed kind or unit name, and the existing word it may have meant."""
-    other, builtins, listed = LABELLED[LABEL_STEPS[step]]
-    by_word = {word: (code, "") for code, word in builtins.items()}
+    other, _, listed, _, near_words = LABELLED[LABEL_STEPS[step]]
+    by_word = {word: (code, "") for code, word in near_words.items()}
     by_word.update({label: (other, label) for label in labels[listed]})
     match = api.closest_label(typed, list(by_word))
     meant = None if match is None else (match, by_word[match])
@@ -1192,12 +1543,15 @@ def label_value(step: str, typed: str, labels: api.Labels):
 
 
 def confirm_pills(state: dict, n: int):
-    """ "Did you mean …?": Yes picks the existing word, No keeps the typed text."""
+    """The pending question's pills. Returns (value, shown) once answered."""
     confirm = state["confirm"]
-    yes, no = f"Yes, {confirm['match']}", f"No, keep {confirm['typed']}"
+    if confirm["type"] == "long":
+        options = [KEEP_IT, SHORTEN_IT]
+    else:
+        options = [f"Yes, {confirm['match']}", f"No, keep {confirm['typed']}"]
     picked = st.pills(
-        "Did you mean it?",
-        [yes, no],
+        "Choose one",
+        options,
         format_func=plain,
         label_visibility="collapsed",
         key=f"setup_confirm_{state['step']}_{n}",
@@ -1205,13 +1559,16 @@ def confirm_pills(state: dict, n: int):
     if picked is None:
         return None
     # answer() clears the pending question after Undo's snapshot keeps it.
-    if picked == yes:
-        return (tuple(confirm["meant"]), yes)
-    return ((LABELLED[LABEL_STEPS[state["step"]]][0], confirm["typed"]), no)
+    if confirm["type"] == "long":
+        return (confirm["typed"], picked)
+    if picked == options[0]:
+        return (tuple(confirm["meant"]), picked)
+    return ((LABELLED[LABEL_STEPS[state["step"]]][0], confirm["typed"]), picked)
 
 
 def back_to_field(state: dict, error: dict) -> None:
-    """After a 422 at Create, go back to the question that owns the field."""
+    """After a 422 at Create, go back to the question that owns the field;
+    once answered, the draft card is back."""
     loc = [part for part in error.get("loc", []) if part != "body"]
     item = next((part for part in loc if isinstance(part, int)), 0)
     field = loc[-1] if loc else "title"
@@ -1220,14 +1577,14 @@ def back_to_field(state: dict, error: dict) -> None:
         field = "walk_away_value" if floor else "target_value"
     if field == "items":
         field = "name"
-    state["step"] = FIELD_STEPS.get(str(field), "title")
-    if state["step"] in ITEM_FIELDS or state["step"] == "unit":
-        state["item"] = item
-    state["fix"] = state["step"] != "draft"
+    step = FIELD_STEPS.get(str(field), "title")
+    state["resume"] = {"step": "draft", "item": 0}
+    state["step"] = step
+    state["item"] = item if step in ITEM_STEPS else 0
     state["asked"] = None
 
 
-def create_from_setup(state: dict, difficulty: str) -> None:
+def create_from_setup(state: dict) -> None:
     answers = state["answers"]
     try:
         with st.spinner("Saving…"):
@@ -1236,7 +1593,6 @@ def create_from_setup(state: dict, difficulty: str) -> None:
                 counterpart=answers["counterpart"],
                 kind=answers["kind"],
                 kind_label=answers.get("kind_label", ""),
-                difficulty=difficulty,
                 items=[setup_item(item) for item in answers["items"]],
                 meeting_at=answers["meeting_at"],
             )
@@ -1251,99 +1607,532 @@ def create_from_setup(state: dict, difficulty: str) -> None:
         say(state, "coach", str(error))
         st.rerun()
     else:
-        st.session_state.pop("setup", None)
-        open_screen(f"Created “{created['title']}”.", scenario=created["id"])
+        drop_setup()
+        try:
+            with st.spinner("Saving…"):
+                api.delete_draft()  # a 404 is fine: there is nothing to delete
+        except api.BackendUnavailable as error:
+            backend_down(error)
+        except api.BackendError:
+            pass  # the negotiation exists; a leftover draft can be discarded
+        start_first_try(created)
 
 
-def draft_card(state: dict) -> None:
+def start_first_try(created: api.Scenario) -> None:
+    """After Create: start a try and open the practice chat with the tip. If
+    the try can't be started, the room opens and says why."""
+    created_notice = f"Created “{created['title']}”."
+    try:
+        with st.spinner("Saving…"):
+            new_try = api.create_attempt(created["id"])
+    except api.BackendUnavailable as error:
+        backend_down(error)
+    except api.BackendError as error:
+        st.session_state["alert"] = str(error)
+        open_screen(created_notice, scenario=created["id"])
+    else:
+        st.session_state[f"tip_{new_try['id']}"] = True
+        open_screen(f"{created_notice} {NEW_TRY}", attempt=new_try["id"])
+
+
+# --- the pencil: change one answer in place ---
+
+
+def read_editor(state: dict, step: str, item: int, labels: api.Labels):
+    """Draw the editor for one answer, prefilled. Returns (value, shown,
+    typed label) on Save, "cancel" on Cancel, a sentence when the input can't
+    be used, or None."""
+    current = answer_value(state, step, item)
+    value, shown, problem, typed_label = None, None, None, False
+    if step in LABELLED or step in STATIC_CHOICES:
+        options = choice_options(step, labels, current if step in LABELLED else None)
+        picked = st.pills(
+            CHANGE_ANSWER,
+            list(options),
+            default=choice_code(step, current),
+            required=True,
+            format_func=lambda code: plain(options[code]),
+            key="setup_edit_choice",
+        )
+        value = choice_value(step, picked)
+        if step in LABELLED and value == (LABELLED[step][0], ""):
+            typed = st.text_input(
+                QUESTIONS[f"{step}_label"], key="setup_edit_label"
+            ).strip()
+            value, shown, typed_label = (value[0], typed), typed, True
+            if not typed:
+                problem = "Type a name for it, or pick another option."
+        shown = shown or shown_answer(step, value)
+    elif step == "date":
+        meeting = current[0]
+        local = api.local_time(meeting, TZ) if meeting else None
+        day_col, time_col, none_col = st.columns(
+            [2, 1.4, 1.4], vertical_alignment="bottom"
+        )
+        day = day_col.date_input(
+            "Date", value=local.date() if local else "today", key="setup_edit_date"
+        )
+        at = time_col.time_input(
+            "Time", value=local.time() if local else "09:00", key="setup_edit_time"
+        )
+        if none_col.checkbox(
+            "No date yet", value=meeting is None, key="setup_edit_no_date"
+        ):
+            value, shown = (None, None), "No date yet"
+        else:
+            text = f"{day:%a} {day.day} {day:%b}, {at:%H:%M}"
+            value, shown = (api.to_utc_iso(day, at, TZ), text), text
+    else:
+        prefill = fmt_number(current) if step in NUMBER_STEPS else str(current)
+        typed = st.text_input(CHANGE_ANSWER, value=prefill, key="setup_edit_text")
+        typed = typed.strip()
+        if step in NUMBER_STEPS:
+            value = parse_number(typed)
+            shown = None if value is None else fmt_number(value)
+            if value is None:
+                problem = NOT_A_NUMBER.format(typed=typed)
+        else:
+            value, shown = typed, typed
+            if not typed:
+                problem = "Type an answer, or press Cancel."
+    with st.container(horizontal=True):
+        save = st.button("Save", key="setup_edit_save", type="primary")
+        cancel = st.button("Cancel", key="setup_edit_cancel")
+    if cancel:
+        return "cancel"
+    if not save:
+        return None
+    if problem:
+        return problem
+    return value, shown, typed_label
+
+
+def apply_edit(
+    state: dict, step: str, item: int, value, shown: str, typed_label: bool
+) -> str | None:
+    """Save a changed answer. Returns a sentence when it can't be saved (shown
+    under the editor); a later answer it makes invalid is asked again."""
+    reopen_at = None
+    if step in ITEM_STEPS:
+        candidate = clone(state["answers"])
+        store(candidate, step, item, value)
+        problem = item_problem(candidate["items"][item])
+        if problem is not None:
+            where, sentence = problem
+            if not where or ITEM_STEPS.index(where) <= ITEM_STEPS.index(step):
+                return sentence  # this answer itself: nothing is saved
+            reopen_at = (where, sentence)
+    if step in LABELLED and value[0] == LABELLED[step][0] and typed_label:
+        problem = save_label(step, value[1])
+        if problem:
+            return problem
+    remember(state)
+    store(state["answers"], step, item, value)
+    set_answer_text(state, ref_of(step, item), shown)
+    state["editing"] = None
+    state["draft_errors"] = {}
+    reset_draft_widgets()
+    if reopen_at is not None:
+        reopen(state, reopen_at[0], item, reopen_at[1])
+    return None
+
+
+def answer_editor(state: dict, ref: str, labels: api.Labels) -> None:
+    step, item = parse_ref(ref)
+    with st.container(key="setup-editor"):
+        result = read_editor(state, step, item, labels)
+        if result == "cancel":
+            state["editing"] = None
+            st.rerun()
+        elif isinstance(result, str):
+            st.error(plain(result))
+        elif result is not None:
+            problem = apply_edit(state, step, item, *result)
+            if problem:
+                st.error(plain(problem))
+            else:
+                st.rerun()
+
+
+# --- the draft card: every value editable in place ---
+
+
+def draft_rows(answers: dict) -> list[dict]:
+    return [
+        {
+            "Item": item["name"],
+            "Unit": item.get("unit_label") or UNIT_LABELS.get(item["unit"], ""),
+            "Now": item["start_value"],
+            "Your floor": item["walk_away_value"],
+            "Your target": item["target_value"],
+        }
+        for item in answers["items"]
+    ]
+
+
+DRAFT_COLUMNS = {
+    "Item": "name",
+    "Now": "start_value",
+    "Your floor": "walk_away_value",
+    "Your target": "target_value",
+}
+DRAFT_STEPS = {
+    "name": "item_name",
+    "start_value": "start",
+    "walk_away_value": "floor",
+    "target_value": "target",
+}
+
+
+def draft_items(state: dict) -> None:
+    """The items table. A changed row is kept, checked with /items/check once,
+    and the backend's sentence is shown under the table on a 422."""
+    answers = state["answers"]
+    edited = st.data_editor(
+        draft_rows(answers),
+        key="draft_items",
+        num_rows="fixed",
+        hide_index=True,
+        width="stretch",
+        disabled=["Unit"],
+        column_config={
+            "Item": st.column_config.TextColumn("Item", required=True),
+            "Unit": st.column_config.TextColumn("Unit"),
+            "Now": st.column_config.NumberColumn(
+                "Now", min_value=0, format="localized"
+            ),
+            "Your floor": st.column_config.NumberColumn(
+                "Your floor", min_value=0, format="localized"
+            ),
+            "Your target": st.column_config.NumberColumn(
+                "Your target", min_value=0, format="localized"
+            ),
+        },
+    )
+    rows = edited.to_dict("records") if hasattr(edited, "to_dict") else edited
+    for index, (row, item) in enumerate(zip(rows, answers["items"], strict=False)):
+        changes = {}
+        for column, field in DRAFT_COLUMNS.items():
+            new = row.get(column)
+            if field != "name" and new is not None and new == new:  # not NaN
+                new = float(new)
+            elif field == "name":
+                new = (new or "").strip()
+            if new != item[field]:
+                changes[field] = new
+        if not changes:
+            continue
+        empty = [  # a cleared cell: None, "" or NaN (NaN != NaN)
+            column
+            for column, field in DRAFT_COLUMNS.items()
+            if field in changes
+            and changes[field] in (None, "")
+            or field in changes
+            and changes[field] != changes[field]
+        ]
+        if empty:
+            state["draft_errors"][index] = f"Item {index + 1}: {empty[0]} is empty."
+            continue
+        remember(state)
+        item.update(changes)
+        for field in changes:
+            step = DRAFT_STEPS[field]
+            set_answer_text(state, ref_of(step, index), shown_answer(step, item[field]))
+        problem = item_problem(item)
+        if problem is None:
+            state["draft_errors"].pop(index, None)
+        else:
+            state["draft_errors"][index] = f"Item {index + 1}: {problem[1]}"
+        st.rerun()  # the chat above shows the new numbers; errors are kept
+    for sentence in state["draft_errors"].values():
+        st.error(plain(sentence))
+
+
+def draft_card(state: dict, labels: api.Labels) -> None:
     answers = state["answers"]
     with st.container(border=True, key="draft-card"):
-        head, tag = st.columns([3, 1])
-        with head:
-            st.subheader(plain(answers["title"]))
-            kind = kind_name(answers)
-            st.caption(plain(f"with {answers['counterpart']} · {kind}"))
-        with tag, st.container(key="label-goal"):
+        with st.container(key="label-goal"):
             st.markdown("Your goal")
-        rows = [
-            {
-                "Item": item["name"],
-                "Now": fmt_value(item["start_value"], unit_of(item)),
-                "Your floor": fmt_value(item["walk_away_value"], unit_of(item)),
-                "Your target": fmt_value(item["target_value"], unit_of(item)),
-            }
-            for item in answers["items"]
-        ]
-        st.table(rows, hide_index=True)
-        st.caption(plain(answers["meeting_text"] or "No date yet"))
-        pills_col, change_col, create_col = st.columns(
-            [2, 1, 1.4], vertical_alignment="bottom"
+        title_col, counterpart_col = st.columns(2)
+        title = title_col.text_input(
+            "Title", value=answers["title"], key="draft_title"
+        ).strip()
+        counterpart = counterpart_col.text_input(
+            "Who's on the other side?",
+            value=answers["counterpart"],
+            key="draft_counterpart",
+        ).strip()
+        for step, new in (("title", title), ("counterpart", counterpart)):
+            if new and new != answers[step]:
+                remember(state)
+                answers[step] = new
+                set_answer_text(state, step, new)
+                st.rerun()  # the chat above was drawn before this change
+        current = (answers["kind"], answers.get("kind_label", ""))
+        options = choice_options("kind", labels, current)
+        picked = st.pills(
+            "Kind",
+            list(options),
+            default=choice_code("kind", current),
+            required=True,
+            format_func=lambda code: plain(options[code]),
+            key="draft_kind",
         )
-        with pills_col:
-            difficulty = st.pills(
-                "Difficulty",
-                list(DIFFICULTY_LABELS),
-                default="MEDIUM",
-                required=True,
-                format_func=DIFFICULTY_LABELS.get,
-                key="setup_difficulty",
-            )
-        if change_col.button("Change something", key="setup_change", width="stretch"):
-            st.session_state["setup"] = new_setup(keep=dict(answers))
+        kind = choice_value("kind", picked or choice_code("kind", current))
+        typed = False
+        if kind == ("OTHER", ""):
+            label = st.text_input(
+                QUESTIONS["kind_label"],
+                value=current[1] if current[0] == "OTHER" else "",
+                key="draft_kind_label",
+            ).strip()
+            kind, typed = ("OTHER", label), True
+        if kind != current and (kind[0] != "OTHER" or kind[1]):
+            problem = save_label("kind", kind[1]) if typed and kind[1] else None
+            if problem:
+                st.error(plain(problem))
+            else:
+                remember(state)
+                answers["kind"], answers["kind_label"] = kind
+                set_answer_text(state, "kind", shown_answer("kind", kind))
+                st.rerun()
+        draft_items(state)
+        st.caption(plain(answers["meeting_text"] or "No date yet"))
+        if st.button("Create and start practising", key="setup_create", type="primary"):
+            create_from_setup(state)
+
+
+# --- the set-up screen ---
+
+
+def typed_answer(state: dict, typed: str, labels: api.Labels):
+    """What a typed answer means for this question: (value, shown), or a rerun
+    after a re-ask, a "Did you mean", a long-name question or a saved label."""
+    step = state["step"]
+    if step in NUMBER_STEPS:
+        number = parse_number(typed)
+        if number is None:
+            reask(state, typed, NOT_A_NUMBER.format(typed=typed))
+        return number, fmt_number(number)
+    if step == "title" and len(typed) > LONG_NAME_AT:
+        remember(state)
+        say(state, "you", typed)
+        say(state, "coach", LONG_NAME)
+        state["confirm"] = {"type": "long", "typed": typed}
+        st.rerun()
+    if step in LABEL_STEPS:
+        value, meant = label_value(step, typed, labels)
+        if meant is not None:
+            remember(state)
+            state["confirm"] = {
+                "type": "label",
+                "typed": typed,
+                "match": meant[0],
+                "meant": meant[1],
+            }
+            say(state, "you", typed)
+            say(state, "coach", f"Did you mean {meant[0]}?")
             st.rerun()
-        if create_col.button(
-            "Create and open the room",
-            key="setup_create",
-            type="primary",
-            width="stretch",
-        ):
-            create_from_setup(state, difficulty or "MEDIUM")
+        problem = save_label(step, typed)
+        if problem:
+            reask(state, typed, problem)
+        return value, typed
+    return typed, typed
 
 
-def setup_screen() -> None:
-    state = st.session_state.setdefault("setup", new_setup())
-    state.setdefault("confirm", None)
-    labels = load("Loading your negotiations…", api.get_labels)
+# --- the draft on the backend: kept after every change ---
+
+# What the draft holds: everything a step can change, and the Undo history.
+DRAFT_STATE = (*SNAPSHOT, "history")
+
+
+def drop_setup() -> None:
+    st.session_state.pop("setup", None)
+    st.session_state.pop("draft_saved", None)
+
+
+def draft_state(state: dict) -> dict:
+    """The set-up as the draft keeps it (not the open editor or errors)."""
+    return {key: clone(state[key]) for key in DRAFT_STATE if key in state}
+
+
+def is_setup(saved) -> bool:
+    """A draft the page can continue: it has answers and a chat log."""
+    return (
+        isinstance(saved, dict)
+        and isinstance(saved.get("answers"), dict)
+        and isinstance(saved["answers"].get("items"), list)
+        and isinstance(saved.get("log"), list)
+    )
+
+
+def restore_setup(saved: dict) -> dict:
+    """A set-up from the backend's draft, with its Undo history."""
+    state = new_setup()
+    state.update(clone({key: saved[key] for key in DRAFT_STATE if key in saved}))
+    st.session_state["draft_saved"] = draft_state(state)
+    reset_draft_widgets()
+    return state
+
+
+def keep_draft(state: dict) -> None:
+    """PUT /draft when the set-up changed since it was last kept. Before the
+    first answer nothing is kept; Undo back to none deletes the draft."""
+    state["draft_note"] = None
+    snapshot = draft_state(state)
+    saved = st.session_state.get("draft_saved")
+    if not any(entry["role"] != "coach" for entry in state["log"]):
+        if saved is not None:
+            delete(api.delete_draft)
+            st.session_state["draft_saved"] = None
+        return
+    if snapshot == saved:
+        return
+    fitted = api.fit_draft(snapshot)  # the oldest Undo snapshots go first
+    if fitted is None:
+        state["draft_note"] = TOO_LONG_FOR_DRAFT
+        return
+    try:
+        api.save_draft(fitted)
+    except api.BackendUnavailable as error:
+        backend_down(error)
+    except api.BackendError as error:
+        state["draft_note"] = str(error)
+        return
+    st.session_state["draft_saved"] = snapshot
+
+
+def prepare_setup(state: dict) -> None:
+    """Fill in what an older set-up lacks, and ask the current question."""
+    for key, default in new_setup().items():
+        state.setdefault(key, default)
     ask(state)
 
-    head, note = st.columns([3, 2], vertical_alignment="bottom")
+
+def close_discard() -> None:
+    st.session_state["discard_open"] = False
+
+
+@st.dialog("Discard this set-up?", on_dismiss=close_discard)
+def discard_dialog() -> None:
+    st.markdown("Your answers will be lost.")
+    with st.container(horizontal=True):
+        if st.button("Discard", key="setup_discard_yes", type="primary"):
+            if delete(api.delete_draft):
+                close_discard()
+                drop_setup()
+                open_screen("Set-up discarded.")
+        if st.button("Keep going", key="setup_discard_no"):
+            close_discard()
+            st.rerun()
+
+
+def setup_header() -> None:
+    head, note, discard = st.columns([3, 2, 1], vertical_alignment="bottom")
     head.title("New negotiation")
     note.caption("A few questions, then you practise.")
+    if discard.button(
+        "Discard", icon=":material/delete:", key="setup_discard", type="tertiary"
+    ):
+        st.session_state["discard_open"] = True
+    if st.session_state.get("discard_open"):
+        discard_dialog()
     st.divider()
 
-    yours = [n for n, entry in enumerate(state["log"]) if entry["role"] != "coach"]
+
+def resume_screen(draft: dict) -> None:
+    """New negotiation while a draft exists: continue it, or start over."""
+    setup_header()
+    with st.chat_message("assistant", avatar=api.COACH_AVATAR):
+        st.markdown(RESUME)
+    picked = st.pills(
+        RESUME,
+        ["Continue", "Start over"],
+        label_visibility="collapsed",
+        key="setup_resume",
+    )
+    st.chat_input("Pick one of the options above", key="setup_input", disabled=True)
+    if picked == "Continue":
+        st.session_state["setup"] = restore_setup(draft)
+        st.rerun()
+    if picked == "Start over" and delete(api.delete_draft):
+        st.session_state["setup"] = new_setup()
+        st.session_state["draft_saved"] = None
+        st.session_state["notice"] = "Your draft was deleted."
+        st.rerun()
+
+
+def setup_screen(draft: dict | None) -> None:
+    if "setup" not in st.session_state and draft is not None:
+        resume_screen(draft)
+        return
+    state = st.session_state.setdefault("setup", new_setup())
+    prepare_setup(state)
+    labels = load("Loading your negotiations…", api.get_labels)
+    setup_header()
+    if state.get("draft_note"):
+        st.caption(plain(state["draft_note"]))
+
+    step, n = state["step"], state["item"] + 1
+    confirming = state["confirm"] is not None
+    can_change = not confirming and state["editing"] is None
+    yours = [i for i, entry in enumerate(state["log"]) if entry["role"] != "coach"]
     latest = yours[-1] if yours and state.get("history") else None
-    for n, entry in enumerate(state["log"]):
+    for i, entry in enumerate(state["log"]):
         coach = entry["role"] == "coach"
         avatar = api.COACH_AVATAR if coach else USER_AVATAR
+        ref = entry.get("ref")
         with st.chat_message("assistant" if coach else "user", avatar=avatar):
-            st.markdown(plain(entry["text"]))
+            if ref and can_change:
+                ref_step, ref_item = parse_ref(ref)
+                with st.container(horizontal=True, vertical_alignment="center"):
+                    st.markdown(plain(entry["text"]))
+                    if st.button(
+                        CHANGE_ANSWER,
+                        icon=":material/edit:",
+                        key=f"setup_change_{ref_step}_{ref_item + 1}",
+                        type="tertiary",
+                    ):
+                        state["editing"] = ref
+                        for key in EDIT_KEYS:
+                            st.session_state.pop(key, None)
+                        st.rerun()
+            else:
+                st.markdown(plain(entry["text"]))
             if entry["caption"]:
                 st.caption(plain(entry["caption"]))
-            if n == latest and st.button(
+            if ref and ref == state["editing"]:
+                answer_editor(state, ref, labels)
+            if i == latest and st.button(
                 "Undo", icon=":material/undo:", key="setup_undo", type="tertiary"
             ):
                 undo(state)
                 st.rerun()
 
-    step, n = state["step"], state["item"] + 1
-    chosen = None
-    confirming = state["confirm"] is not None
-    kept = None if confirming else kept_value(state)
-    if kept is not None and kept != (None, None):
-        label = f"Keep “{shown_answer(step, kept)}”"
-        if st.pills(
-            "Your earlier answer",
-            [label],
-            format_func=plain,
-            label_visibility="collapsed",
-            key=f"setup_keep_{step}_{n}",
-        ):
-            chosen = (kept, shown_answer(step, kept))
-
+    chosen, ref_entry = None, None
     if confirming:
         chosen = confirm_pills(state, n)
-    elif (step in STATIC_CHOICES or step in LABELLED) and chosen is None:
+        if chosen and chosen[1] == SHORTEN_IT:
+            remember(state)
+            state["confirm"] = None
+            say(state, "you", SHORTEN_IT)
+            state["asked"] = None
+            st.rerun()
+        if chosen and chosen[1] == KEEP_IT:
+            ref_entry = next(  # the long name as the user typed it
+                i
+                for i in reversed(range(len(state["log"])))
+                if state["log"][i]["role"] != "coach"
+                and state["log"][i]["text"] == state["confirm"]["typed"]
+            )
+        elif chosen and state["confirm"]["type"] == "label":
+            value = chosen[0]
+            if value[0] == LABELLED[LABEL_STEPS[step]][0]:  # a label, not a word
+                problem = save_label(step, value[1])
+                if problem:
+                    state["confirm"] = None
+                    reask(state, chosen[1], problem)
+    elif step in STATIC_CHOICES or step in LABELLED:
         options = choice_options(step, labels)
         picked = st.pills(
             "Choose one",  # the question itself is in the coach's message
@@ -1352,9 +2141,16 @@ def setup_screen() -> None:
             label_visibility="collapsed",
             key=f"setup_{step}_{n}",
         )
+        if picked and step in LABELLED and picked == LABELLED[step][0]:
+            # "Other…": your message says "Other", then the name is asked for.
+            remember(state)
+            say(state, "you", OTHER_SHOWN)
+            state["step"] = f"{step}_label"
+            state["asked"] = None
+            st.rerun()
         if picked:
             chosen = (choice_value(step, picked), options[picked])
-    elif step == "date" and chosen is None:
+    elif step == "date":
         day_col, time_col, use_col = st.columns(
             [2, 1.4, 1.4], vertical_alignment="bottom"
         )
@@ -1372,7 +2168,16 @@ def setup_screen() -> None:
             chosen = ((None, None), "No date yet")
     elif step == "draft":
         with st.chat_message("assistant", avatar=api.COACH_AVATAR):
-            draft_card(state)
+            draft_card(state, labels)
+    elif step == "item_name" and (names := item_suggestions(state)):
+        picked = st.pills(
+            "Suggestions",
+            names,
+            label_visibility="collapsed",
+            key=f"setup_item_name_{n}",
+        )
+        if picked:
+            chosen = (picked, picked)
 
     typing = (step in TEXT_STEPS or step in NUMBER_STEPS) and not confirming
     typed = st.chat_input(
@@ -1381,32 +2186,12 @@ def setup_screen() -> None:
         disabled=not typing,
     )
     if typed and typing and chosen is None:
-        typed = typed.strip()
-        if step in NUMBER_STEPS:
-            number = parse_number(typed)
-            if number is None:
-                reask(state, typed, NOT_A_NUMBER.format(typed=typed))
-            chosen = (number, fmt_number(number))
-        elif step in LABEL_STEPS:
-            value, meant = label_value(step, typed, labels)
-            if meant is not None:
-                remember(state)
-                state["confirm"] = {
-                    "typed": typed,
-                    "match": meant[0],
-                    "meant": meant[1],
-                }
-                say(state, "you", typed)
-                say(state, "coach", f"Did you mean {meant[0]}?")
-                st.rerun()
-            chosen = (value, typed)
-        else:
-            chosen = (typed, typed)
+        chosen = typed_answer(state, typed.strip(), labels)
 
     if chosen is not None:
         if step in CHECKED_STEPS:
             check_number(state, chosen[0], chosen[1])
-        answer(state, chosen[0], chosen[1])
+        answer(state, chosen[0], chosen[1], ref_entry=ref_entry)
         st.rerun()
 
 
@@ -1598,6 +2383,7 @@ def new_argument_form(sid: int) -> None:
     with st.form(f"new_argument_{sid}"):
         text = st.text_area("Your argument", key=f"new_argument_text_{sid}")
         priority = priority_pills(f"new_argument_priority_{sid}", "BACKUP")
+        st.caption("Main points come first in your quick replies.")
         if st.form_submit_button("Save", type="primary"):
             hint = "Fix it and press Save again."
             if write(api.create_argument, sid, text, priority, hint=hint) is not None:
@@ -1609,7 +2395,7 @@ def argument_row(sid: int, argument: api.Argument) -> None:
     aid = argument["id"]
     with st.container(key=f"arg-{aid}"):
         icon_col, text_col, badge_col, menu_col = st.columns(
-            [0.5, 5.2, 2.6, 0.9], vertical_alignment="center"
+            [0.5, 4.4, 2.9, 1.1], vertical_alignment="center"
         )
         lead = argument["priority"] == "LEAD"
         icon = ":material/campaign:" if lead else ":material/notes:"
@@ -1653,7 +2439,7 @@ def argument_row(sid: int, argument: api.Argument) -> None:
 
 def arguments_card(sid: int, arguments: list[api.Argument]) -> None:
     with st.container(border=True, key=f"box-arguments-{sid}"):
-        head, add = st.columns([3, 1.3], vertical_alignment="center")
+        head, add = st.columns([2.4, 1.6], vertical_alignment="center")
         with head:
             st.subheader("Your arguments")
             st.caption("They show up as quick replies while you practise.")
@@ -1690,12 +2476,11 @@ def numbers_card(scenario: api.Scenario) -> None:
                     st.caption(label)
                     with st.container(key=key):
                         st.markdown(plain(fmt_value(item[field], unit)))
-            st.html(
+            st.html(  # ticks only: the numbers above it say it
                 bar_html(
                     aria=numbers_aria(item),
                     start=item["start_value"],
                     end=item["target_value"],
-                    unit=unit,
                     floor=item["walk_away_value"],
                     gradient=True,
                 )
@@ -1734,6 +2519,77 @@ def try_chip_label(attempt: api.Attempt, number: int, rows) -> str:
     return f"Try {number} · {value} · {floor_words(first['above_floor'])}"
 
 
+LEVEL_LINES = {
+    "EASY": "they can give a lot, and give it fast.",
+    "MEDIUM": "they can give some, step by step.",
+    "HARD": "they can give little, and make you work for it.",
+}
+LEVEL_LOCKED = "Locked so your tries stay comparable."
+
+
+def close_copy_dialog() -> None:
+    for key in [k for k in st.session_state if str(k).startswith("copy_open_")]:
+        st.session_state[key] = False
+
+
+@st.dialog("Practise at another level", on_dismiss=close_copy_dialog)
+def copy_dialog(scenario: api.Scenario) -> None:
+    """The same negotiation at another level, as a new negotiation."""
+    sid, level = scenario["id"], scenario["difficulty"]
+    others = [code for code in DIFFICULTY_LABELS if code != level]
+    picked = st.pills(
+        "Level",
+        others,
+        format_func=DIFFICULTY_LABELS.get,
+        key=f"copy_level_{sid}",
+    )
+    for code in others:
+        st.caption(f"{DIFFICULTY_LABELS[code]}: {LEVEL_LINES[code]}")
+    st.caption("A copy with the same numbers and arguments, and no tries yet.")
+    if st.button("Make the copy", key=f"copy_submit_{sid}", type="primary"):
+        if picked is None:
+            st.info("Pick a level first.")
+            return
+        copy = write(api.copy_scenario, sid, picked)
+        if copy is not None:
+            close_copy_dialog()
+            open_screen(f"Created “{copy['title']}”.", scenario=copy["id"])
+
+
+def level_card(scenario: api.Scenario, summary: api.Summary) -> None:
+    """The practice level: changeable until the first try; afterwards it is
+    locked, and another level is a copy."""
+    sid, level = scenario["id"], scenario["difficulty"]
+    with st.container(border=True, key=f"level-{sid}"):
+        st.markdown("**Practice level**")
+        if summary["tries"] > 0:
+            st.markdown(f"{DIFFICULTY_LABELS[level]}: {LEVEL_LINES[level]}")
+            st.caption(LEVEL_LOCKED)
+            if st.button("Practise at another level", key=f"other_level_{sid}"):
+                st.session_state[f"copy_open_{sid}"] = True
+            if st.session_state.get(f"copy_open_{sid}"):
+                copy_dialog(scenario)
+            return
+        picked = st.pills(
+            "Practice level",
+            list(DIFFICULTY_LABELS),
+            default=level,
+            required=True,
+            format_func=DIFFICULTY_LABELS.get,
+            label_visibility="collapsed",
+            key=f"level_{sid}",
+            on_change=lambda: st.session_state.update(level_changed=sid),
+        )
+        for col, (code, line) in zip(st.columns(3), LEVEL_LINES.items(), strict=True):
+            col.caption(f"{DIFFICULTY_LABELS[code]}: {line}")
+        # Only when the user picked one, so a stale read can never loop.
+        changed = st.session_state.pop("level_changed", None) == sid
+        if changed and picked and picked != level:
+            saved = write(api.update_scenario, sid, {"difficulty": picked})
+            if saved is not None:
+                open_screen(f"Saved “{saved['title']}”.", scenario=sid)
+
+
 def steps_card(summary: api.Summary) -> None:
     with st.container(border=True, key="room-steps"):
         words = step_words(summary)
@@ -1754,7 +2610,7 @@ def steps_card(summary: api.Summary) -> None:
 def tries_card(sid: int, attempts: list[api.Attempt]) -> None:
     numbers = try_numbers(attempts)
     with st.container(border=True, key=f"box-tries-{sid}"):
-        head, link = st.columns([3, 1], vertical_alignment="center")
+        head, link = st.columns([2.2, 1.4], vertical_alignment="center")
         head.subheader("Your tries")
         if link.button("See all and compare", key=f"all_tries_{sid}", type="tertiary"):
             open_screen(scenario=sid, view="tries")
@@ -1777,7 +2633,7 @@ def room_screen(sid: int) -> None:
     arguments = load("Loading the room…", api.list_arguments, sid)
     attempts = load("Loading the room…", api.list_attempts, sid)
 
-    head, start = st.columns([4, 1.3], vertical_alignment="center")
+    head, start = st.columns([3, 1.6], vertical_alignment="center")
     with head:
         with st.container(key="label-room"):
             st.markdown("The negotiation room")
@@ -1803,6 +2659,7 @@ def room_screen(sid: int) -> None:
     if st.session_state.get(f"edit_open_{sid}"):
         edit_dialog(scenario, locked=summary["tries"] > 0)
 
+    level_card(scenario, summary)
     steps_card(summary)
     left, right = st.columns([3, 2], gap="medium")
     with left:
@@ -1834,8 +2691,59 @@ def offers_by_item(attempt: api.Attempt) -> dict[int, list[api.Offer]]:
     return by_item
 
 
+TRACK_LEGEND = "● their offer ┆ your floor ▏target"
+
+
+def offer_bar(item: api.Item, values: list[float], height: int) -> str:
+    """The track's bar for one item: ticks, earlier offers, the current dot."""
+    unit = unit_of(item)
+    aria = numbers_aria(item)
+    if values:
+        listed = ", ".join(aria_value(v, unit) for v in values)
+        aria += f", offers {listed}, on the table {aria_value(values[-1], unit)}"
+    return bar_html(
+        aria=aria,
+        start=item["start_value"],
+        end=item["target_value"],
+        floor=item["walk_away_value"],
+        fill_to=values[-1] if values else None,
+        past=values[:-1],
+        current=values[-1] if values else None,
+        height=height,
+    )
+
+
+def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
+    """The compact track at the top: per item its offer and change, a thin bar
+    with no text, one legend line, and the full card in an expander."""
+    by_item = offers_by_item(attempt)
+    items = scenario["items"]
+    with st.container(border=True, key="track"):
+        if not attempt["rounds"]:
+            st.markdown("No offer yet. Send your first message.")
+        else:
+            for column, item in zip(st.columns(len(items)), items, strict=True):
+                values = [o["value"] for o in by_item.get(item["id"], [])]
+                if not values:
+                    continue
+                unit = unit_of(item)
+                line = f"{plain(item['name'])} **{plain(fmt_value(values[-1], unit))}**"
+                if len(values) > 1:
+                    change = values[-1] - values[-2]
+                    if change:
+                        line += f" :green[({plain(fmt_change(change, unit))})]"
+                    else:
+                        line += " :gray[(no move)]"
+                with column:
+                    st.markdown(line)
+                    st.html(offer_bar(item, values, height=18))
+            st.caption(TRACK_LEGEND)
+        with st.container(key="track-details"), st.expander("Show the track"):
+            track_card(attempt, scenario)
+
+
 def track_item(item: api.Item, offers: list[api.Offer]) -> tuple[bool, bool] | None:
-    """Draw one item of the track; return (below the floor, moved) if offered."""
+    """One item of the full track; return (below the floor, moved) if offered."""
     unit = unit_of(item)
     name_col, offer_col = st.columns([1, 1.4])
     name_col.markdown(f"**{plain(item['name'])}**")
@@ -1851,55 +2759,42 @@ def track_item(item: api.Item, offers: list[api.Offer]) -> tuple[bool, bool] | N
         value = plain(fmt_value(latest["value"], unit))
         offer_col.markdown(f"On the table **{value}** {move}")
         result = (not latest["above_floor"], bool(change))
-    aria = numbers_aria(item)
-    if values:
-        listed = ", ".join(fmt_value(v, unit) for v in values)
-        aria += f", offers {listed}, on the table {fmt_value(values[-1], unit)}"
-    st.html(
-        bar_html(
-            aria=aria,
-            start=item["start_value"],
-            end=item["target_value"],
-            unit=unit,
-            floor=item["walk_away_value"],
-            fill_to=values[-1] if values else None,
-            past=values[:-1],
-            current=values[-1] if values else None,
-        )
+    st.html(offer_bar(item, values, height=32))
+    legend(
+        unit,
+        start=item["start_value"],
+        floor=item["walk_away_value"],
+        target=item["target_value"],
+        dot=("On the table", values[-1]) if values else None,
     )
     return result
 
 
 def track_card(attempt: api.Attempt, scenario: api.Scenario) -> None:
+    """The full track, inside "Show the track"."""
     by_item = offers_by_item(attempt)
-    with st.container(border=True, key="track"):
-        head, note = st.columns([1, 2])
-        with head, st.container(key="label-track"):
-            st.markdown("The track")
-        note.caption("How far their offer has moved toward your target")
-        if not attempt["rounds"]:
-            st.markdown("No offer yet. Send your first message.")
-        results = [
-            r
-            for item in scenario["items"]
-            if (r := track_item(item, by_item.get(item["id"], []))) is not None
-        ]
-        if results:
-            n = len(results)
-            below = sum(1 for b, _ in results if b)
-            moved = sum(1 for _, m in results if m)
-            sentence = (
-                "Every offer is above your floor."
-                if below == 0
-                else f"{below} of {n} offers are below your floor."
+    st.caption("How far their offer has moved toward your target")
+    results = [
+        r
+        for item in scenario["items"]
+        if (r := track_item(item, by_item.get(item["id"], []))) is not None
+    ]
+    if results:
+        n = len(results)
+        below = sum(1 for b, _ in results if b)
+        moved = sum(1 for _, m in results if m)
+        sentence = (
+            "Every offer is above your floor."
+            if below == 0
+            else f"{below} of {n} offers are below your floor."
+        )
+        if len(attempt["rounds"]) > 1:
+            sentence += (
+                f" They moved on {moved} of {n} items this round."
+                if moved
+                else " They didn't move this round."
             )
-            if len(attempt["rounds"]) > 1:
-                sentence += (
-                    f" They moved on {moved} of {n} items this round."
-                    if moved
-                    else " They didn't move this round."
-                )
-            st.markdown(sentence)
+        st.markdown(sentence)
 
 
 def close_fork_dialog() -> None:
@@ -2058,33 +2953,23 @@ def chat_header(attempt, scenario, try_number: int, live: bool) -> None:
             rounds.caption("End whenever you're ready")
         else:
             left = attempt["max_rounds"] - attempt["rounds_used"]
-            rounds.caption(plural(left, "1 round left", f"{left} rounds left"))
+            if left > 0:  # at 10 rounds the page says so in place of the input
+                rounds.caption(plural(left, "1 round left", f"{left} rounds left"))
 
 
-def on_the_table(attempt: api.Attempt, scenario: api.Scenario) -> None:
+def on_the_table(attempt: api.Attempt) -> None:
+    """One slim bar right above the input: done talking, walk away or accept."""
     aid = attempt["id"]
     latest = attempt["rounds"][-1]["counterpart_offer"] if attempt["rounds"] else []
-    items = {item["id"]: item for item in scenario["items"]}
-    with st.container(border=True, key="on-the-table"):
-        with st.container(horizontal=True, vertical_alignment="center"):
-            with st.container(key="label-table", width="content"):
-                st.markdown("On the table")
-            if not latest:
-                st.markdown("Nothing on the table yet.")
-            for offer in latest:
-                item = items.get(offer["item_id"])
-                if item is not None:
-                    value = fmt_value(offer["value"], unit_of(item))
-                    st.badge(plain(f"{item['name']} {value}"), color="violet")
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.caption("Done talking?")
-            if st.button("Walk away", key=f"walk_{aid}"):
-                close_try(aid, "NO_DEAL", "You walked away.")
-            # Nothing to accept before their first offer.
-            if latest and st.button(
-                "Accept this offer", key=f"accept_{aid}", type="primary"
-            ):
-                close_try(aid, "DEAL", "You accepted the offer.")
+    with st.container(key="on-the-table", horizontal=True, vertical_alignment="center"):
+        st.caption("Done talking?" if latest else "Nothing on the table yet.")
+        if st.button("Walk away", key=f"walk_{aid}"):
+            close_try(aid, "NO_DEAL", "You walked away.")
+        # Nothing to accept before their first offer.
+        if latest and st.button(
+            "Accept this offer", key=f"accept_{aid}", type="primary"
+        ):
+            close_try(aid, "DEAL", "You accepted the offer.")
 
 
 def queue_message(key: str, messages) -> None:
@@ -2096,41 +2981,68 @@ def queue_message(key: str, messages) -> None:
         st.session_state[key] = None
 
 
+def quick_replies(attempt: api.Attempt, arguments: list[api.Argument]) -> None:
+    """Arguments and tactics in one row that scrolls sideways; a pick sends."""
+    aid, used = attempt["id"], attempt["rounds_used"]
+    with st.container(key="quick-replies", horizontal=True, gap="medium"):
+        if arguments:
+            texts = [a["text"] for a in arguments]  # the backend's order
+            key = f"argument_pick_{aid}_{used}"
+            st.pills(
+                "Your arguments:",
+                list(range(len(texts))),
+                format_func=lambda n: plain(texts[n]),
+                key=key,
+                on_change=queue_message,
+                args=(key, texts),
+            )
+        key = f"tactic_{aid}_{used}"
+        st.pills(
+            "Not sure what to say? Try one:",
+            list(TACTICS),
+            key=key,
+            on_change=queue_message,
+            args=(key, TACTICS),
+        )
+
+
+def setup_tip(attempt: api.Attempt) -> None:
+    """The coach's tip, on a try made by "Create and start practising"."""
+    if attempt["rounds"] or not st.session_state.get(f"tip_{attempt['id']}"):
+        return
+    with (
+        st.chat_message("assistant", avatar=api.COACH_AVATAR),
+        st.container(key="setup-tip"),
+    ):
+        st.markdown(SETUP_TIP)
+
+
 def chat_screen(attempt, scenario, arguments, try_number: int) -> None:
+    """Chat first: the messages fill the page, the input is pinned below."""
     aid = attempt["id"]
     chat_header(attempt, scenario, try_number, live=True)
-    track_card(attempt, scenario)
+    with st.container(key="practice-note"):
+        if attempt["rounds"]:
+            st.caption(PRACTICE_NOTE)
+        else:
+            st.info(PRACTICE_NOTE, icon=":material/forum:")
+    track_strip(attempt, scenario)
+    setup_tip(attempt)
     conversation(attempt, scenario, try_number)
-    on_the_table(attempt, scenario)
 
-    if attempt["rounds_used"] >= attempt["max_rounds"]:
+    full = attempt["rounds_used"] >= attempt["max_rounds"]
+    if full:
         st.info(TEN_ROUNDS)
+    else:
+        quick_replies(attempt, arguments)
+    on_the_table(attempt)
+    if full:
         unsent_area(aid)
         return
 
     # st.chat_input is pinned to the bottom of the page, wherever it is called.
     placeholder = f"Your reply to {scenario['counterpart']}…"
     typed = st.chat_input(placeholder, key=f"reply_{aid}")
-    used = attempt["rounds_used"]
-    if arguments:
-        texts = [a["text"] for a in arguments]  # the backend's order: LEAD first
-        key = f"argument_pick_{aid}_{used}"
-        st.pills(
-            "Your arguments:",
-            list(range(len(texts))),
-            format_func=lambda n: plain(texts[n]),
-            key=key,
-            on_change=queue_message,
-            args=(key, texts),
-        )
-    key = f"tactic_{aid}_{used}"
-    st.pills(
-        "Not sure what to say? Try one:",
-        list(TACTICS),
-        key=key,
-        on_change=queue_message,
-        args=(key, TACTICS),
-    )
     message = st.session_state.pop("queued_message", None) or typed
     if message:
         send(aid, message)
@@ -2173,28 +3085,36 @@ def revealed_card(rows, parent_rows, parent_number) -> None:
             limit, agreed = row["hidden_limit"], row["agreed"]
             hollow = parent.get(row["item_id"])  # the parent try's value
             aria = (
-                f"Now {fmt_value(start, unit)}, your floor "
-                f"{fmt_value(row['walk_away_value'], unit)}, target "
-                f"{fmt_value(target, unit)}, their line {fmt_value(limit, unit)}"
+                f"Now {aria_value(start, unit)}, your floor "
+                f"{aria_value(row['walk_away_value'], unit)}, target "
+                f"{aria_value(target, unit)}, their line {aria_value(limit, unit)}"
             )
             if agreed is not None:
-                aria += f", you closed at {fmt_value(agreed, unit)}"
+                aria += f", you closed at {aria_value(agreed, unit)}"
             if hollow is not None:
-                aria += f", Try {parent_number} at {fmt_value(hollow, unit)}"
+                aria += f", Try {parent_number} at {aria_value(hollow, unit)}"
             st.markdown(f"**{plain(row['name'])}**")
             st.html(
                 bar_html(
                     aria=aria,
                     start=start,
                     end=further(target, limit, row["direction"]),
-                    unit=unit,
                     floor=row["walk_away_value"],
                     room=(agreed if agreed is not None else start, limit),
                     line=limit,
                     current=agreed,
-                    parent=None if hollow is None else (hollow, f"Try {parent_number}"),
+                    parent=hollow,
                     target=target,
                 )
+            )
+            legend(
+                unit,
+                start=start,
+                floor=row["walk_away_value"],
+                target=target,
+                line=limit,
+                parent=None if hollow is None else (parent_number, hollow),
+                dot=None if agreed is None else ("You closed at", agreed),
             )
         reachable = sum(1 for r in rows if r["target_was_reachable"])
         st.markdown(
@@ -2262,7 +3182,7 @@ def try_title(attempt: api.Attempt, n: int, here: bool) -> str:
 def try_card(attempt, numbers, by_id, outcomes, here: int | None) -> None:
     aid = attempt["id"]
     with st.container(border=True, key=f"try-{aid}"):
-        head, button = st.columns([5, 1], vertical_alignment="center")
+        head, button = st.columns([4.4, 1.3], vertical_alignment="center")
         with head:
             st.markdown(try_title(attempt, numbers[aid], aid == here))
             parent = by_id.get(attempt["parent_attempt_id"])
@@ -2342,7 +3262,7 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
     revealed_card(rows, parent_rows, parent_number)
     outcome_table(rows)
 
-    again_col, branch_col, _ = st.columns([1, 1.2, 3])
+    again_col, branch_col, _ = st.columns([1.3, 1.7, 2])
     if again_col.button(
         "Practise again", key=f"again_{aid}", type="primary", width="stretch"
     ):
@@ -2369,7 +3289,7 @@ def read_only_chat(attempt, scenario, try_number: int) -> None:
     chat_header(attempt, scenario, try_number, live=False)
     if st.button("See the outcome", key=f"to_outcome_{attempt['id']}", type="primary"):
         open_screen(attempt=attempt["id"])
-    track_card(attempt, scenario)
+    track_strip(attempt, scenario)
     conversation(attempt, scenario, try_number)
 
 
@@ -2407,17 +3327,13 @@ TZ = st.context.timezone  # the viewer's time zone; None means UTC
 
 
 def user_avatar(profile: api.Profile):
-    """The profile's picture: a preset, the uploaded image, or the initial."""
+    """The profile's picture: a preset, an uploaded picture, or the initial
+    when the choice can't be shown."""
     if profile["avatar"] in api.AVATAR_PRESETS:
         return api.preset_url(profile["avatar"])
-    if profile["avatar"] == "upload":
-        try:
-            image = api.get_avatar_image()
-        except api.BackendError:
-            image = None
-        if image:
-            return image
-    return api.default_avatar(profile["display_name"])
+    image_id = api.image_id_of(profile["avatar"])
+    image = picture_bytes(image_id) if image_id is not None else None
+    return image or api.default_avatar(profile["display_name"])
 
 
 def query_id(name: str) -> int | None:
@@ -2450,11 +3366,29 @@ elif scenario_id is not None:
 else:
     screen = "overview"
 profile = load("Loading your negotiations…", api.get_profile)
+pictures = load("Loading your negotiations…", api.list_profile_images)
 USER_AVATAR = user_avatar(profile)
-sidebar(all_scenarios, all_summaries, screen, scenario_id, profile)
+if is_new and "setup" in st.session_state:
+    # Keep the set-up before the sidebar reads the draft, so both agree.
+    prepare_setup(st.session_state["setup"])
+    keep_draft(st.session_state["setup"])
+saved_draft = load("Loading your negotiations…", api.get_draft)
+if not is_setup(saved_draft):
+    saved_draft = None  # not a set-up the page can continue
+sidebar(
+    all_scenarios,
+    all_summaries,
+    screen,
+    scenario_id,
+    profile,
+    pictures,
+    saved_draft,
+)
 
 if notice := st.session_state.pop("notice", None):
     st.success(plain(notice))
+if alert := st.session_state.pop("alert", None):
+    st.error(plain(alert))
 
 if attempt_id is not None:
     attempt_screen(attempt_id, view)
@@ -2463,6 +3397,6 @@ elif scenario_id is not None and view == "tries":
 elif scenario_id is not None:
     room_screen(scenario_id)
 elif is_new:
-    setup_screen()
+    setup_screen(saved_draft)
 else:
     overview(all_scenarios, all_summaries)

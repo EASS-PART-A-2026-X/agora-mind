@@ -6,7 +6,9 @@ show as is: words plus a next step ("States and errors" in the UI contract).
 There are no retries.
 """
 
+import base64
 import difflib
+import json
 import os
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, time
@@ -55,6 +57,9 @@ SCENARIO_LOCKED_DELETE = (
     "Delete its tries first."
 )
 ATTEMPT_HAS_FORKS = "Delete the tries branched from this one first."
+TOO_MANY_PICTURES = "You can keep at most 12 pictures. Remove one to add another."
+PICTURE_GONE = "That picture no longer exists. Reload the page."
+MAX_DRAFT_BYTES = 20 * 1024  # the backend's limit for PUT /draft
 RELOAD_FOR_STATE = "Reload the page to see the latest state."
 
 
@@ -194,9 +199,13 @@ class Labels(TypedDict):
 
 class Profile(TypedDict):
     display_name: str
-    avatar: str  # "preset-1" … "preset-8" or "upload"
-    has_avatar_image: bool
+    avatar: str  # "preset-1" … "preset-8" or "image:<id>"
     updated_at: str
+
+
+class ProfileImage(TypedDict):
+    id: int
+    created_at: str
 
 
 # --- errors ---
@@ -256,7 +265,7 @@ FIELD_LABELS = {
     "kind_label": "Kind",
     "display_name": "Display name",
     "avatar": "Picture",
-    "file": "Upload your own",
+    "file": "Add a picture",
 }
 ITEM_FIELD_LABELS = {
     "name": "name",
@@ -325,6 +334,8 @@ def _not_found(detail: Any) -> str:
         return ATTEMPT_GONE
     if isinstance(detail, str) and detail.startswith("Argument"):
         return ARGUMENT_GONE
+    if isinstance(detail, str) and detail.startswith("Picture"):
+        return PICTURE_GONE
     return SCENARIO_GONE
 
 
@@ -435,20 +446,22 @@ def create_scenario(
     title: str,
     counterpart: str,
     kind: Kind,
-    difficulty: Difficulty,
     items: Sequence[ItemIn],
+    difficulty: Difficulty | None = None,
     meeting_at: str | None = None,
     kind_label: str = "",
 ) -> Scenario:
-    """POST the set-up's answers. `meeting_at` is sent only when there is one,
-    `kind_label` only for OTHER."""
+    """POST the set-up's answers. `difficulty` is sent only when given (the
+    backend's default is MEDIUM; the set-up never sends it), `meeting_at` only
+    when there is one, `kind_label` only for OTHER."""
     body: dict[str, Any] = {
         "title": title,
         "kind": kind,
         "counterpart": counterpart,
-        "difficulty": difficulty,
         "items": [dict(item) for item in items],
     }
+    if difficulty is not None:
+        body["difficulty"] = difficulty
     if kind == "OTHER":
         body["kind_label"] = kind_label
     if meeting_at is not None:
@@ -493,6 +506,18 @@ def delete_scenario(scenario_id: int) -> None:
     )
 
 
+def copy_scenario(scenario_id: int, difficulty: Difficulty) -> Scenario:
+    """POST /scenarios/{id}/copy: the same negotiation at another level, with
+    no tries. The backend names it "<title> (<Level>)"."""
+    return _json(
+        _request(
+            "POST",
+            f"/scenarios/{scenario_id}/copy",
+            json={"difficulty": difficulty},
+        )
+    )
+
+
 def get_summary(scenario_id: int) -> Summary:
     """Preparation steps, counts and best values, all computed by the backend."""
     return _json(_request("GET", f"/scenarios/{scenario_id}/summary"))
@@ -501,6 +526,12 @@ def get_summary(scenario_id: int) -> Summary:
 def get_labels() -> Labels:
     """The kind and unit labels already in use, for the set-up's pills."""
     return _json(_request("GET", "/labels"))
+
+
+def save_label(kind: Literal["kind", "unit"], text: str) -> dict[str, Any]:
+    """POST /labels: keep a confirmed label for next time. Saving one that
+    exists (ignoring case) is fine: the backend answers with the existing row."""
+    return _json(_request("POST", "/labels", json={"kind": kind, "text": text}))
 
 
 def check_item(item: ItemIn) -> None:
@@ -644,20 +675,44 @@ def update_profile(changes: dict[str, Any]) -> Profile:
     return _json(_request("PATCH", "/profile", json=changes))
 
 
-def upload_avatar(filename: str, data: bytes, content_type: str) -> Profile:
-    """PUT the image (multipart field `file`); the backend checks size and type."""
+IMAGE_AVATAR = "image:"  # the profile's avatar for an uploaded picture
+
+
+def image_avatar(image_id: int) -> str:
+    """The avatar id of an uploaded picture: 5 -> "image:5"."""
+    return f"{IMAGE_AVATAR}{image_id}"
+
+
+def image_id_of(avatar: str) -> int | None:
+    """ "image:5" -> 5; a preset (or anything else) -> None."""
+    number = avatar.removeprefix(IMAGE_AVATAR)
+    if avatar.startswith(IMAGE_AVATAR) and number.isascii() and number.isdigit():
+        return int(number)
+    return None
+
+
+def list_profile_images() -> list[ProfileImage]:
+    """The uploaded pictures, by id (at most 12, so one page)."""
+    return _json(_request("GET", "/profile/images"))
+
+
+def add_profile_image(filename: str, data: bytes, content_type: str) -> ProfileImage:
+    """POST the picture (multipart field `file`); the backend checks size and
+    type, and refuses a 13th. It does not become the avatar by itself."""
     files = {"file": (filename, data, content_type)}
-    return _json(_request("PUT", "/profile/avatar", files=files))
+    return _json(
+        _request("POST", "/profile/images", files=files, conflict=TOO_MANY_PICTURES)
+    )
 
 
-def get_avatar_image() -> bytes | None:
-    """The uploaded image, or None if there is none (404) or it can't be read.
+def get_profile_image(image_id: int) -> bytes | None:
+    """A picture's bytes, or None if it is gone (404) or can't be read.
 
     The backend checks only the first bytes, so a damaged file can get through;
     shown as an avatar it would raise in the page instead of falling back.
     """
     try:
-        data = _request("GET", "/profile/avatar").content
+        data = _request("GET", f"/profile/images/{image_id}").content
     except NotFound:
         return None
     try:
@@ -666,6 +721,57 @@ def get_avatar_image() -> bytes | None:
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
         return None
     return data
+
+
+def delete_profile_image(image_id: int) -> None:
+    """DELETE /profile/images/{id}. If it was the avatar, the backend picks
+    the first preset."""
+    _request("DELETE", f"/profile/images/{image_id}")  # 204, no body to parse
+
+
+# --- the set-up's draft (one, until accounts exist) ---
+
+
+def get_draft() -> dict[str, Any] | None:
+    """The saved set-up state, or None when there is no draft (404)."""
+    try:
+        draft = _json(_request("GET", "/draft"))
+    except NotFound:
+        return None
+    state = draft.get("state") if isinstance(draft, dict) else None
+    return state if isinstance(state, dict) else None
+
+
+def save_draft(state: dict[str, Any]) -> None:
+    """PUT exactly {"state": ...}; the whole draft is replaced."""
+    _request("PUT", "/draft", json={"state": state})
+
+
+def delete_draft() -> None:
+    """DELETE /draft. Having no draft (404) is fine: there is nothing left."""
+    try:
+        _request("DELETE", "/draft")
+    except NotFound:
+        pass
+
+
+def draft_size(state: dict[str, Any]) -> int:
+    """Bytes of the state as the backend counts them: compact UTF-8 JSON."""
+    return len(json.dumps(state, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+def fit_draft(state: dict[str, Any], trim: str = "history") -> dict | None:
+    """The state with the oldest entries of `state[trim]` left out until it
+    fits MAX_DRAFT_BYTES, or None when it doesn't fit even without them."""
+    fitted = dict(state)
+    entries = list(fitted.get(trim) or [])
+    while True:
+        fitted[trim] = entries
+        if draft_size(fitted) <= MAX_DRAFT_BYTES:
+            return fitted
+        if not entries:
+            return None
+        entries = entries[1:]
 
 
 # --- avatars: bundled images and initials (never HTML in the page) ---
@@ -721,6 +827,19 @@ def counterpart_avatar(counterpart: str) -> str:
 
 def default_avatar(display_name: str) -> str:
     return initials_avatar(display_name, LAVENDER, letters=1)
+
+
+def image_uri(image: bytes | str) -> str:
+    """An avatar for a Markdown image (a pill or popover label): a static path
+    stays as it is; image bytes and SVG text become a data: URI."""
+    if isinstance(image, str) and not image.lstrip().startswith("<svg"):
+        return image
+    if isinstance(image, str):
+        data, media_type = image.encode(), "image/svg+xml"
+    else:
+        data = image
+        media_type = "image/png" if image.startswith(b"\x89PNG") else "image/jpeg"
+    return f"data:{media_type};base64,{base64.b64encode(data).decode()}"
 
 
 # --- dates and times ---

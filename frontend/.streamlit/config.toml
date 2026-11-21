@@ -31,6 +31,10 @@ orangeBackgroundColor = "#F6E3D6"     # peach
 violetColor = "#5B4A9A"
 violetTextColor = "#5B4A9A"
 violetBackgroundColor = "#EDE8F5"     # lavender
+# st.info (notes such as the practice note): purple on lavender, not blue.
+blueColor = "#5B4A9A"
+blueTextColor = "#5B4A9A"                # 6.0 on lavender
+blueBackgroundColor = "#EDE8F5"
 baseRadius = "18px"
 buttonRadius = "999px"                # pill buttons
 showWidgetBorder = true

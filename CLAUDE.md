@@ -49,18 +49,19 @@ frontend is rebuilt.
 
 ## Backend contract
 
-Checked against `backend/app` on 21 Nov 2026 (after task R6). JSON in and out,
-except the avatar upload (multipart) and the avatar image.
+Checked against `backend/app` on 21 Nov 2026 (after task R8). JSON in and out,
+except the picture upload (multipart) and the picture bytes.
 
 | Method | Path | Success | Other answers |
 |---|---|---|---|
 | GET | `/health` | 200 `{"status":"ok"}` | |
 | POST | `/scenarios` | 201, the scenario | 422 |
-| GET | `/scenarios?offset=&limit=` | 200, list ordered by id | 422 |
+| GET | `/scenarios?offset=&limit=` | 200, list newest first (id descending) | 422 |
 | GET | `/scenarios/{id}` | 200 | 404 |
 | PATCH | `/scenarios/{id}` | 200, the scenario | 404, 409 for `kind`/`difficulty`/`items` if it has attempts, 422 |
 | DELETE | `/scenarios/{id}` | 204, no body (its arguments go too) | 404, 409 if it has attempts |
 | GET | `/scenarios/{id}/summary` | 200, the summary | 404 |
+| POST | `/scenarios/{id}/copy` | 201, the new scenario | 404, 422 |
 | POST | `/scenarios/{id}/arguments` | 201, the argument | 404, 409 at the 11th, 422 |
 | GET | `/scenarios/{id}/arguments` | 200, list: `LEAD` first, then by `position` | 404 |
 | PATCH | `/arguments/{id}` | 200, the argument | 404, 422 |
@@ -75,10 +76,17 @@ except the avatar upload (multipart) and the avatar image.
 | DELETE | `/attempts/{id}` | 204, no body | 404, 409 if another attempt was forked from it |
 | POST | `/items/check` | 200 `{"ok": true}` | 422 |
 | GET | `/labels` | 200 `{"kind_labels": [...], "unit_labels": [...]}` | |
+| POST | `/labels` | 201 the saved label, or 200 with the existing one (same kind, same text ignoring case) | 422 |
+| DELETE | `/labels/{id}` | 204, no body | 404 |
 | GET | `/profile` | 200, the profile | |
-| PATCH | `/profile` | 200, the profile | 409 for `avatar: "upload"` without an image, 422 |
-| PUT | `/profile/avatar` | 200, the profile (`avatar` becomes `"upload"`) | 422 |
-| GET | `/profile/avatar` | 200, the image (`image/png` or `image/jpeg`) | 404 if none |
+| PATCH | `/profile` | 200, the profile | 409 for `avatar: "image:<id>"` with no such picture, 422 |
+| POST | `/profile/images` | 201, the picture (`id`, `created_at`) | 409 at the 13th, 422 |
+| GET | `/profile/images` | 200, list of pictures ordered by id | |
+| GET | `/profile/images/{id}` | 200, the image (`image/png` or `image/jpeg`) | 404 |
+| DELETE | `/profile/images/{id}` | 204, no body (if it was the `avatar`, that becomes `preset-1`) | 404 |
+| GET | `/draft` | 200, the draft | 404 if none |
+| PUT | `/draft` | 200, the draft (created or replaced) | 422 |
+| DELETE | `/draft` | 204, no body | 404 if none |
 
 `offset` ≥ 0 (default 0), `limit` 1–100 (default 50). A `scenario_id` that
 matches nothing gives an empty list. There is no PATCH or DELETE for a round.
@@ -221,27 +229,61 @@ including `agreed` (even `[]`), is a 422 (`loc == ["body", "agreed"]`).
 
 `hidden_limit` appears in no response except `/outcome` after close.
 
-**Labels** (`GET /labels`): `kind_labels` and `unit_labels`, the non-empty
-labels already stored, distinct ignoring case (the earliest spelling wins),
-sorted ignoring case. For suggestions only.
+**Labels** (`GET /labels`): `kind_labels` and `unit_labels`: the saved labels
+plus the non-empty labels used by scenarios, distinct ignoring case (a saved
+label's spelling wins, then the earliest use), sorted ignoring case. For suggestions only.
+
+**Saved label** (table `saved_labels`) as returned: `id`, `kind` (`"kind"` or
+`"unit"`), `text`, `created_at`. `POST /labels` takes exactly `kind` and
+`text` (1 to 30 after stripping for `"kind"`; 1 to 20 for `"unit"`, the most a
+`unit_label` can hold). Unique per kind ignoring case: saving one that exists
+answers 200 with the existing row, unchanged. `DELETE /labels/{id}` removes a
+saved label only; labels used by scenarios stay in `GET /labels`. 404:
+`"Label 3 not found"`.
 
 **Profile** (one user, row id 1, created on first read): returned as
 `display_name` (1 to 40 after stripping, default `"You"`), `avatar` (one of
-`preset-1` … `preset-8`, default `preset-1`, or `"upload"`),
-`has_avatar_image`, `updated_at`.
+`preset-1` … `preset-8`, default `preset-1`, or `"image:<id>"` for an
+uploaded picture), `updated_at`.
 
 - `PATCH /profile`: `display_name` and/or `avatar`; `null` is a 422; `{}`
-  changes nothing. `avatar: "upload"` with no stored image is a 409 with exactly
-  `"Upload an avatar image first, then choose it"`. Choosing a preset keeps the
-  stored image.
-- `PUT /profile/avatar`: multipart, field `file`. PNG or JPEG, recognised by
+  changes nothing. Any other `avatar` text is a 422. `avatar: "image:<id>"`
+  for a picture that doesn't exist is a 409 with exactly
+  `"There is no picture <id>; upload it first"`.
+
+**Profile picture** (table `profile_images`) as returned: `id`, `created_at`.
+
+- `POST /profile/images`: multipart, field `file`. PNG or JPEG, recognised by
   its first bytes (not the file name or content type), at most 300 KB (307,200
-  bytes), stored as sent. It sets `avatar` to `"upload"`. Errors are 422 at
-  `["body", "file"]`: type `avatar_too_large` ("That image is larger than 300
-  KB. Pick a smaller one."), type `avatar_not_an_image` ("That file isn't a PNG
-  or JPEG image. Pick a .png or .jpg file."), or FastAPI's missing-field error.
-- `GET /profile/avatar`: the stored bytes with `image/png` or `image/jpeg`, or
-  404 `"There is no avatar image yet"`.
+  bytes), stored as sent. It does not change `avatar`. At most 12 pictures:
+  the 13th is a 409 with exactly `"A profile can have at most 12 pictures"`.
+  Errors are 422 at `["body", "file"]`: type `avatar_too_large` ("That image
+  is larger than 300 KB. Pick a smaller one."), type `avatar_not_an_image`
+  ("That file isn't a PNG or JPEG image. Pick a .png or .jpg file."), or
+  FastAPI's missing-field error. The file is checked before the count.
+- `GET /profile/images/{id}`: the stored bytes with `image/png` or
+  `image/jpeg`; 404 `"Picture 3 not found"`.
+- `DELETE /profile/images/{id}`: removes it; if `avatar` was
+  `"image:<id>"`, it becomes `preset-1`. 404 `"Picture 3 not found"`.
+- An older database's single avatar image (column `profile.avatar_image`) is
+  moved into `profile_images` on start, and an `avatar` of `"upload"` becomes
+  `"image:<its id>"` (or `preset-1` if there was no image).
+
+**Copy** (`POST /scenarios/{id}/copy`): body exactly `difficulty`. A new
+scenario (`is_example` false) with the same fields, items and arguments
+(text, priority, order) as the source, new hidden limits drawn for the new
+level, and no tries. Its title is the source's title without a trailing
+" (Easy)", " (Medium)" or " (Hard)", plus " (<Level>)" ("Raise talk (Hard)"),
+the base cut so the whole fits 120 characters. The source is never changed.
+404 `"Scenario 5 not found"`.
+
+**Draft** (table `setup_drafts`, one row for now): the set-up chat's state,
+kept by the frontend between visits. Returned as `state` (a JSON object) and
+`updated_at`. `PUT /draft` takes exactly `state` (an object); its JSON (UTF-8,
+compact separators) may be at most 20 KB (20,480 bytes), otherwise a 422 at
+`["body", "state"]` with type `draft_too_large` ("The draft is larger than 20
+KB."). The backend stores it as sent and never reads it. `GET /draft` and
+`DELETE /draft` answer 404 `"There is no draft"` when there is none.
 
 **Times**: ISO date-time in UTC, ending with `Z`.
 
@@ -265,7 +307,10 @@ sorted ignoring case. For suggestions only.
   - `"Attempt 3 is still ACTIVE; close it to see the outcome"`
   - `"Attempt 3 has forks; delete them first"`
   - `"Argument 3 not found"`
-  - `"There is no avatar image yet"`, `"Upload an avatar image first, then choose it"`
+  - `"Picture 3 not found"`, `"There is no picture 3; upload it first"`
+  - `"A profile can have at most 12 pictures"`
+  - `"There is no draft"`
+  - `"Label 3 not found"`
   - `"A negotiation can have at most 10 arguments"`
 
 **Seed data (the examples).** The 3 examples (one per built-in kind) are added
@@ -395,15 +440,23 @@ Design rules
   `st.chat_message(avatar=...)`, never HTML in the page.
 - No external images. Bundled images live in `frontend/static/avatars/`.
 - Bars are display-only and must not look like sliders: a thin rail, thin
-  vertical ticks with their labels (now, your floor dashed, target, their line
-  in green, earlier offers as short muted ticks, a fork's parent as a muted
-  tick), and at most one dot: the current offer (practice), the agreed value
-  (outcome) or the best value (Overview), 10px, purple, with no ring, shadow
-  or border. No dots or round handles at the ends. Bar parts carry the classes
-  `bar-rail`, `bar-fill`, `bar-room`, `bar-tick` and `bar-dot` only.
-- Bar labels: marks with the same value share one label ("Now and your floor
-  1,200", "Floor and their line 2", "Target and their line 3"); labels closer
-  than 22% of the bar go on another line, so no two labels overlap.
+  vertical ticks (now and target solid, your floor dashed, their line in
+  green, earlier offers as short muted ticks, a fork's parent as a muted
+  dashed tick), and at most one dot: the current offer (practice), the agreed
+  value (outcome) or the best value (Overview), 10px, purple, with no ring,
+  shadow or border. No dots or round handles at the ends. Bar parts carry the
+  classes `bar-rail`, `bar-fill`, `bar-room`, `bar-tick` and `bar-dot` only.
+- No floating labels: a bar's HTML holds no text at all (only its
+  `aria-label`). Where a bar needs words, they are a legend row under it,
+  drawn with normal Streamlit elements: one entry per mark, in this order and
+  only for marks the bar has: "▏Now <v>", "┆ Your floor <v>", "▏Target <v>",
+  "▎Their line <v>" (green), "┆ Try P <v>" (muted), and the dot's entry
+  ("● On the table <v>", "● You closed at <v>", "● Best <v>"), joined by
+  " · ". The practice strip uses the fixed legend "● their offer ┆ your floor
+  ▏target" instead, and "Your numbers" has no legend (its numbers are above
+  the bar).
+- A custom unit's label is user text, so it never goes into HTML: inside an
+  `aria-label` a `CUSTOM` value is the number alone.
 - The chat input's container has the main column's max width and padding, so
   its edges line up with the cards above.
 - Numbers have thousands separators and no currency symbol, with the unit in
@@ -443,8 +496,8 @@ Lists are read page by page (`limit=100`) until a page comes back short.
 Labels: kind `JOB_TERMS` "Job terms", `PURCHASE` "Purchase", `FREELANCE`
 "Freelance", `OTHER` its `kind_label`; difficulty "Easy", "Medium", "Hard";
 unit "Money", "Days", "Hours", "Percent", "Count", `CUSTOM` its `unit_label`
-(numbers: "3 sessions"); direction "More", "Less"; priority `LEAD` "Lead
-with this", `BACKUP` "Backup".
+(numbers: "3 sessions"); direction "More", "Less"; priority `LEAD` "Main point"
+(green), `BACKUP` "Backup point" (lavender).
 
 Steps (from the backend's `summary.steps`, in this order), each with a
 one-line why under it as a caption:
@@ -467,40 +520,68 @@ Verdict words: `REACHED_TARGET` ":material/flag: Reached your target",
 "above your floor" (green), false "below your floor" (rust).
 
 **Sidebar** (every screen) — `GET /scenarios`, then
-`GET /scenarios/{id}/summary` for each scenario.
+`GET /scenarios/{id}/summary` for each scenario, and `GET /draft`.
 
 - Logo: a keyed container (key `logo`) with a purple square holding "s", then
   "socratic-mind" (serif).
 - Nav buttons "Overview" (key `nav_overview`, clears the params) and "New
   negotiation" (key `nav_new`, sets `new=1`).
-- Caption "Your negotiations", then one button per scenario (key
-  `nav_scenario_<id>`): label `<title>`, and under it a muted line "<date or
-  'no date'> · <ready_steps> of 4 ready". The open scenario's entry has the
-  lavender-row background (`type="primary"` on its button, styled).
-- Footer: a popover "Your profile" (key `profile_menu`, `GET /profile`) with
-  one form (key `profile_form`): text input "Display name" (key
-  `profile_name`), pills "Picture" (key `profile_avatar`) showing the 8 preset
-  images as a grid (each option is its image, alt text the preset's name:
-  "Circle", "Triangle", "Square", "Diamond", "Half moon", "Arch", "Three dots",
-  "Plus"; plus "Your picture" when `has_avatar_image`), `st.file_uploader`
-  "Upload your own" (key `profile_upload`, PNG or JPEG), and submit "Save".
-  Save: a picked file goes first with `PUT /profile/avatar` (the backend checks
-  the size, at most 300 KB, and the type); then `PATCH /profile` with only the
-  changed fields (`display_name`, and `avatar` unless a file was uploaded).
-  Nothing changed: "Nothing to change yet." Success: notice "Profile saved."
-  422: the sentence from `api.describe_422` (for example "Upload your own:
-  That image is larger than 300 KB. Pick a smaller one."). Under it the
-  caption "Practice counterpart: scripted replies. It doesn't read your
-  message yet."
+- Caption "Your negotiations". While a draft exists, first an entry (container
+  key `nav-draft`) with a button (key `nav_draft`) "Draft: <the draft's title,
+  or 'New negotiation' before it has one>" that opens the set-up and continues
+  the draft (no "Continue or start over" question). Then one entry per
+  scenario, newest first (the backend's order; container key
+  `nav-entry-<id>`): a button (key `nav_scenario_<id>`) with label `<title>`,
+  and under it a muted line "<date or 'no date'> · <ready_steps> of 4 ready",
+  plus a small gray "Example" badge for an example. Title and line start at the
+  same left edge, 2px apart. The open scenario's entry has the lavender-row
+  background (`type="primary"` on its button, styled).
+- Footer: one full-width row, like a chat app's account row: a popover (key
+  `profile_menu`, `GET /profile`, `GET /profile/images`) whose button shows
+  your avatar (32px, an image in the label) and your display name, with the
+  popover's own chevron; there is no separate "Your profile" button and no
+  Save button. In the popover:
+  - text input "Display name" (key `profile_name`); it is saved on Enter or
+    when it loses focus (closing the popover): `PATCH /profile` with exactly
+    `{"display_name": …}`, only when it changed; notice "Profile saved.";
+  - "Picture", a grid of tiles (container key `profile-tiles`), each a tile
+    container (key `tile-<option>`) holding one button (key
+    `profile_pick_<option>`, its label the image, so its accessible name is
+    the alt text): the 8 presets (alt text the preset's name: "Circle",
+    "Triangle", "Square", "Diamond", "Half moon", "Arch", "Three dots",
+    "Plus"; option `preset-<n>`), then every uploaded picture by id (alt text
+    "Your picture <n>", n = 1, 2, … in that order; option `image-<id>`), then
+    a "+" tile: `st.file_uploader` "Add a picture" (key
+    `profile_upload_<n>`, a fresh n after each upload, PNG or JPEG) styled as
+    that tile. The chosen tile is `type="primary"` (a purple ring), and a
+    caption under the grid says it in words: "Picture: <alt text>".
+  - Clicking a tile saves at once: `PATCH /profile` with exactly `{"avatar":
+    "preset-<n>" | "image:<id>"}`; notice "Picture saved." Clicking the chosen
+    one sends nothing.
+  - Each uploaded tile has a small × (key `profile_remove_<image id>`, label
+    "Remove your picture <n>" as its accessible name, the label visually
+    hidden): `DELETE /profile/images/{id}`; notice "Your picture was
+    removed."
+  - Choosing a file uploads it at once: `POST /profile/images` (the backend
+    checks the size, at most 300 KB, and the type), then `PATCH /profile`
+    `{"avatar": "image:<new id>"}`; notice "Picture added." A 422: the
+    sentence from `api.describe_422` ("Add a picture: That image is larger
+    than 300 KB. Pick a smaller one."); a 409: "You can keep at most 12
+    pictures. Remove one to add another."
+  Under the row the caption "Practice counterpart: scripted replies. It
+  doesn't read your message yet."
 
 **Avatars** (every chat message, 40px, always through
 `st.chat_message(avatar=...)`):
 
 - coach: `/app/static/avatars/coach.png` (the purple rounded square with "s");
+  the same images at 32px in the sidebar's profile row; an uploaded image or
+  an initials SVG goes into Markdown labels as a `data:` URI built by `api.py`;
 - you: the profile's choice: a preset `/app/static/avatars/preset-<n>.png`, or
-  `"upload"`: the bytes of `GET /profile/avatar`. Default, when the choice
-  can't be shown (no profile, or `"upload"` with no image): the first letter
-  of `display_name` on lavender (an `api.py` SVG);
+  `"image:<id>"`: the bytes of `GET /profile/images/{id}` (each picture is
+  read once per session; a picture never changes). Default, when the choice
+  can't be shown (no profile, or a picture that is gone or can't be read):
+  the first letter of `display_name` on lavender (an `api.py` SVG);
 - the counterpart: a peach circle with the counterpart's initials (an `api.py`
   SVG): the first letter of the first two words, leaving out a leading "the",
   "my", "a", "an", "our" or "your" ("the client" → "C", "Dana Levi" → "DL").
@@ -530,14 +611,15 @@ summaries (the argument and try counts come from the summary).
     their marks, words and why lines;
   - when `summary.best[0].value` is not null: "Your best result so far ·
     <first item name>", a pill "<value> · above your floor" / "<value> · below
-    your floor" (from `best[0].above_floor`), and a bar with markers now, floor,
-    target and best (HTML, `aria-label="Now <start>, your floor <floor>, target
-    <target>, best <value>"`);
+    your floor" (from `best[0].above_floor`), and a bar with ticks for now,
+    floor and target and the best value as the dot (HTML, `aria-label="Now
+    <start>, your floor <floor>, target <target>, best <value>"`), with its
+    legend row under it ("▏Now … · ┆ Your floor … · ▏Target … · ● Best …");
   - button "Practise now" (primary, key `practise_now_<id>`: `POST
     /scenarios/{id}/attempts`, notice "New try started. Your first message
     opens the conversation.", then opens it), drawn above the card's own
     button.
-- Below, a 2-column grid of the other scenarios, one card each (key
+- Below, a 2-column grid of the other scenarios, newest first, one card each (key
   `card-<id>`): kind pill (`kind_label` for `OTHER`) and, for an example, a
   pill "Example" (`:material/school:`, gray); `<title>`; the first
   item "<start> → <target>"; the date if it has one, otherwise "<ready_steps>
@@ -554,48 +636,82 @@ summaries (the argument and try counts come from the summary).
 **2) New negotiation** (`new=1`) — a set-up chat: `st.chat_message("assistant")`
 for the coach, `st.chat_message("user")` for the answers, `st.chat_input`
 (key `setup_input`) pinned at the bottom. One question per message; earlier
-questions and answers stay visible above.
+questions and answers stay visible above. Chat messages sit about half as far
+apart as Streamlit's default (CSS on `stChatMessage`).
 
-The draft lives in `st.session_state["setup"]` (the answers, the items so far,
-the current step) until it is created, and is dropped then or when the user
-leaves with "Overview". Every message has its avatar (see Avatars). Choice
-questions show `st.pills` (key
+The header: title "New negotiation", the caption "A few questions, then you
+practise.", and a tertiary button "Discard" (key `setup_discard`,
+`:material/delete:`) that opens a small dialog `st.dialog("Discard this
+set-up?")` with "Your answers will be lost." and the buttons "Discard" (key
+`setup_discard_yes`, primary: `DELETE /draft`, a 404 is fine, the set-up is
+dropped, notice "Set-up discarded.", then Overview) and "Keep going" (key
+`setup_discard_no`, closes the dialog). The dialog stays open through a
+session flag and closes by its × through `on_dismiss`.
+
+The set-up lives in `st.session_state["setup"]` (the answers, the items so
+far, the current step, the chat log, the Undo history). It is also kept on
+the backend as the draft:
+
+- After every change (an answer, a rejected answer, Undo, a pencil change, an
+  edit in the draft card), once there is at least one answer, the page sends
+  `PUT /draft` with `{"state": <the set-up>}` (not the open editor or the
+  draft card's errors). The oldest Undo snapshots are left out until it fits
+  20 KB (`api.draft_size`); if it doesn't fit even without them, nothing is
+  sent and the caption "This set-up is too long to keep as a draft. It stays
+  here until you leave the page." is shown. Undo back to no answers deletes
+  the draft. A failed save is said as a warning (words plus next step); the
+  set-up goes on.
+- Opening New negotiation (`nav_new`, `overview_new`) drops the session's
+  copy. Then, when `GET /draft` has a draft, the coach asks "Continue your
+  draft or start over?" with pills "Continue" / "Start over" (key
+  `setup_resume`; the chat input is disabled). "Continue" goes on where it
+  was, with its Undo history; "Start over" sends `DELETE /draft`, notice
+  "Your draft was deleted.", and Q1. A draft that isn't a set-up (no
+  `answers` or `log`) is treated as none. The sidebar's "Draft: …" entry
+  continues without asking. "Overview" drops the session's copy; the draft
+  stays.
+- Creating deletes it (`DELETE /draft`, a 404 is fine).
+
+Every message has its avatar (see Avatars). Choice questions show `st.pills` (key
 `setup_<step>_<item n>`) and disable the chat input with the placeholder "Pick
 one of the options above"; text and number questions use the chat input with
-the placeholder "Type your answer…".
+the placeholder "Type your answer…". `GET /labels` is read once per run.
 
 | Step | Coach says | Answer |
 |---|---|---|
-| Q1 | "Let's set this up together. What are you negotiating? Give it a short name." | text → `title`. Under Q1 only: pills "Or practise one of these:" with the seed scenarios (see "Needs the backend" below); choosing one opens its room. |
+| Q1 | "Let's set this up together. What are you negotiating? Give it a short name, like 'Raise talk' or 'Tutoring price'." | text → `title`. Over 40 characters: the coach asks "That's a bit long for a name. Keep it, or shorten it?" with pills "Keep it" / "Shorten it" (key `setup_confirm_title_1`). "Keep it" accepts it; "Shorten it" asks Q1 again. (The backend allows up to 120.) Under Q1 only: pills "Or practise one of these:" with the seed scenarios (see "Needs the backend" below). |
 | Q2 | "Who's on the other side?" | text → `counterpart` |
 | Q3 | "What kind of negotiation is it?" | pills Job terms / Purchase / Freelance, then each `kind_label` from `GET /labels`, then "Other…" → `kind` (an earlier label → `OTHER` with that `kind_label`) |
 | Q3b | "What would you call it?" (only after "Other…") | text → `kind_label`, with `kind` `OTHER` |
-| Q4 | "What's the first thing you want to agree on?" (item 2, 3: "What's the next thing you want to agree on?") | text → item `name` |
-| Q5 | "How is it measured?" | pills Money / Days / Hours / Percent / Count, then each `unit_label` from `GET /labels`, then "Other…" → `unit` (an earlier label → `CUSTOM` with that `unit_label`) |
+| Q4 | "What exactly are you trying to agree on? For example a price, a salary, an hourly rate, days off." (item 2, 3: "What's the next thing you want to agree on?") | text → item `name`, or a suggestion pill (key `setup_item_name_<item n>`, the chat input stays open): Job terms "Salary", "Days off", "Remote days", "Bonus"; Purchase "Price", "Warranty months", "Delivery days"; Freelance "Hourly rate", "Project price", "Deadline days"; Other none. A name an earlier item already has (ignoring case) is left out. |
+| Q5 | "What kind of number is it?" | pills "Money (a price, a salary)" / "Days" / "Hours" / "Percent" / "A count", then each `unit_label` from `GET /labels`, then "Other…" → `unit` (`CURRENCY`, `DAYS`, `HOURS`, `PERCENT`, `COUNT`; an earlier label → `CUSTOM` with that `unit_label`) |
 | Q5b | "What do you measure it in?" (only after "Other…") | text → item `unit_label`, with `unit` `CUSTOM` |
-| Q6 | "Do you want more of it, or less?" | pills More / Less → `direction` |
+| Q6 | "Is a higher number better for you?" | pills "Higher is better (like a salary)" → `MORE` / "Lower is better (like a price you pay)" → `LESS` |
 | Q7 | "What is it now?" | number → `start_value` |
 | Q8 | "And the number you're aiming for?" | number → `target_value` |
 | Q9 | "One more, and it's the one most people skip: what's the least you'd accept? Below it, you'd rather walk away." with the caption "Your floor stays private. You'll see it on the track while you talk." | number → `walk_away_value` |
 | Q10 | "Anything else on the table?" | pills Add another / That's it. Skipped after the 3rd item. "Add another" goes back to Q4 for the next item. |
 | Q11 | "When is the real conversation?" | `st.date_input` "Date" and `st.time_input` "Time" (keys `setup_date`, `setup_time`, value 09:00) with a button "Use this date" (key `setup_date_ok`), and a pill "No date yet" (key `setup_no_date`) → `meeting_at` (the viewer's local date and time, converted to UTC by `api.py`) or none |
 
-- Undo: under the latest of your answers in the chat (accepted or not), a
-  tertiary button "Undo" (key `setup_undo`, `:material/undo:`). It goes back
-  exactly one answer: the chat returns to how it was before it (that answer
-  and the coach's reply are gone, earlier answers stay) and that question's
-  input is open again: its pills with nothing chosen, or the chat input
-  enabled (a chat input can't be prefilled). Pressing it again goes back one
-  more. The page keeps a snapshot of the draft before each answer in
-  `st.session_state["setup"]`; "Change something" starts a new history.
+- "Other…" (Q3, Q5): your message says "Other" (it has no pencil), the coach
+  asks Q3b or Q5b, and your next message is the label itself; the pencil for
+  the kind or unit sits on that message. Undo after the label opens Q3b / Q5b
+  again; Undo once more goes back to the Q3 / Q5 pills. A
+  label is saved with `POST /labels` (`{"kind": "kind" | "unit", "text":
+  <label>}`) as soon as it is confirmed (typed with no near miss, or "No, keep
+  …" / "Yes, <label>" below), so it is offered next time even if this
+  negotiation is never created. A 422 there: the coach says the backend's
+  sentence and asks Q3b / Q5b again. "Yes" on a built-in word saves nothing.
 - Q3b and Q5b, before a typed label is saved: if it is close to an existing
-  label (from `GET /labels`) or to a built-in word (the kind or unit words
-  above), with a `difflib` ratio of at least 0.8 ignoring case, but not equal
-  ignoring case, the coach asks "Did you mean <label>?" with pills "Yes,
-  <label>" / "No, keep <typed>" (key `setup_confirm_<step>_<item n>`; the chat
-  input is disabled meanwhile). "Yes" on a built-in word picks that kind or
-  unit; "Yes" on a label picks that label; "No" keeps the text as typed. The
-  text is never changed without that answer. The comparison lives in `api.py`.
+  label (from `GET /labels`) or to a built-in word ("Job terms", "Purchase",
+  "Freelance"; "Money", "Days", "Hours", "Percent", "Count"), with a `difflib`
+  ratio of at least 0.8 ignoring case, but not equal ignoring case, the user's
+  message "<typed>" is followed by the coach's "Did you mean <label>?"
+  with pills "Yes, <label>" / "No, keep <typed>" (key
+  `setup_confirm_<step>_<item n>`; the chat input is disabled meanwhile). "Yes"
+  on a built-in word picks that kind or unit; "Yes" on a label picks that
+  label; "No" keeps the text as typed. The text is never changed without that
+  answer. The comparison lives in `api.py`.
 - Numbers: "18000", "18,000", "18k" (×1,000), "12.5" and "1.5k" are accepted,
   with spaces around them ignored. Anything else: the coach says "'<what they
   typed>' isn't a number. Type the amount as digits, like 18,000 or 18k." and
@@ -605,29 +721,65 @@ the placeholder "Type your answer…".
   comes next). On a 422 the coach says the backend's sentence and asks the
   same question again; the answer is not kept. The page itself never checks
   whether the target beats the start or the floor lies between them.
-- The draft card, in a coach message (key `draft-card`): `<title>`, "with
-  <counterpart> · <kind label>", a table Item / Now / Your floor / Your target
-  (`st.table`, values formatted), the date or "No date yet", difficulty pills
-  "Difficulty" Easy / Medium / Hard (key `setup_difficulty`, default Medium),
-  and buttons:
-  - "Create and open the room" (primary, key `setup_create`): `POST /scenarios`
-    with `title`, `kind`, `counterpart`, `difficulty`, `items` (each with
-    `name`, `unit`, `direction`, `start_value`, `target_value`,
-    `walk_away_value`, and `unit_label` only for `CUSTOM`), `kind_label` only
-    for `OTHER`, and, only when a date was picked, `meeting_at`. Success:
-    the draft is dropped, notice "Created “<title>”.", then the room opens.
-  - "Change something" (key `setup_change`): back to Q1 with every answer kept.
-    Each question then shows its previous answer as a pill "Keep “<answer>”"
-    (key `setup_keep_<step>_<item n>`); typing or choosing replaces it.
+- Change any answer: every accepted answer of yours (not "Add another" /
+  "That's it", not a rejected one, not one replaced since) has a small
+  tertiary pencil button (`:material/edit:`, label "Change this answer", shown
+  only as its accessible name; key `setup_change_<step>_<item n>`). It opens
+  an editor under that answer, prefilled with it: a text input "Change this
+  answer" (key `setup_edit_text`) for text and number answers, the question's
+  pills (key `setup_edit_choice`, plus a text input "What would you call it?"
+  with key `setup_edit_label` after "Other…") for choices, or the date, time
+  and "No date yet" inputs (keys `setup_edit_date`, `setup_edit_time`,
+  `setup_edit_no_date`) for the date; buttons "Save" (key `setup_edit_save`)
+  and "Cancel" (key `setup_edit_cancel`). Save replaces the answer in place
+  (the message shows the new answer). A non-number says the non-number
+  sentence under the editor. Then the item it belongs to is sent to `POST
+  /items/check` (when its start and target are known; a floor not given yet
+  counts as the start). A 422 on the field just changed is shown under the
+  editor and nothing is saved. A 422 on a later answer of that item (the
+  target or the floor) saves the change, then the coach says the backend's
+  sentence and asks that question again; once it is answered (and the item
+  checks out) the chat goes back to where it was. Every other answer is kept.
+  Only one editor is open at a time; none while a "Did you mean" or "Keep it"
+  question waits.
+- Undo: under the latest of your answers in the chat (accepted or not), a
+  tertiary button "Undo" (key `setup_undo`, `:material/undo:`). It goes back
+  exactly one step, including a change made with the pencil: the chat returns
+  to how it was before it and that question's input is open again: its pills
+  with nothing chosen, or the chat input enabled (a chat input can't be
+  prefilled). Pressing it again goes back one more. The page keeps a snapshot
+  of the draft before each step in `st.session_state["setup"]`.
+- The draft card, in a coach message (key `draft-card`). Every value is
+  editable in place: text inputs "Title" (key `draft_title`) and "Who's on
+  the other side?" (key `draft_counterpart`), the kind pills as in Q3 (key
+  `draft_kind`, with "What would you call it?" (key `draft_kind_label`) after
+  "Other…"), and the items in `st.data_editor` (key `draft_items`, fixed rows)
+  with the columns Item, Unit (read-only words), Now, Your floor, Your target.
+  An edited row is sent to `POST /items/check` once per change; a 422 shows
+  the backend's sentence under the table, prefixed "Item <n>: ". Then the
+  date or "No date yet" (change it with the pencil on its answer). There is no
+  difficulty here (the room sets it) and no "Change something". Button
+  "Create and start practising" (primary, key `setup_create`): `POST /scenarios`
+  with `title`, `kind`, `counterpart`, `items` (each with `name`, `unit`,
+  `direction`, `start_value`, `target_value`, `walk_away_value`, and
+  `unit_label` only for `CUSTOM`), `kind_label` only for `OTHER`, and, only
+  when a date was picked, `meeting_at`; never `difficulty` (the backend's
+  default is `MEDIUM`). Success: the set-up and the draft are dropped, then
+  `POST /scenarios/{id}/attempts`, notice "Created “<title>”. New try
+  started. Your first message opens the conversation.", and the practice chat
+  opens with the coach's tip (a coach message, container key `setup-tip`,
+  shown until the first message): "Tip: add your main points in the room, and
+  they'll show up here as quick replies." If the try can't be started, the
+  room opens with the notice "Created “<title>”." and the error under it.
 - A 422 at Create: the coach says it in words naming the field (the sentence
   from `api.describe_422`) and the set-up returns to that question: `title` →
   Q1, `counterpart` → Q2, `kind` and `kind_label` → Q3, item `name` → Q4,
-  `unit` and `unit_label` → Q5,
-  `direction` → Q6, `start_value` → Q7, `target_value` → Q8,
-  `walk_away_value` → Q9, an error on a whole item → Q9 if its `type` is
-  `floor_out_of_range`, otherwise Q8, `meeting_at` → Q11, `difficulty` → the
-  draft card. Example: "Item 1: Your floor should be between what you have now
-  (100) and your target (150). Let's fix that." followed by Q9 again.
+  `unit` and `unit_label` → Q5, `direction` → Q6, `start_value` → Q7,
+  `target_value` → Q8, `walk_away_value` → Q9, an error on a whole item → Q9
+  if its `type` is `floor_out_of_range`, otherwise Q8, `meeting_at` → Q11.
+  Example: "Item 1: Your floor should be between what you have now (100) and
+  your target (150). Let's fix that." followed by Q9 again; once answered, the
+  draft card is back.
 
 **3) The room** (`scenario=<id>`) — `GET /scenarios/{id}`,
 `GET /scenarios/{id}/summary`, `GET /scenarios/{id}/arguments`,
@@ -662,6 +814,25 @@ closed try only.
     “<title>”." 422: the field sentences, then "Fix the fields above and press
     Save changes again." 409: "This negotiation already has tries, so its kind,
     difficulty and items can't change. Start a new one instead."
+- "Practice level" (key `level-<id>`): pills Easy / Medium / Hard (key
+  `level_<id>`, the scenario's `difficulty` selected), and under them one line
+  each, in three columns: "Easy: they can give a lot, and give it fast." /
+  "Medium: they can give some, step by step." / "Hard: they can give little,
+  and make you work for it." Choosing one sends `PATCH /scenarios/{id}` with
+  exactly `{"difficulty": …}`; notice "Saved “<title>”." While
+  `summary.tries` is 0 only; afterwards the pills are replaced by the text
+  "<Level>: <its line>", the caption "Locked so your tries stay comparable.",
+  and a button "Practise at another level" (key `other_level_<id>`). It opens
+  the dialog `st.dialog("Practise at another level")` (open through a session
+  flag, closed by × through `on_dismiss`): pills "Level" with the two other
+  levels' names (key `copy_level_<id>`, nothing chosen), each level's
+  "<Level>: <its line>" as a caption under them, the caption "A copy with the
+  same numbers and arguments, and no tries yet.", and the button "Make the
+  copy" (primary, key `copy_submit_<id>`; with no level chosen it says "Pick a
+  level first." without a call): `POST /scenarios/{id}/copy` with exactly
+  `{"difficulty": …}`; notice "Created “<new title>”.", then the new
+  negotiation's room. A 409 on the pills says the locked-edit sentence from
+  `api.py`.
 - Steps card (key `room-steps`): the 4 steps with their marks, words and why
   lines; the first not-done step carries a purple pill "Now"; then `st.progress` at
   `ready_steps / 4` with the text "<ready_steps> of 4 ready".
@@ -669,13 +840,14 @@ closed try only.
   - Left, "Your arguments" with the caption "They show up as quick replies while
     you practise." and a button "Add argument" (key `add_argument_<id>`) that
     shows an inline form (key `new_argument_<id>`): text area "Your argument",
-    pills "Lead with this" / "Backup" (default Backup), submit "Save". `POST
+    pills "Main point" / "Backup point" (default Backup point) with the
+    caption "Main points come first in your quick replies.", submit "Save". `POST
     /scenarios/{id}/arguments`; notice "Argument added." 422: the field
     sentence plus "Fix it and press Save again." 409: "A negotiation can have at
     most 10 arguments. Delete one to add another."
     One row per argument, in the backend's order (`LEAD` first): an icon
     (`:material/campaign:` for lead, `:material/notes:` for backup), the text,
-    a badge "Lead with this" (green) or "Backup" (lavender), and a popover
+    a badge "Main point" (green) or "Backup point" (lavender), and a popover
     (icon `:material/more_horiz:`, key `argument_menu_<argument id>`) with
     "Edit" (an inline form, key `edit_argument_<argument id>`: text area "Your
     argument", the priority pills, "Save"; `PATCH /arguments/{id}`; notice
@@ -686,8 +858,9 @@ closed try only.
   - Right, "Your numbers" with the caption "To change these, use Edit (before
     your first try).": per item its name, then "Now", "Your floor", "Target"
     as serif numbers, and a bar (HTML, `aria-label="Now <start>, your floor
-    <floor>, target <target>"`) on a soft gradient rail, with ticks and labels
-    for now, floor and target and no dot.
+    <floor>, target <target>"`) on a soft gradient rail, with ticks for now,
+    floor and target, no dot and no labels or legend (the numbers above it
+    say it).
     Then "The other side": a peach monogram (key `monogram-<id>`), the
     counterpart, the role (if any) and one badge per trait, and the caption "The
     AI counterpart will play them this way (EX3). The scripted one ignores it."
@@ -710,19 +883,32 @@ closed try only.
   (serif); "Try N · with <counterpart> · <difficulty label>"; at the right
   "Round R" and, while R < 8, "End whenever you're ready", from R = 8 "<k>
   rounds left" with k = `max_rounds` − `rounds_used` (the current round
-  counts; "1 round left").
-- "The track" card (key `track`), caption "How far their offer has moved toward
-  your target". Per item: its name; "On the table <latest offer>"; "+<change>
-  this round" or "−<change> this round" (the latest offer minus the one before,
-  as numbers, display only) or "no move yet" (no earlier offer, or no change);
-  a bar from start to target (HTML, `aria-label="Now <start>, your floor
-  <floor>, target <target>, offers <o1>, <o2>, …, on the table <latest>"`) with
-  ticks for now and target, a dashed floor tick, short muted ticks for earlier
-  offers, the 10px purple dot for the current one, and the fixed labels "Now", "Your floor", "Target". Then one
-  sentence: "Every offer is above your floor." / "<k> of <n> offers are below
-  your floor." (from `above_floor`), followed by "They moved on <m> of <n>
-  items this round." or "They didn't move this round." Before the first round:
-  "No offer yet. Send your first message."
+  counts; "1 round left"; nothing when k is 0).
+- Under the header, the practice note "Like a real conversation, what you say
+  stays said. Want to try another way? Branch from any of your messages
+  afterwards." (container key `practice-note`): before the first message as
+  an info box (`st.info`, `:material/forum:`), afterwards as a small caption.
+Chat first: the messages fill the page and `st.chat_input` is pinned at the
+bottom. From top to bottom:
+
+- The track strip (container key `track`), compact: per item, side by side,
+  "<name> <latest offer>" followed by "(+<change>)" / "(−<change>)" (the
+  latest offer minus the one before, as numbers, display only) or "(no
+  move)" from round 2 on, and under it a thin bar from start to target (HTML,
+  `aria-label="Now <start>, your floor <floor>, target <target>, offers <o1>,
+  <o2>, …, on the table <latest>"`) with ticks for now and target, a dashed
+  floor tick, short muted ticks for earlier offers and the 10px purple dot for
+  the current one, and no text. Then the legend line "● their offer ┆ your
+  floor ▏target" (a caption). Before the first round: "No offer yet. Send
+  your first message." Under it an expander "Show the track" (container key
+  `track-details`) with the full card: the caption "How far their offer has
+  moved toward your target"; per item its name; "On the table <latest
+  offer>"; "+<change> this round" / "−<change> this round" or "no move yet"
+  (no earlier offer, or no change); the bar as in the strip, larger, with its
+  legend row ("▏Now … · ┆ Your floor … · ▏Target … · ● On the table …").
+  Then one sentence: "Every offer is above your floor." / "<k> of <n> offers
+  are below your floor." (from `above_floor`), followed by "They moved on <m>
+  of <n> items this round." or "They didn't move this round."
 - The conversation, oldest first, every message a `st.chat_message` with its
   avatar. Before each round a divider "ROUND R" (fixed words, key
   `round-<round id>`).
@@ -740,18 +926,13 @@ closed try only.
     reply was saved for this round."), and one small chip per item: round 1
     "<item> <value>"; later rounds "<item> +<change>" / "<item> −<change>" or
     "<item>, no move".
-- Above the input, the "On the table" card (key `on-the-table`): "Done
-  talking?", buttons "Walk away" (key `walk_<attempt id>`, `{"outcome":
-  "NO_DEAL"}`, notice "You walked away.") and "Accept this offer" (primary, key
-  `accept_<attempt id>`, `{"outcome": "DEAL"}`, notice "You accepted the
-  offer."); then the Outcome opens. Before the first round the card says
-  "Nothing on the table yet." and shows only "Walk away". A 409
-  shows the backend's sentence plus its next step (from `api.py`).
-- `st.pills("Your arguments:", …)` with the argument texts in the backend's
-  order (key `argument_pick_<attempt id>_<rounds_used>`); hidden when there are
-  none. Choosing one sends its text at once.
-- `st.pills("Not sure what to say? Try one:", …)` (key
-  `tactic_<attempt id>_<rounds_used>`), sending at once:
+- Under the conversation, one row of quick replies (container key
+  `quick-replies`) that scrolls sideways and never wraps:
+  - `st.pills("Your arguments:", …)` with the argument texts in the backend's
+    order (key `argument_pick_<attempt id>_<rounds_used>`); hidden when there
+    are none. Choosing one sends its text at once.
+  - `st.pills("Not sure what to say? Try one:", …)` (key
+    `tactic_<attempt id>_<rounds_used>`), sending at once:
 
   | Pill | Message sent |
   |---|---|
@@ -760,10 +941,19 @@ closed try only.
   | "Propose a trade" | "If you can move on this, I can be flexible on something that matters to you." |
   | "Ask what would make it possible" | "What would need to happen for you to say yes to my number?" |
 
+- Right above the input, one slim bar (container key `on-the-table`, no
+  card): "Done talking?", buttons "Walk away" (key `walk_<attempt id>`,
+  `{"outcome": "NO_DEAL"}`, notice "You walked away.") and "Accept this
+  offer" (primary, key `accept_<attempt id>`, `{"outcome": "DEAL"}`, notice
+  "You accepted the offer."); then the Outcome opens. Before the first round
+  it says "Nothing on the table yet." and shows only "Walk away". A 409 shows
+  the backend's sentence plus its next step (from `api.py`).
 - `st.chat_input` "Your reply to <counterpart>…" (key `reply_<attempt id>`):
   `POST /attempts/{id}/rounds` with exactly `{"user_message": …}`.
-- When `rounds_used` equals `max_rounds`, the input and both pill rows are
+- When `rounds_used` equals `max_rounds`, the input and the quick replies are
   replaced by "That's 10 rounds. Accept the offer or walk away."
+- Before the first message of a try made by "Create and start practising",
+  the coach's tip (see the set-up) is the first message.
 
 **5) Outcome** (`attempt=<id>`, status `DEAL` or `NO_DEAL`) — `GET
 /attempts/{id}`, `GET /attempts/{id}/outcome`, the parent's outcome when the
@@ -787,10 +977,12 @@ closed try in the tree.
   then a bar (HTML, `aria-label="Now <start>, your floor <floor>, target
   <target>, their line <limit>, you closed at <agreed>"`) on a scale from start
   to whichever of target and limit lies further: the room they had shaded from
-  your value up to the hidden limit, a solid green line labelled "Their line
-  <limit>", the floor tick, ticks for now and target, this try's value as the
-  10px purple dot, and, for a fork whose parent is closed, the parent's value
-  as a muted tick labelled "Try P <value>".
+  your value up to the hidden limit, a solid green line for their line, the
+  floor tick, ticks for now and target, this try's value as the 10px purple
+  dot, and, for a fork whose parent is closed, the parent's value as a muted
+  tick; no text on the bar. Under it the legend row: "▏Now <v> · ┆ Your floor
+  <v> · ▏Target <v> · ▎Their line <limit> · ┆ Try P <value> · ● You closed at
+  <agreed>" (Try P only for that fork, "You closed at" only for a DEAL).
   One factual sentence, no claims about why: "Their line was at or past your
   target on <x> of <n> items." (from `target_was_reachable`).
 - A table Item / You wanted / You got / Their line / Result (`st.columns`

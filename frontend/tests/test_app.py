@@ -75,12 +75,18 @@ def test_sidebar_shows_ready_steps_from_the_summary(backend) -> None:
 
 # --- the set-up chat ---
 
-Q1 = "Let's set this up together. What are you negotiating? Give it a short name."
+Q1 = (
+    "Let's set this up together. What are you negotiating? Give it a short "
+    "name, like 'Raise talk' or 'Tutoring price'."
+)
 Q2 = "Who's on the other side?"
 Q3 = "What kind of negotiation is it?"
-Q4 = "What's the first thing you want to agree on?"
-Q5 = "How is it measured?"
-Q6 = "Do you want more of it, or less?"
+Q4 = (
+    "What exactly are you trying to agree on? For example a price, a salary, "
+    "an hourly rate, days off."
+)
+Q5 = "What kind of number is it?"
+Q6 = "Is a higher number better for you?"
 Q7 = "What is it now?"
 Q8 = "And the number you're aiming for?"
 Q9 = "One more, and it's the one most people skip: what's the least you'd accept?"
@@ -126,9 +132,16 @@ def test_setup_asks_one_question_at_a_time_in_order(backend) -> None:
     assert positions == sorted(positions), texts(at)
     assert has_text(at, FLOOR_CAPTION)
     # The answers are shown back, and the draft card is ready.
-    for answer in ("Rent renewal", "the landlord", "Purchase", "Less", "5,200"):
+    for answer in (
+        "Rent renewal",
+        "the landlord",
+        "Purchase",
+        "Money (a price, a salary)",
+        "Lower is better (like a price you pay)",
+        "5,200",
+    ):
         assert has_text(at, answer)
-    assert at.button(key="setup_create").label == "Create and open the room"
+    assert at.button(key="setup_create").label == "Create and start practising"
 
 
 def test_setup_reasks_when_the_answer_is_not_a_number(backend) -> None:
@@ -180,7 +193,6 @@ def test_setup_posts_exactly_the_scenario_json(backend, mock) -> None:
         "title": "Rent renewal",
         "kind": "PURCHASE",
         "counterpart": "the landlord",
-        "difficulty": "MEDIUM",
         "items": [
             {
                 "name": "Monthly rent",
@@ -606,81 +618,100 @@ def test_only_closed_tries_call_outcome(backend) -> None:
     assert has_text(at, "Monthly salary 19,200")
 
 
-# --- bar labels: merged when equal, staggered when close (R3) ---
+# --- R8: no floating labels: bars hold no text, words are a legend row ---
 
-LABEL = re.compile(r'data-pos="([\d.]+)" data-row="(\d+)"[^>]*>([^<]*)<')
-
-
-def bar_label_rows(at) -> list[list[tuple[float, int, str]]]:
-    """For every bar on the page: its labels as (position %, row, text)."""
-    bars = []
-    for html in htmls(at):
-        labels = [(float(p), int(r), t) for p, r, t in LABEL.findall(html)]
-        if labels:
-            bars.append(labels)
-    return bars
+TAG = re.compile(r"<[^>]+>")
 
 
-def scenario_with_floor(floor: float) -> dict:
-    salary = {**SALARY, "walk_away_value": floor}
-    return {**SCENARIO, "items": [salary, VACATION]}
+def uncolor(text: str) -> str:
+    """Markdown color directives removed: ":green[x]" -> "x"."""
+    return re.sub(r":(green|violet|gray|orange)\[(.*?)\]", r"\2", text)
 
 
-def test_a_floor_on_the_start_shares_one_label(backend) -> None:
-    backend.scenarios = [scenario_with_floor(SALARY["start_value"])]
-    backend.attempts = [attempt(12, [round_(201, 12, 1, "Hello.")])]
-    at = run_app(attempt=12)
-    assert not at.exception
-    salary_bar = bar_label_rows(at)[0]
-    texts_on_bar = [t for _, _, t in salary_bar]
-    assert "Now and your floor 18,000" in texts_on_bar
-    assert "Now 18,000" not in texts_on_bar
-    assert "Your floor 18,000" not in texts_on_bar
+def captions(at) -> list[str]:
+    """Every caption as the browser shows its words (colors removed)."""
+    return [uncolor(shown(c.value)) for c in at.caption]
 
 
-def test_a_floor_just_above_the_start_goes_on_a_second_line(backend) -> None:
-    near = SALARY["start_value"] + 0.05 * (
-        SALARY["target_value"] - SALARY["start_value"]
-    )  # 5% of the way from now to the target
-    backend.scenarios = [scenario_with_floor(near)]
-    backend.attempts = [attempt(12, [round_(201, 12, 1, "Hello.")])]
-    at = run_app(attempt=12)
-    assert not at.exception
-    labels = {t: (pos, row) for pos, row, t in bar_label_rows(at)[0]}
-    now, floor = labels["Now 18,000"], labels["Your floor 18,150"]
-    assert floor[0] - now[0] == pytest.approx(5.0)
-    assert now[1] != floor[1]  # different lines
+def custom_scenario() -> dict:
+    """A custom unit whose label looks like markup: it must never reach HTML."""
+    sessions = {
+        **SALARY,
+        "unit": "CUSTOM",
+        "unit_label": "<b>sessions",
+        "start_value": 2.0,
+        "target_value": 6.0,
+        "walk_away_value": 3.0,
+    }
+    return {**SCENARIO, "items": [sessions, VACATION]}
 
 
-def test_no_label_row_holds_two_labels_closer_than_the_gap(backend) -> None:
-    # A floor close to the start, a line on the target, and a fork's parent:
-    # the cases that used to overlap.
-    backend.scenarios = [scenario_with_floor(18100.0)]
+def test_no_bar_holds_any_text(backend) -> None:
+    backend.scenarios = [custom_scenario()]
     backend.summaries[4] = summary(
         best=[
-            {"item_id": 9, "value": 18800.0, "above_floor": True},
+            {"item_id": 9, "value": 4.0, "above_floor": True},
             {"item_id": 10, "value": None, "above_floor": None},
         ]
     )
     backend.attempts = [
-        attempt(12, [round_(201, 12, 1, "Hello."), round_(202, 12, 2, "More.")]),
-        closed(11, 19200.0),
+        attempt(12, [round_(201, 12, 1, "Hello.", (3.0, 12.0))]),
+        closed(11, 4.0),
+        closed(13, 5.0, parent=11, forked_at=1),
     ]
+    custom = custom_scenario()["items"][0]
     backend.outcomes[11] = [
-        outcome_row(SALARY, 19200.0, 19300.0, "LEFT_ON_TABLE"),
-        outcome_row(VACATION, 18.0, 18.0, "REACHED_TARGET"),
+        outcome_row(custom, 4.0, 5.0, "LEFT_ON_TABLE"),
+        outcome_row(VACATION, 16.0, 16.0, "MAXED_OUT"),
     ]
-    checked = 0
-    for query in ({}, {"attempt": 12}, {"attempt": 11}):
+    backend.outcomes[13] = [
+        outcome_row(custom, 5.0, 5.0, "MAXED_OUT"),
+        outcome_row(VACATION, 16.0, 16.0, "MAXED_OUT"),
+    ]
+    seen = 0
+    for query in ({}, {"scenario": 4}, {"attempt": 12}, {"attempt": 13}):
         at = run_app(**query)
         assert not at.exception, query
-        for labels in bar_label_rows(at):
-            for row in {r for _, r, _ in labels}:
-                positions = sorted(p for p, r, _ in labels if r == row)
-                gaps = [b - a for a, b in zip(positions, positions[1:], strict=False)]
-                assert all(g >= 22.0 for g in gaps), (query, labels)
-            checked += 1
-    assert checked >= 5
+        page = bars(at)
+        for html in page:
+            seen += 1
+            assert TAG.sub("", html).strip() == "", (query, html)
+            assert "sessions" not in html  # the custom label stays out of HTML
+        assert any('aria-label="Now 2, your floor 3, target 6' in h for h in page)
+    assert seen >= 6
+
+
+def test_the_reveal_legend_lists_every_mark_in_order(backend) -> None:
+    backend.attempts = [closed(11, 19200.0)]
+    backend.outcomes[11] = outcome_for(19200.0)
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert (
+        "▏Now 18,000 · ┆ Your floor 19,000 · ▏Target 21,000 · ▎Their line 19,940 "
+        "· ● You closed at 19,200"
+    ) in captions(at)
+
+
+def test_the_overview_legend_names_the_best(backend) -> None:
+    backend.summaries[4] = summary(
+        best=[
+            {"item_id": 9, "value": 18800.0, "above_floor": False},
+            {"item_id": 10, "value": None, "above_floor": None},
+        ]
+    )
+    at = run_app()
+    assert any(
+        c.startswith("▏Now 18,000 · ┆ Your floor 19,000 · ▏Target 21,000")
+        and c.endswith("● Best 18,800")
+        for c in captions(at)
+    ), captions(at)
+
+
+def test_your_numbers_has_ticks_and_no_legend(backend) -> None:
+    at = run_app(scenario=4)
+    assert not at.exception
+    assert len(bars(at)) == 2
+    assert not [c for c in captions(at) if "▏Now" in c]
 
 
 # --- nothing to accept before the first offer (R3) ---
@@ -796,7 +827,7 @@ def test_your_numbers_says_how_to_change_them(backend) -> None:
     )
 
 
-def test_a_forks_parent_is_a_labelled_tick(backend) -> None:
+def test_a_forks_parent_is_a_tick_named_in_the_legend(backend) -> None:
     backend.attempts = [
         closed(11, 18800.0),
         closed(12, 20000.0, parent=11, forked_at=1),
@@ -805,8 +836,9 @@ def test_a_forks_parent_is_a_labelled_tick(backend) -> None:
     backend.outcomes[12] = outcome_for(20000.0)
     at = run_app(attempt=12)
     salary = bars(at)[0]
-    assert ">Try 1 18,800<" in salary
+    assert "Try 1 at 18,800" in salary  # in the aria-label only
     assert len(DOT.findall(salary)) == 1  # only this try's value is a dot
+    assert any("┆ Try 1 18,800" in c for c in captions(at))
 
 
 # --- R5: Other… kinds and units, earlier labels, "Did you mean" ---
@@ -1055,19 +1087,19 @@ def test_practice_avatars_are_yours_and_their_initials(chat) -> None:
 
 
 def test_an_uploaded_picture_is_the_avatar(backend) -> None:
-    backend.profile = {**backend.profile, "avatar": "upload", "has_avatar_image": True}
-    backend.avatar_image = REAL_PNG
+    backend.profile = {**backend.profile, "avatar": "image:3"}
+    backend.images = {3: REAL_PNG}
     at = run_app(new=1)
     say(at, "Rent renewal")
     [mine] = avatars(at, "user")
     assert not mine.startswith(("/app/static", "data:image/svg"))
-    assert backend.get_avatar.call_count >= 1
+    assert backend.get_image.call_count >= 1
 
 
-@pytest.mark.parametrize("image", [None, PNG])  # none (404), or not readable
+@pytest.mark.parametrize("image", [None, PNG])  # gone (404), or not readable
 def test_without_a_picture_the_avatar_is_the_initial(backend, image) -> None:
-    backend.profile = {**backend.profile, "display_name": "roni", "avatar": "upload"}
-    backend.avatar_image = image
+    backend.profile = {**backend.profile, "display_name": "roni", "avatar": "image:3"}
+    backend.images = {} if image is None else {3: image}
     at = run_app(new=1)
     say(at, "Rent renewal")
     drawn = svg_text(avatars(at, "user")[0])
@@ -1075,60 +1107,166 @@ def test_without_a_picture_the_avatar_is_the_initial(backend, image) -> None:
     assert "#EDE8F5" in drawn  # lavender
 
 
-def test_profile_save_sends_exactly_what_changed(backend, mock) -> None:
+PRESET_NAMES = [
+    "Circle", "Triangle", "Square", "Diamond", "Half moon", "Arch", "Three dots",
+    "Plus",
+]  # fmt: skip
+
+
+def tiles(at) -> list:
+    return [b for b in at.button if (b.key or "").startswith("profile_pick_")]
+
+
+def test_the_tiles_are_the_presets_then_the_uploads(backend) -> None:
+    backend.images = {3: REAL_PNG, 7: REAL_PNG}
+    at = run_app()
+    labels = [b.label for b in tiles(at)]
+    assert labels[:8] == [
+        f"![{name}](/app/static/avatars/preset-{n}.png)"
+        for n, name in enumerate(PRESET_NAMES, 1)
+    ]
+    assert labels[8].startswith("![Your picture 1](data:image/png;base64,")
+    assert labels[9].startswith("![Your picture 2](data:image/png;base64,")
+    assert len(labels) == 10
+    assert [b.key for b in tiles(at)][8:] == [
+        "profile_pick_image-3",
+        "profile_pick_image-7",
+    ]
+    # The chosen one is marked, and said in words.
+    chosen = [b.key for b in tiles(at) if b.proto.type == "primary"]
+    assert chosen == ["profile_pick_preset-1"]
+    assert has_text(at, "Picture: Circle")
+    # Each upload has its ×; no Save button, no separate uploader area.
+    removes = [b for b in at.button if (b.key or "").startswith("profile_remove_")]
+    assert [shown(b.label) for b in removes] == [
+        "Remove your picture 1",
+        "Remove your picture 2",
+    ]
+    assert not [b for b in at.button if shown(b.label) == "Save"]
+    assert [u.key for u in at.get("file_uploader")] == ["profile_upload_0"]
+
+
+def test_clicking_a_tile_saves_it_at_once(backend, mock) -> None:
     patch = mock.patch("/profile").respond(
-        200, json={**backend.profile, "display_name": "Roni", "avatar": "preset-3"}
+        200, json={**backend.profile, "avatar": "preset-3"}
     )
     at = run_app()
-    at.text_input(key="profile_name").set_value("Roni")
-    at.button_group(key="profile_avatar").set_value("preset-3")
-    button_labelled(at, "Save", "profile_form").click().run()
+    at.button(key="profile_pick_preset-1").click().run()  # already the one
+    assert patch.call_count == 0
+    at.button(key="profile_pick_preset-3").click().run()
     assert not at.exception
-    assert body(patch) == {"display_name": "Roni", "avatar": "preset-3"}
+    assert body(patch) == {"avatar": "preset-3"}
+    assert has_text(at, "Picture saved.")
+
+
+def test_clicking_an_uploaded_tile_chooses_it(backend, mock) -> None:
+    backend.images = {3: REAL_PNG}
+    patch = mock.patch("/profile").respond(
+        200, json={**backend.profile, "avatar": "image:3"}
+    )
+    at = run_app()
+    at.button(key="profile_pick_image-3").click().run()
+    assert body(patch) == {"avatar": "image:3"}
+
+
+def test_the_display_name_saves_on_enter_and_only_when_changed(backend, mock) -> None:
+    patch = mock.patch("/profile").respond(
+        200, json={**backend.profile, "display_name": "Roni"}
+    )
+    at = run_app()
+    at.text_input(key="profile_name").set_value("You ").run()  # the same, stripped
+    assert patch.call_count == 0
+    at.text_input(key="profile_name").set_value("Roni").run()
+    assert not at.exception
+    assert body(patch) == {"display_name": "Roni"}
     assert has_text(at, "Profile saved.")
 
 
-def test_profile_pictures_are_the_eight_presets(backend) -> None:
-    at = run_app()
-    pictures = at.button_group(key="profile_avatar")
-    assert pictures.options == [
-        f"![{name}](/app/static/avatars/preset-{n}.png)"
-        for n, name in enumerate(
-            ["Circle", "Triangle", "Square", "Diamond", "Half moon", "Arch",
-             "Three dots", "Plus"], 1,
-        )
-    ]  # fmt: skip
-    assert pictures.value == "preset-1"  # the profile's choice
-
-
-def test_profile_save_with_nothing_changed_makes_no_call(backend, mock) -> None:
-    patch = mock.patch("/profile").respond(200, json=backend.profile)
-    at = run_app()
-    button_labelled(at, "Save", "profile_form").click().run()
-    assert has_text(at, "Nothing to change yet.")
-    assert patch.call_count == 0
-
-
-def test_an_upload_too_large_is_said_in_a_sentence(backend, mock) -> None:
+def test_an_empty_display_name_is_said_in_words(backend, mock) -> None:
     detail = [
         {
-            "loc": ["body", "file"],
-            "msg": "That image is larger than 300 KB. Pick a smaller one.",
-            "type": "avatar_too_large",
+            "loc": ["body", "display_name"],
+            "msg": "String should have at least 1 character",
+            "type": "string_too_short",
         }
     ]
-    put = mock.put("/profile/avatar").respond(422, json={"detail": detail})
+    mock.patch("/profile").respond(422, json={"detail": detail})
     at = run_app()
-    at.file_uploader(key="profile_upload").set_value(
-        ("big.png", PNG + b"\x00" * 400_000, "image/png")
-    )
-    button_labelled(at, "Save", "profile_form").click().run()
+    at.text_input(key="profile_name").set_value("").run()
     assert not at.exception
-    assert put.call_count == 1
-    assert has_text(
-        at, "Upload your own: That image is larger than 300 KB. Pick a smaller one."
+    assert has_text(at, "Display name: String should have at least 1 character.")
+
+
+def test_the_x_removes_that_picture(backend) -> None:
+    backend.profile = {**backend.profile, "avatar": "image:3"}
+    backend.images = {3: REAL_PNG}
+    at = run_app()
+    at.button(key="profile_remove_3").click().run()
+    assert not at.exception
+    assert backend.delete_image.call_count == 1
+    assert has_text(at, "Your picture was removed.")
+    assert not [b for b in tiles(at) if b.key == "profile_pick_image-3"]
+
+
+def test_a_chosen_file_is_uploaded_and_chosen_at_once(backend, mock) -> None:
+    def added(request: httpx.Request) -> httpx.Response:
+        backend.images[5] = REAL_PNG
+        return httpx.Response(201, json={"id": 5, "created_at": "x"})
+
+    post = mock.post("/profile/images").mock(side_effect=added)
+    patch = mock.patch("/profile").mock(
+        side_effect=lambda request: httpx.Response(
+            200, json={**backend.profile, **json.loads(request.content)}
+        )
     )
-    assert not has_text(at, "Profile saved.")
+    at = run_app()
+    at.get("file_uploader")[0].set_value(("me.png", REAL_PNG, "image/png")).run()
+    assert not at.exception
+    assert post.call_count == 1
+    assert b'filename="me.png"' in post.calls.last.request.content
+    assert body(patch) == {"avatar": "image:5"}
+    assert has_text(at, "Picture added.")
+    # A fresh uploader, so the same file is never sent twice.
+    assert [u.key for u in at.get("file_uploader")] == ["profile_upload_1"]
+    at.run()
+    assert post.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "detail", "sentence"),
+    [
+        (
+            422,
+            [
+                {
+                    "loc": ["body", "file"],
+                    "msg": "That image is larger than 300 KB. Pick a smaller one.",
+                    "type": "avatar_too_large",
+                }
+            ],
+            "Add a picture: That image is larger than 300 KB. Pick a smaller one.",
+        ),
+        (
+            409,
+            "A profile can have at most 12 pictures",
+            "You can keep at most 12 pictures. Remove one to add another.",
+        ),
+    ],
+)
+def test_a_refused_upload_is_said_in_a_sentence(
+    backend, mock, status, detail, sentence
+) -> None:
+    post = mock.post("/profile/images").respond(status, json={"detail": detail})
+    patch = mock.patch("/profile").respond(200, json=backend.profile)
+    at = run_app()
+    at.get("file_uploader")[0].set_value(
+        ("big.png", PNG + b"\x00" * 400_000, "image/png")
+    ).run()
+    assert not at.exception
+    assert post.call_count == 1
+    assert patch.call_count == 0  # nothing to choose
+    assert has_text(at, sentence)
+    assert not has_text(at, "Picture added.")
 
 
 # --- R6: examples ---
@@ -1143,8 +1281,10 @@ EXAMPLE = {
 
 
 def example_pills(at) -> int:
-    """st.badge renders as Markdown: ":gray-badge[:material/school: Example]"."""
-    return sum(1 for t in texts(at) if "-badge[" in t and "Example]" in t)
+    """Example pills in the main area (the sidebar has its own since R7).
+    st.badge renders as Markdown: ":gray-badge[:material/school: Example]"."""
+    main = [shown(m.value) for m in at.main.markdown]
+    return sum(1 for t in main if "-badge[" in t and "Example]" in t)
 
 
 def test_example_cards_say_example(backend) -> None:
@@ -1252,7 +1392,7 @@ def test_undo_after_a_rejected_number_removes_it(backend) -> None:
     undo(at)
     assert not has_text(at, "isn't a number")
     assert count_text(at, Q7) == 1
-    assert has_text(at, "Less")  # the answer before it stays
+    assert has_text(at, "Lower is better")  # the answer before it stays
 
 
 def test_undo_reopens_a_did_you_mean(backend) -> None:
@@ -1272,3 +1412,745 @@ def test_undo_reopens_a_did_you_mean(backend) -> None:
     undo(at)  # and once more: the label question, typing again
     assert not has_text(at, "Did you mean")
     assert not at.chat_input(key="setup_input").disabled
+
+
+# --- R7: wording, long names, "Other: <label>" and saved labels ---
+
+
+def realistic_check(request: httpx.Request) -> httpx.Response:
+    """POST /items/check with the backend's two whole-item rules and sentences."""
+    item = json.loads(request.content)
+    start, target = item["start_value"], item["target_value"]
+    floor = item["walk_away_value"]
+    more = item["direction"] == "MORE"
+    if (target <= start) if more else (target >= start):
+        way = "above" if more else "below"
+        msg = f"Your target should be {way} what you have now ({start:,.0f})."
+        return httpx.Response(
+            422,
+            json={
+                "detail": [{"loc": ["body"], "msg": msg, "type": "target_not_better"}]
+            },
+        )
+    low, high = sorted((start, target))
+    if not low <= floor <= high:
+        msg = "Your floor should be between what you have now and your target."
+        return httpx.Response(
+            422,
+            json={
+                "detail": [{"loc": ["body"], "msg": msg, "type": "floor_out_of_range"}]
+            },
+        )
+    return httpx.Response(200, json={"ok": True})
+
+
+def test_the_new_unit_and_direction_words(backend) -> None:
+    at = run_app(new=1)
+    say(at, "Rent renewal")
+    say(at, "the landlord")
+    pick(at, "setup_kind_1", "PURCHASE")
+    say(at, "Monthly rent")
+    assert has_text(at, "What kind of number is it?")
+    units = [shown(o) for o in at.button_group(key="setup_unit_1").options]
+    assert units == [
+        "Money (a price, a salary)", "Days", "Hours", "Percent", "A count", "Other…",
+    ]  # fmt: skip
+    pick(at, "setup_unit_1", "CURRENCY")
+    assert has_text(at, "Is a higher number better for you?")
+    ways = [shown(o) for o in at.button_group(key="setup_direction_1").options]
+    assert ways == [
+        "Higher is better (like a salary)",
+        "Lower is better (like a price you pay)",
+    ]
+    pick(at, "setup_direction_1", "MORE")
+    assert has_text(at, "Higher is better (like a salary)")  # the answer shown
+
+
+LONG = "Salary and title review before the annual budget cycle closes"
+
+
+def test_a_long_name_asks_keep_or_shorten(backend) -> None:
+    at = run_app(new=1)
+    say(at, LONG)
+    assert has_text(at, "That's a bit long for a name. Keep it, or shorten it?")
+    assert not has_text(at, Q2)
+    confirm = at.button_group(key="setup_confirm_title_1")
+    assert [shown(o) for o in confirm.options] == ["Keep it", "Shorten it"]
+    confirm.set_value("Shorten it").run()
+    assert count_text(at, Q1) == 2  # asked again
+    say(at, "Budget review")
+    assert has_text(at, Q2)
+
+
+def test_keeping_a_long_name_uses_it(backend, mock) -> None:
+    post = mock.post("/scenarios").respond(201, json=SCENARIO)
+    at = run_app(new=1)
+    say(at, LONG)
+    at.button_group(key="setup_confirm_title_1").set_value("Keep it").run()
+    assert has_text(at, Q2)
+    say(at, "my manager")
+    pick(at, "setup_kind_1", "JOB_TERMS")
+    say(at, "Salary")
+    rest_of_item(at)
+    at.button(key="setup_create").click().run()
+    assert body(post)["title"] == LONG
+
+
+def your_messages(at) -> list[str]:
+    yours = [m for m in at.chat_message if m.name == "user"]
+    return [shown(m.markdown[0].value) for m in yours]
+
+
+def test_other_says_other_then_the_label_and_saves_it(backend) -> None:
+    at = run_app(new=1)
+    to_kind(at)
+    pick(at, "setup_kind_1", "OTHER")
+    assert your_messages(at)[-1] == "Other"  # "Other", not "Other…"
+    assert not has_text(at, "Other…")
+    assert index_of(at, "Other") < index_of(at, "What would you call it?")
+    # "Other" has no pencil: there is nothing to change in it.
+    assert not [b for b in at.button if b.key == "setup_change_kind_1"]
+    say(at, "Flat share")
+    assert your_messages(at)[-2:] == ["Other", "Flat share"]
+    assert count_text(at, "Flat share") == 1
+    assert body(backend.save_label) == {"kind": "kind", "text": "Flat share"}
+    # The pencil for the kind sits on the label's message.
+    assert at.button(key="setup_change_kind_1")
+
+
+def test_undo_after_the_label_reopens_the_label_then_the_kind(backend) -> None:
+    at = run_app(new=1)
+    to_kind(at)
+    pick(at, "setup_kind_1", "OTHER")
+    say(at, "Flat share")
+    assert has_text(at, Q4)
+    undo(at)  # back to "What would you call it?", typing again
+    assert your_messages(at)[-1] == "Other"
+    assert count_text(at, "What would you call it?") == 1
+    assert not has_text(at, Q4)
+    assert not at.chat_input(key="setup_input").disabled
+    undo(at)  # once more: the kind pills, nothing chosen
+    assert "Other" not in your_messages(at)
+    assert not has_text(at, "What would you call it?")
+    assert at.button_group(key="setup_kind_1").value is None
+    assert at.chat_input(key="setup_input").disabled
+
+
+def test_a_confirmed_near_miss_is_saved_as_typed(backend) -> None:
+    backend.labels = {"kind_labels": ["Flat share"], "unit_labels": []}
+    at = run_app(new=1)
+    near_miss(at)
+    assert your_messages(at)[-2:] == ["Other", "Flat shre"]
+    assert backend.save_label.call_count == 0  # nothing saved before the answer
+    at.button_group(key="setup_confirm_kind_label_1").set_value(
+        "No, keep Flat shre"
+    ).run()
+    assert body(backend.save_label) == {"kind": "kind", "text": "Flat shre"}
+
+
+def test_a_unit_label_is_saved_as_a_unit(backend) -> None:
+    at = run_app(new=1)
+    to_kind(at)
+    pick(at, "setup_kind_1", "PURCHASE")
+    say(at, "Coaching")
+    pick(at, "setup_unit_1", "CUSTOM")
+    say(at, "sessions")
+    assert your_messages(at)[-2:] == ["Other", "sessions"]
+    assert body(backend.save_label) == {"kind": "unit", "text": "sessions"}
+
+
+def test_saved_labels_are_offered_after_a_reload(backend) -> None:
+    at = run_app(new=1)
+    to_kind(at)
+    pick(at, "setup_kind_1", "OTHER")
+    say(at, "Flat share")
+    # Leave without creating anything, then start again in a new session. The
+    # set-up was kept as a draft; starting over still offers the label.
+    again = run_app(new=1)
+    pick(again, "setup_resume", "Start over")
+    to_kind(again)
+    kinds = [shown(o) for o in again.button_group(key="setup_kind_1").options]
+    assert "Flat share" in kinds
+    assert backend.list_scenarios.call_count >= 1
+    assert not [c for c in backend.mock.calls if c.request.method == "POST"
+                and c.request.url.path == "/scenarios"]  # fmt: skip
+
+
+def test_a_label_the_backend_refuses_is_asked_again(backend) -> None:
+    detail = [
+        {
+            "loc": ["body", "text"],
+            "msg": "A unit name can be at most 20 characters; shorten it.",
+            "type": "unit_label_too_long",
+        }
+    ]
+    backend.save_label.mock(side_effect=None).respond(422, json={"detail": detail})
+    at = run_app(new=1)
+    to_kind(at)
+    pick(at, "setup_kind_1", "PURCHASE")
+    say(at, "Coaching")
+    pick(at, "setup_unit_1", "CUSTOM")
+    say(at, "sessions of one hour each")
+    assert has_text(at, "A unit name can be at most 20 characters; shorten it.")
+    assert count_text(at, "What do you measure it in?") == 2
+    assert not has_text(at, Q6)
+
+
+# --- R7: the pencil changes one answer; only answers that break are asked ---
+
+
+def through_floor(at) -> None:
+    """Rent renewal: LESS, now 5,200, target 4,800, floor 5,000; at Q10."""
+    to_target(at)
+    say(at, "4800")
+    say(at, "5000")
+    assert has_text(at, Q10)
+
+
+def pencil(at, key: str):
+    button = at.button(key=key)
+    assert shown(button.label) == "Change this answer"
+    button.click().run()
+    assert not at.exception
+
+
+def test_every_kept_answer_has_a_pencil(backend) -> None:
+    at = run_app(new=1)
+    through_floor(at)
+    keys = {b.key for b in at.button if (b.key or "").startswith("setup_change_")}
+    assert keys == {
+        "setup_change_title_1",
+        "setup_change_counterpart_1",
+        "setup_change_kind_1",
+        "setup_change_item_name_1",
+        "setup_change_unit_1",
+        "setup_change_direction_1",
+        "setup_change_start_1",
+        "setup_change_target_1",
+        "setup_change_floor_1",
+    }
+
+
+def test_the_pencil_prefills_and_changes_a_text_answer(backend) -> None:
+    at = run_app(new=1)
+    through_floor(at)
+    pencil(at, "setup_change_counterpart_1")
+    box = at.text_input(key="setup_edit_text")
+    assert box.value == "the landlord"  # prefilled
+    box.set_value("the agency")
+    at.button(key="setup_edit_save").click().run()
+    assert has_text(at, "the agency")
+    assert not has_text(at, "the landlord")
+    assert count_text(at, Q10) == 1  # nothing asked again
+    assert not [b for b in at.button if b.key == "setup_edit_save"]
+
+
+def test_the_pencil_prefills_a_choice(backend) -> None:
+    at = run_app(new=1)
+    through_floor(at)
+    pencil(at, "setup_change_kind_1")
+    choice = at.button_group(key="setup_edit_choice")
+    assert choice.value == "PURCHASE"
+    choice.set_value("FREELANCE")
+    at.button(key="setup_edit_save").click().run()
+    assert has_text(at, "Freelance")
+
+
+def test_a_change_that_breaks_a_later_answer_asks_only_that_one(backend) -> None:
+    backend.check_item.mock(side_effect=realistic_check)
+    at = run_app(new=1)
+    through_floor(at)
+    pencil(at, "setup_change_start_1")
+    assert at.text_input(key="setup_edit_text").value == "5,200"
+    at.text_input(key="setup_edit_text").set_value("4,900")
+    at.button(key="setup_edit_save").click().run()
+    # The start is saved; the floor (5,000) is no longer between 4,900 and
+    # 4,800, so only the floor is asked again, with the backend's reason.
+    assert has_text(at, "4,900")
+    assert has_text(at, "Your floor should be between what you have now")
+    assert count_text(at, Q9) == 2
+    assert count_text(at, Q8) == 1  # the target still holds: not asked
+    sent = json.loads(backend.check_item.calls.last.request.content)
+    assert (sent["start_value"], sent["walk_away_value"]) == (4900.0, 5000.0)
+    say(at, "4850")
+    assert count_text(at, Q10) == 2  # back where the user was
+    assert not has_text(at, Q11)
+
+
+def test_a_change_that_breaks_itself_is_not_saved(backend) -> None:
+    backend.check_item.mock(side_effect=realistic_check)
+    at = run_app(new=1)
+    through_floor(at)
+    pencil(at, "setup_change_target_1")
+    at.text_input(key="setup_edit_text").set_value("5,500")  # worse than now
+    at.button(key="setup_edit_save").click().run()
+    assert has_text(at, "Your target should be below what you have now (5,200).")
+    assert at.text_input(key="setup_edit_text")  # the editor stays open
+    assert not has_text(at, "5,500") or at.text_input(key="setup_edit_text")
+    at.button(key="setup_edit_cancel").click().run()
+    assert has_text(at, "4,800")
+    assert count_text(at, Q8) == 1
+
+
+def test_a_pencil_change_can_be_undone(backend) -> None:
+    at = run_app(new=1)
+    through_floor(at)
+    pencil(at, "setup_change_counterpart_1")
+    at.text_input(key="setup_edit_text").set_value("the agency")
+    at.button(key="setup_edit_save").click().run()
+    undo(at)
+    assert has_text(at, "the landlord")
+    assert not has_text(at, "the agency")
+
+
+# --- R7: the draft card, edited in place ---
+
+
+def to_draft(at) -> None:
+    through_floor(at)
+    pick(at, "setup_more_1", "DONE")
+    pick(at, "setup_no_date", "No date yet")
+    assert at.button(key="setup_create")
+
+
+def test_the_draft_card_has_no_difficulty_and_no_change_something(backend) -> None:
+    at = run_app(new=1)
+    to_draft(at)
+    keys = {w.key for w in [*at.button, *at.button_group]}
+    assert "setup_difficulty" not in keys and "setup_change" not in keys
+    assert not has_text(at, "Difficulty")
+    assert at.text_input(key="draft_title").value == "Flat lease"
+    assert at.text_input(key="draft_counterpart").value == "the landlord"
+    assert at.button_group(key="draft_kind").value == "PURCHASE"
+    [table] = at.data_editor
+    assert list(table.value.columns) == [
+        "Item", "Unit", "Now", "Your floor", "Your target",
+    ]  # fmt: skip
+
+
+def test_draft_card_edits_go_into_the_create_body(backend, mock) -> None:
+    post = mock.post("/scenarios").respond(201, json=SCENARIO)
+    at = run_app(new=1)
+    to_draft(at)
+    at.text_input(key="draft_title").set_value("Rent renewal 2027").run()
+    assert has_text(at, "Rent renewal 2027")  # the chat shows the new name
+    at.session_state["draft_items"] = {
+        "edited_rows": {0: {"Your target": 4700}},
+        "added_rows": [],
+        "deleted_rows": [],
+    }
+    at.run()
+    assert not at.exception
+    sent = json.loads(backend.check_item.calls.last.request.content)
+    assert sent["target_value"] == 4700.0
+    at.button(key="setup_create").click().run()
+    assert body(post)["title"] == "Rent renewal 2027"
+    assert body(post)["items"][0]["target_value"] == 4700.0
+    assert "difficulty" not in body(post)
+
+
+def test_a_draft_table_edit_the_backend_refuses_is_said_under_it(backend) -> None:
+    backend.check_item.mock(side_effect=realistic_check)
+    at = run_app(new=1)
+    to_draft(at)
+    calls = backend.check_item.call_count
+    at.session_state["draft_items"] = {
+        "edited_rows": {0: {"Your floor": 6000}},
+        "added_rows": [],
+        "deleted_rows": [],
+    }
+    at.run()
+    assert backend.check_item.call_count == calls + 1  # once per change
+    assert has_text(
+        at,
+        "Item 1: Your floor should be between what you have now and your target.",
+    )
+    at.run()
+    assert backend.check_item.call_count == calls + 1  # not again on a rerun
+
+
+# --- R7: the room's toughness and the practice note ---
+
+
+def test_practice_level_pills_before_the_first_try(backend, mock) -> None:
+    patch = mock.patch("/scenarios/4").respond(
+        200, json={**SCENARIO, "difficulty": "HARD"}
+    )
+    at = run_app(scenario=4)
+    assert has_text(at, "Practice level")
+    assert not has_text(at, "How tough")
+    pills = at.button_group(key="level_4")
+    assert [shown(o) for o in pills.options] == ["Easy", "Medium", "Hard"]
+    assert pills.value == "MEDIUM"
+    for line in (
+        "Easy: they can give a lot, and give it fast.",
+        "Medium: they can give some, step by step.",
+        "Hard: they can give little, and make you work for it.",
+    ):
+        assert has_text(at, line)
+    pills.set_value("HARD").run()
+    assert not at.exception
+    assert body(patch) == {"difficulty": "HARD"}
+    assert has_text(at, "Saved “Salary review”.")
+
+
+def test_practice_level_is_locked_after_a_try(backend) -> None:
+    backend.summaries[4] = summary(tries=1)
+    at = run_app(scenario=4)
+    assert not [g for g in at.button_group if g.key == "level_4"]
+    assert has_text(at, "Medium: they can give some, step by step.")
+    assert has_text(at, "Locked so your tries stay comparable.")
+    assert at.button(key="other_level_4").label == "Practise at another level"
+
+
+def test_practise_at_another_level_copies_and_opens_the_copy(backend, mock) -> None:
+    backend.summaries[4] = summary(tries=1)
+    copy = {**SCENARIO, "id": 8, "title": "Salary review (Hard)", "difficulty": "HARD"}
+    route = mock.post("/scenarios/4/copy").mock(
+        side_effect=lambda request: (
+            backend.scenarios.insert(0, copy) or httpx.Response(201, json=copy)
+        )
+    )
+    at = run_app(scenario=4)
+    at.button(key="other_level_4").click().run()
+    levels = at.button_group(key="copy_level_4")
+    assert [shown(o) for o in levels.options] == ["Easy", "Hard"]  # the others
+    assert has_text(at, "Hard: they can give little, and make you work for it.")
+    assert has_text(at, "A copy with the same numbers and arguments, and no tries yet.")
+    at.button(key="copy_submit_4").click().run()
+    assert has_text(at, "Pick a level first.")
+    assert route.call_count == 0
+    at.button_group(key="copy_level_4").set_value("HARD").run()
+    at.button(key="copy_submit_4").click().run()
+    assert not at.exception
+    assert body(route) == {"difficulty": "HARD"}
+    assert has_text(at, "Created “Salary review (Hard)”.")
+    assert at.query_params["scenario"] == "8"  # the copy's room
+
+
+NOTE = (
+    "Like a real conversation, what you say stays said. Want to try another "
+    "way? Branch from any of your messages afterwards."
+)
+
+
+def test_the_practice_note_before_and_after_the_first_message(backend) -> None:
+    backend.attempts = [attempt(12, [])]
+    at = run_app(attempt=12)
+    assert [i.value for i in at.info] == [NOTE]
+    backend.attempts = [attempt(12, [round_(201, 12, 1, "Hello.")])]
+    at = run_app(attempt=12)
+    assert not [i for i in at.info if i.value == NOTE]
+    assert NOTE in [c.value for c in at.caption]
+
+
+# --- R7: the sidebar entries and the profile row ---
+
+
+def popover_labels(at) -> list[str]:
+    found = []
+
+    def walk(node) -> None:
+        if getattr(node, "type", None) == "popover":
+            found.append(node.proto.popover.label)
+        for child in getattr(node, "children", {}).values():
+            walk(child)
+
+    walk(at._tree)
+    return found
+
+
+def test_the_profile_row_shows_the_avatar_and_name(backend) -> None:
+    backend.profile = {**backend.profile, "display_name": "Roni", "avatar": "preset-2"}
+    at = run_app()
+    [label] = popover_labels(at)
+    assert label == "![](/app/static/avatars/preset-2.png) Roni"
+    assert not has_text(at, "Your profile")
+
+
+def test_sidebar_entries_group_title_and_line_and_mark_examples(backend) -> None:
+    backend.scenarios = [EXAMPLE, SCENARIO]
+    at = run_app()
+    lines = [shown(c.value) for c in at.sidebar.caption]
+    assert "no date · 0 of 4 ready" in lines  # the user's own: no pill
+    assert any(line.endswith(":gray-badge[Example]") for line in lines)
+    assert sum(":gray-badge[Example]" in line for line in lines) == 1
+
+
+# --- R8: the set-up's draft on the backend ---
+
+
+def test_every_answer_is_kept_as_the_draft(backend) -> None:
+    at = run_app(new=1)
+    assert backend.put_draft.call_count == 0  # nothing to keep before an answer
+    say(at, "Rent renewal")
+    assert backend.draft["answers"]["title"] == "Rent renewal"
+    assert backend.draft["step"] == "counterpart"
+    say(at, "the landlord")
+    assert backend.draft["answers"]["counterpart"] == "the landlord"
+    assert len(backend.draft["history"]) == 2  # Undo survives a reload
+    assert set(body(backend.put_draft)) == {"state"}
+    assert "editing" not in backend.draft and "draft_errors" not in backend.draft
+
+
+def test_the_sidebar_shows_the_draft(backend) -> None:
+    at = run_app(new=1)
+    say(at, "Rent *renewal*")
+    entry = at.button(key="nav_draft")
+    assert shown(entry.label) == "Draft: Rent *renewal*"
+    backend.draft = {"answers": {"items": [{}]}, "log": [], "step": "title"}
+    assert shown(run_app().button(key="nav_draft").label) == "Draft: New negotiation"
+    backend.draft = None
+    assert not [b for b in run_app().button if b.key == "nav_draft"]
+
+
+def test_a_draft_that_is_not_a_set_up_is_ignored(backend) -> None:
+    backend.draft = {"something": "else"}
+    at = run_app(new=1)
+    assert not at.exception
+    assert not [b for b in at.button if b.key == "nav_draft"]
+    assert has_text(at, Q1)
+
+
+def make_draft(backend) -> None:
+    """A draft from an earlier visit: two answers, waiting at Q3."""
+    at = run_app(new=1)
+    say(at, "Rent renewal")
+    say(at, "the landlord")
+    assert backend.draft is not None
+
+
+def test_opening_new_with_a_draft_asks_continue_or_start_over(backend) -> None:
+    make_draft(backend)
+    at = run_app(new=1)  # a new session, as after a reload
+    assert has_text(at, "Continue your draft or start over?")
+    resume = at.button_group(key="setup_resume")
+    assert [shown(o) for o in resume.options] == ["Continue", "Start over"]
+    assert at.chat_input(key="setup_input").disabled
+    assert not has_text(at, Q1)
+    pick(at, "setup_resume", "Continue")
+    assert has_text(at, "the landlord") and has_text(at, Q3)
+    assert count_text(at, Q3) == 1
+    undo(at)  # the Undo history came back with it
+    assert not has_text(at, "the landlord")
+
+
+def test_start_over_deletes_the_draft(backend) -> None:
+    make_draft(backend)
+    at = run_app(new=1)
+    pick(at, "setup_resume", "Start over")
+    assert backend.delete_draft.call_count == 1
+    assert backend.draft is None
+    assert has_text(at, "Your draft was deleted.")
+    assert has_text(at, Q1) and not has_text(at, "the landlord")
+
+
+def test_the_sidebar_draft_continues_without_asking(backend) -> None:
+    make_draft(backend)
+    at = run_app()
+    at.button(key="nav_draft").click().run()
+    assert not at.exception
+    assert not has_text(at, "Continue your draft or start over?")
+    assert has_text(at, "the landlord") and has_text(at, Q3)
+
+
+def test_new_negotiation_in_the_same_session_asks_too(backend) -> None:
+    at = run_app(new=1)
+    say(at, "Rent renewal")
+    at.button(key="nav_new").click().run()
+    assert has_text(at, "Continue your draft or start over?")
+
+
+def test_undo_back_to_no_answers_deletes_the_draft(backend) -> None:
+    at = run_app(new=1)
+    say(at, "Rent renewal")
+    assert backend.draft is not None
+    undo(at)
+    assert backend.draft is None
+    assert not [b for b in at.button if b.key == "nav_draft"]
+
+
+def test_a_set_up_too_long_for_a_draft_says_so(backend) -> None:
+    at = run_app(new=1)
+    say(at, "x" * 21_000)  # one answer larger than 20 KB on its own
+    assert backend.put_draft.call_count == 0
+    assert has_text(
+        at,
+        "This set-up is too long to keep as a draft. It stays here until you "
+        "leave the page.",
+    )
+
+
+def test_discard_asks_first_then_deletes_the_draft(backend) -> None:
+    at = run_app(new=1)
+    say(at, "Rent renewal")
+    at.button(key="setup_discard").click().run()
+    assert has_text(at, "Your answers will be lost.")
+    at.button(key="setup_discard_no").click().run()  # Keep going
+    assert backend.draft is not None
+    assert not has_text(at, "Your answers will be lost.")
+    at.button(key="setup_discard").click().run()
+    at.button(key="setup_discard_yes").click().run()
+    assert not at.exception
+    assert backend.draft is None
+    assert has_text(at, "Set-up discarded.")
+    assert "new" not in at.query_params  # back on the Overview
+
+
+def test_create_starts_a_try_and_opens_the_chat_with_the_tip(backend, mock) -> None:
+    created = {**SCENARIO, "id": 5, "title": "Rent renewal"}
+    backend.scenarios.insert(0, created)
+    post = mock.post("/scenarios").respond(201, json=created)
+    at = run_app(new=1)
+    set_up_rent(at)
+    assert backend.draft is not None
+    at.button(key="setup_create").click().run()
+    assert not at.exception
+    assert post.call_count == 1
+    assert backend.draft is None  # creating deletes the draft
+    assert backend.create_attempt.calls.last.request.url.path == "/scenarios/5/attempts"
+    new_id = backend.attempts[-1]["id"]
+    assert at.query_params["attempt"] == str(new_id)
+    assert has_text(
+        at,
+        "Created “Rent renewal”. New try started. Your first message opens the "
+        "conversation.",
+    )
+    tip = (
+        "Tip: add your main points in the room, and they'll show up here as quick "
+        "replies."
+    )
+    assert has_text(at, tip)
+    assert index_of(at, tip) < index_of(at, "Nothing on the table yet.")
+    # A try started from the room has no tip.
+    assert not has_text(run_app(attempt=new_id), tip)
+
+
+def test_when_the_try_cant_start_the_room_opens_and_says_why(backend, mock) -> None:
+    created = {**SCENARIO, "id": 5, "title": "Rent renewal"}
+    backend.scenarios.insert(0, created)
+    mock.post("/scenarios").respond(201, json=created)
+    backend.create_attempt.mock(side_effect=None).respond(500)
+    at = run_app(new=1)
+    set_up_rent(at)
+    at.button(key="setup_create").click().run()
+    assert not at.exception
+    assert at.query_params["scenario"] == "5"
+    assert has_text(at, "Created “Rent renewal”.")
+    assert has_text(
+        at, "Something went wrong (HTTP 500). Reload the page and try again."
+    )
+
+
+# --- R8: suggestions under the item question ---
+
+
+@pytest.mark.parametrize(
+    ("kind", "names"),
+    [
+        ("JOB_TERMS", ["Salary", "Days off", "Remote days", "Bonus"]),
+        ("PURCHASE", ["Price", "Warranty months", "Delivery days"]),
+        ("FREELANCE", ["Hourly rate", "Project price", "Deadline days"]),
+    ],
+)
+def test_the_item_question_suggests_names_by_kind(backend, kind, names) -> None:
+    at = run_app(new=1)
+    to_kind(at)
+    pick(at, "setup_kind_1", kind)
+    assert has_text(at, Q4)
+    assert [shown(o) for o in at.button_group(key="setup_item_name_1").options] == names
+    assert not at.chat_input(key="setup_input").disabled  # typing still works
+    pick(at, "setup_item_name_1", names[0])
+    assert your_messages(at)[-1] == names[0]
+    assert has_text(at, Q5)
+
+
+def test_other_kinds_get_no_suggestions_and_used_names_are_left_out(backend):
+    at = run_app(new=1)
+    to_kind(at)
+    pick(at, "setup_kind_1", "OTHER")
+    say(at, "Flat share")
+    assert not [g for g in at.button_group if g.key == "setup_item_name_1"]
+    # A purchase whose first item is "Price": the second offers the rest.
+    at = run_app(new=1)
+    pick(at, "setup_resume", "Start over")
+    to_kind(at)
+    pick(at, "setup_kind_1", "PURCHASE")
+    pick(at, "setup_item_name_1", "Price")
+    pick(at, "setup_unit_1", "CURRENCY")
+    finish_item_before_more(at)
+    pick(at, "setup_more_1", "ADD")
+    assert has_text(at, "What's the next thing you want to agree on?")
+    options = [shown(o) for o in at.button_group(key="setup_item_name_2").options]
+    assert options == ["Warranty months", "Delivery days"]
+
+
+def finish_item_before_more(at) -> None:
+    pick(at, "setup_direction_1", "LESS")
+    say(at, "5200")
+    say(at, "4800")
+    say(at, "5000")
+
+
+# --- R8: argument words, newest first, the chat-first practice screen ---
+
+
+def test_argument_priorities_are_main_and_backup_points(backend) -> None:
+    backend.arguments[4] = [
+        argument(31, "I have data.", "LEAD", 1),
+        argument(32, "I trained two people.", "BACKUP", 2),
+    ]
+    at = run_app(scenario=4)
+    badges = [shown(m.value) for m in at.main.markdown if "-badge[" in m.value]
+    assert ":green-badge[Main point]" in badges
+    assert ":violet-badge[Backup point]" in badges
+    at.button(key="add_argument_4").click().run()
+    priority = at.button_group(key="new_argument_priority_4")
+    assert [shown(o) for o in priority.options] == ["Main point", "Backup point"]
+    assert priority.value == "BACKUP"
+    assert has_text(at, "Main points come first in your quick replies.")
+
+
+def test_sidebar_and_overview_keep_the_backends_newest_first_order(backend) -> None:
+    newest = {**SCENARIO, "id": 9, "title": "Newest"}
+    middle = {**SCENARIO, "id": 7, "title": "Middle"}
+    backend.scenarios = [newest, middle, SCENARIO]  # as GET /scenarios sends it
+    at = run_app()
+    keys = [b.key for b in at.sidebar.button if (b.key or "").startswith("nav_sc")]
+    assert keys == ["nav_scenario_9", "nav_scenario_7", "nav_scenario_4"]
+    # Next up is the newest; the grid keeps the order for the rest.
+    cards = [b.key for b in at.button if (b.key or "").startswith("open_room_")]
+    assert cards == ["open_room_9", "open_room_7", "open_room_4"]
+
+
+def test_the_track_strip_shows_offer_and_change_then_the_legend(chat) -> None:
+    at = run_app(attempt=12)
+    assert not at.exception
+    strip = [shown(uncolor(m.value)) for m in at.main.markdown]
+    assert "Monthly salary 18,380 (+380)" in strip
+    assert "Vacation days 12 days (no move)" in strip
+    assert "● their offer ┆ your floor ▏target" in captions(at)
+    [details] = at.expander
+    assert details.label == "Show the track"
+    # The strip, then the conversation, then quick replies and the slim bar.
+    order = [
+        index_of(at, "Monthly salary 18,380"),
+        index_of(at, "Reply 2."),
+        index_of(at, "Not sure what to say? Try one:"),
+        index_of(at, "Done talking?"),
+    ]
+    assert order == sorted(order), texts(at)
+
+
+def test_the_strip_before_the_first_round(backend) -> None:
+    backend.attempts = [attempt(12, [])]
+    at = run_app(attempt=12)
+    assert has_text(at, "No offer yet. Send your first message.")
+    assert not [c for c in captions(at) if c.startswith("● their offer")]
+
+
+def test_round_one_shows_no_change_in_the_strip(backend) -> None:
+    backend.attempts = [attempt(12, [round_(201, 12, 1, "Hello.")])]
+    at = run_app(attempt=12)
+    strip = [shown(uncolor(m.value)) for m in at.main.markdown]
+    assert "Monthly salary 18,000" in strip

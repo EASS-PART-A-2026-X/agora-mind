@@ -1,4 +1,5 @@
 import random
+import re
 from collections.abc import Sequence
 from typing import Annotated
 
@@ -16,6 +17,7 @@ from app.models import (
     ItemCreate,
     ItemPublic,
     Scenario,
+    ScenarioCopy,
     ScenarioCreate,
     ScenarioItem,
     ScenarioKind,
@@ -164,7 +166,10 @@ def list_scenarios(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[ScenarioPublic]:
     scenarios = db.exec(
-        select(Scenario).order_by(col(Scenario.id)).offset(offset).limit(limit)
+        select(Scenario)
+        .order_by(col(Scenario.id).desc())  # newest first
+        .offset(offset)
+        .limit(limit)
     ).all()
     items_by_scenario: dict[int, list[ScenarioItem]] = {s.id: [] for s in scenarios}
     for item in _items_of(db, list(items_by_scenario)):
@@ -215,6 +220,70 @@ def update_scenario(
     db.commit()
     db.refresh(scenario)
     return to_public(db, scenario)
+
+
+LEVEL_WORDS = {
+    Difficulty.EASY: "Easy",
+    Difficulty.MEDIUM: "Medium",
+    Difficulty.HARD: "Hard",
+}
+LEVEL_SUFFIX = re.compile(r" \((Easy|Medium|Hard)\)$")
+MAX_TITLE = 120
+
+
+def copy_title(title: str, difficulty: Difficulty) -> str:
+    """ "Raise talk" or "Raise talk (Easy)" -> "Raise talk (Hard)", cut to fit."""
+    suffix = f" ({LEVEL_WORDS[difficulty]})"
+    base = LEVEL_SUFFIX.sub("", title)
+    return base[: MAX_TITLE - len(suffix)].rstrip() + suffix
+
+
+@router.post(
+    "/{scenario_id}/copy",
+    response_model=ScenarioPublic,
+    status_code=status.HTTP_201_CREATED,
+)
+def copy_scenario(
+    scenario_id: int, payload: ScenarioCopy, db: DbSession, rng: Rng
+) -> ScenarioPublic:
+    """The same negotiation at another level: fields, items and arguments are
+    copied, the hidden limits are drawn again for the new level, and it has no
+    tries. The source is never changed."""
+    source = get_scenario_or_404(db, scenario_id)
+    fields = source.model_dump(exclude={"id", "created_at", "is_example"})
+    copy = Scenario.model_validate(
+        fields
+        | {
+            "title": copy_title(source.title, payload.difficulty),
+            "difficulty": payload.difficulty,
+            "counterpart_traits": list(source.counterpart_traits),
+            "is_example": False,
+        }
+    )
+    db.add(copy)
+    db.flush()  # assigns copy.id inside the same transaction
+    items = [
+        ItemCreate.model_validate(item.model_dump(include=set(ItemCreate.model_fields)))
+        for item in _items_of(db, [scenario_id])
+    ]
+    db.add_all(build_items(copy.id, items, payload.difficulty, rng))
+    arguments = db.exec(
+        select(Argument)
+        .where(Argument.scenario_id == scenario_id)
+        .order_by(col(Argument.position), col(Argument.id))
+    ).all()
+    db.add_all(
+        Argument(
+            scenario_id=copy.id,
+            text=argument.text,
+            priority=argument.priority,
+            position=argument.position,
+        )
+        for argument in arguments
+    )
+    db.commit()
+    db.refresh(copy)
+    return to_public(db, copy)
 
 
 @router.delete("/{scenario_id}", status_code=status.HTTP_204_NO_CONTENT)
