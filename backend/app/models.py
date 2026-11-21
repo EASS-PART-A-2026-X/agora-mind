@@ -1,22 +1,35 @@
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
-    PositiveInt,
     StringConstraints,
+    ValidationInfo,
     computed_field,
+    field_validator,
     model_validator,
 )
 from pydantic import Field as PydanticField
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from pydantic_core import PydanticCustomError
+from sqlalchemy import JSON, CheckConstraint, Column, LargeBinary, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 MAX_ITEMS = 6
 MAX_ROUNDS = 10
+MAX_ARGUMENTS = 10
+MAX_TRAITS = 5
+MAX_KIND_LABEL = 30
+MAX_UNIT_LABEL = 20
+MAX_DISPLAY_NAME = 40
+MAX_AVATAR_BYTES = 300 * 1024
+PROFILE_ID = 1  # a single user until ownership comes
+# The preset avatars the frontend can draw, plus "upload" for the user's image.
+AVATAR_PRESETS = tuple(f"preset-{n}" for n in range(1, 9))
+AVATAR_UPLOAD = "upload"
+AvatarId = Literal[*AVATAR_PRESETS, AVATAR_UPLOAD]
 
 
 def utc_now() -> datetime:
@@ -30,6 +43,7 @@ class ScenarioKind(StrEnum):
     JOB_TERMS = "JOB_TERMS"
     PURCHASE = "PURCHASE"
     FREELANCE = "FREELANCE"
+    OTHER = "OTHER"  # described by the scenario's kind_label
 
 
 class Difficulty(StrEnum):
@@ -44,6 +58,7 @@ class Unit(StrEnum):
     HOURS = "HOURS"
     PERCENT = "PERCENT"
     COUNT = "COUNT"
+    CUSTOM = "CUSTOM"  # described by the item's unit_label
 
 
 class Direction(StrEnum):
@@ -57,6 +72,13 @@ class AttemptStatus(StrEnum):
     ACTIVE = "ACTIVE"
     DEAL = "DEAL"
     NO_DEAL = "NO_DEAL"
+
+
+class ArgumentPriority(StrEnum):
+    """LEAD: open with it. BACKUP: keep it in reserve."""
+
+    LEAD = "LEAD"
+    BACKUP = "BACKUP"
 
 
 class ItemVerdict(StrEnum):
@@ -75,10 +97,29 @@ class Scenario(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     title: str = Field(max_length=120)
     kind: ScenarioKind
+    kind_label: str = Field(default="", max_length=MAX_KIND_LABEL)
     counterpart: str = Field(max_length=80)
     context: str = Field(default="", max_length=2000)
     difficulty: Difficulty = Field(default=Difficulty.MEDIUM)
     created_at: datetime = Field(default_factory=utc_now)
+    meeting_at: datetime | None = None  # UTC
+    counterpart_role: str = Field(default="", max_length=80)
+    counterpart_traits: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    # True only for the examples the backend adds to an empty database. Never
+    # set by a client: ScenarioCreate and ScenarioUpdate have no such field.
+    is_example: bool = Field(default=False)
+
+
+class AppMeta(SQLModel, table=True):
+    """Facts about the database itself, as key and value. "examples_added"
+    records that the first start has happened, so examples go in only once."""
+
+    __tablename__ = "app_meta"
+
+    key: str = Field(primary_key=True, max_length=40)
+    value: str = Field(default="", max_length=200)
 
 
 class ScenarioItem(SQLModel, table=True):
@@ -94,10 +135,25 @@ class ScenarioItem(SQLModel, table=True):
     position: int = Field(ge=1, le=MAX_ITEMS)
     name: str = Field(max_length=60)
     unit: Unit
+    unit_label: str = Field(default="", max_length=MAX_UNIT_LABEL)
     direction: Direction
     start_value: float
     target_value: float
+    walk_away_value: float  # the user's floor; it never affects hidden_limit
     hidden_limit: float
+
+
+class Argument(SQLModel, table=True):
+    """A point the user plans to make. Arguments may change at any time."""
+
+    __tablename__ = "arguments"
+
+    id: int | None = Field(default=None, primary_key=True)
+    scenario_id: int = Field(foreign_key="scenarios.id", index=True)
+    text: str = Field(max_length=300)
+    priority: ArgumentPriority = Field(default=ArgumentPriority.BACKUP)
+    position: int
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class Attempt(SQLModel, table=True):
@@ -129,6 +185,20 @@ class Round(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class RoundOffer(SQLModel, table=True):
+    """The counterpart's offer for one item in one round."""
+
+    __tablename__ = "round_offers"
+    __table_args__ = (
+        UniqueConstraint("round_id", "item_id", name="uq_round_offer_item"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    round_id: int = Field(foreign_key="rounds.id", index=True)
+    item_id: int = Field(foreign_key="scenario_items.id")
+    value: float
+
+
 class AgreedValue(SQLModel, table=True):
     __tablename__ = "agreed_values"
 
@@ -136,6 +206,41 @@ class AgreedValue(SQLModel, table=True):
     attempt_id: int = Field(foreign_key="attempts.id")
     item_id: int = Field(foreign_key="scenario_items.id")
     value: float
+
+
+class Profile(SQLModel, table=True):
+    """The one user's profile (id PROFILE_ID), created on first read."""
+
+    __tablename__ = "profile"
+
+    id: int | None = Field(default=None, primary_key=True)
+    display_name: str = Field(default="You", max_length=MAX_DISPLAY_NAME)
+    avatar: str = Field(default=AVATAR_PRESETS[0])
+    avatar_image: bytes | None = Field(default=None, sa_column=Column(LargeBinary))
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+# --- Wording shared by validators and the scripted counterpart ---
+
+
+def format_value(value: float, unit: Unit, unit_label: str = "") -> str:
+    """18000 -> "18,000", 12 DAYS -> "12 days", 7.5 PERCENT -> "7.5%",
+    3 CUSTOM "sessions" -> "3 sessions"."""
+    if float(value).is_integer():
+        number = f"{int(value):,}"
+    else:
+        number = f"{value:,.2f}".rstrip("0").rstrip(".")
+    match Unit(unit):
+        case Unit.DAYS:
+            return f"{number} day" if value == 1 else f"{number} days"
+        case Unit.HOURS:
+            return f"{number} hour" if value == 1 else f"{number} hours"
+        case Unit.PERCENT:
+            return f"{number}%"
+        case Unit.CUSTOM if unit_label:
+            return f"{number} {unit_label}"
+        case _:
+            return number
 
 
 # --- Request schemas ---
@@ -151,6 +256,50 @@ ItemName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
 ]
 Amount = Annotated[float, PydanticField(ge=0, allow_inf_nan=False)]
+Role = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
+Trait = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)
+]
+KindLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=MAX_KIND_LABEL)
+]
+UnitLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=MAX_UNIT_LABEL)
+]
+DisplayName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_DISPLAY_NAME),
+]
+ArgumentText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+]
+
+
+def _unique_traits(traits: list[str]) -> list[str]:
+    seen: set[str] = set()
+    for trait in traits:
+        key = trait.casefold()
+        if key in seen:
+            raise ValueError(f"traits must be unique; '{trait}' repeats")
+        seen.add(key)
+    return traits
+
+
+Traits = Annotated[
+    list[Trait],
+    PydanticField(max_length=MAX_TRAITS),
+    AfterValidator(_unique_traits),
+]
+
+
+def _to_utc(value: datetime) -> datetime:
+    """A time without a zone is taken as UTC; any other zone is converted."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+MeetingAt = Annotated[datetime, AfterValidator(_to_utc)]
 
 
 class StrictModel(BaseModel):
@@ -160,44 +309,110 @@ class StrictModel(BaseModel):
 
 
 class PartialUpdate(StrictModel):
-    """PATCH body: omitted fields stay unchanged, explicit nulls are rejected."""
+    """PATCH body: omitted fields stay unchanged, explicit nulls are rejected,
+    except for the fields in NULLABLE, where null clears the value."""
+
+    NULLABLE: ClassVar[frozenset[str]] = frozenset()
 
     @model_validator(mode="before")
     @classmethod
     def reject_nulls(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            nulls = sorted(k for k, v in data.items() if v is None)
+            nulls = sorted(
+                k for k, v in data.items() if v is None and k not in cls.NULLABLE
+            )
             if nulls:
                 raise ValueError(f"fields cannot be null: {', '.join(nulls)}")
         return data
 
 
+def check_kind_label(kind: ScenarioKind, label: str) -> str:
+    """OTHER needs a label (1 to 30 characters); every other kind takes none."""
+    if kind is ScenarioKind.OTHER and not label:
+        raise PydanticCustomError(
+            "kind_label_missing",
+            "Give this kind of negotiation a short name, since you chose Other.",
+        )
+    if kind is not ScenarioKind.OTHER and label:
+        raise PydanticCustomError(
+            "kind_label_not_allowed",
+            "Only the Other kind takes a name of its own; leave it empty.",
+        )
+    return label
+
+
 class ItemCreate(StrictModel):
+    """One thing to agree on. The messages of the checks below are sentences a
+    person can act on; their `type` names the check for clients:
+    unit_label_missing, unit_label_not_allowed, target_not_better,
+    percent_over_100, floor_out_of_range."""
+
     name: ItemName
     unit: Unit
+    unit_label: UnitLabel = PydanticField(default="", validate_default=True)
     direction: Direction
     start_value: Amount
     target_value: Amount
+    walk_away_value: Amount
+
+    @field_validator("unit_label")
+    @classmethod
+    def label_matches_unit(cls, label: str, info: ValidationInfo) -> str:
+        unit = info.data.get("unit")
+        if unit is None:  # the unit itself was invalid; that error is enough
+            return label
+        if unit is Unit.CUSTOM and not label:
+            raise PydanticCustomError(
+                "unit_label_missing",
+                'Say how this is counted, for example "sessions", '
+                "since you chose a custom unit.",
+            )
+        if unit is not Unit.CUSTOM and label:
+            raise PydanticCustomError(
+                "unit_label_not_allowed",
+                "Only a custom unit takes a name of its own; leave it empty.",
+            )
+        return label
+
+    def _fmt(self, value: float) -> str:
+        return format_value(value, self.unit, self.unit_label)
 
     @model_validator(mode="after")
     def target_better_than_start(self) -> Self:
+        now = self._fmt(self.start_value)
         if (
             self.direction is Direction.MORE
             and not self.target_value > self.start_value
         ):
-            raise ValueError(
-                "target_value must be greater than start_value when direction is MORE"
+            raise PydanticCustomError(
+                "target_not_better",
+                "Your target should be above what you have now ({now}), "
+                "since you want more.",
+                {"now": now},
             )
         if (
             self.direction is Direction.LESS
             and not self.target_value < self.start_value
         ):
-            raise ValueError(
-                "target_value must be less than start_value when direction is LESS"
+            raise PydanticCustomError(
+                "target_not_better",
+                "Your target should be below what you have now ({now}), "
+                "since you want less.",
+                {"now": now},
             )
         if self.unit == Unit.PERCENT and max(self.start_value, self.target_value) > 100:
-            raise ValueError(
-                "start_value and target_value must be at most 100 when unit is PERCENT"
+            raise PydanticCustomError(
+                "percent_over_100",
+                "A percentage can't be more than 100%, so keep what you have now "
+                "and your target at 100 or below.",
+            )
+        low, high = sorted((self.start_value, self.target_value))
+        if not low <= self.walk_away_value <= high:
+            raise PydanticCustomError(
+                "floor_out_of_range",
+                "Your floor should be between what you have now ({now}) "
+                "and your target ({target}).",
+                {"now": now, "target": self._fmt(self.target_value)},
             )
         return self
 
@@ -222,21 +437,61 @@ ItemList = Annotated[
 class ScenarioCreate(StrictModel):
     title: Title
     kind: ScenarioKind
+    kind_label: KindLabel = PydanticField(default="", validate_default=True)
     counterpart: Counterpart
     context: Context = ""
     difficulty: Difficulty = Difficulty.MEDIUM
     items: ItemList
+    meeting_at: MeetingAt | None = None
+    counterpart_role: Role = ""
+    counterpart_traits: Traits = []
+
+    @field_validator("kind_label")
+    @classmethod
+    def label_matches_kind(cls, label: str, info: ValidationInfo) -> str:
+        kind = info.data.get("kind")
+        return label if kind is None else check_kind_label(kind, label)
+
+
+# Once a scenario has attempts these answer 409: past attempts must keep meaning
+# the same thing. Every other field may change at any time.
+LOCKED_BY_ATTEMPTS = frozenset({"kind", "difficulty", "items"})
 
 
 class ScenarioUpdate(PartialUpdate):
-    """Every field optional. `items`, if sent, replaces the full list."""
+    """Every field optional. `items`, if sent, replaces the full list.
+    `meeting_at: null` clears the meeting time. `kind_label` is checked by the
+    route against the kind the scenario will have after the update."""
+
+    NULLABLE: ClassVar[frozenset[str]] = frozenset({"meeting_at"})
 
     title: Title | None = None
     kind: ScenarioKind | None = None
+    kind_label: KindLabel | None = None
     counterpart: Counterpart | None = None
     context: Context | None = None
     difficulty: Difficulty | None = None
     items: ItemList | None = None
+    meeting_at: MeetingAt | None = None
+    counterpart_role: Role | None = None
+    counterpart_traits: Traits | None = None
+
+
+class ProfileUpdate(PartialUpdate):
+    """`avatar` is a preset id or "upload" (which needs an uploaded image)."""
+
+    display_name: DisplayName | None = None
+    avatar: AvatarId | None = None
+
+
+class ArgumentCreate(StrictModel):
+    text: ArgumentText
+    priority: ArgumentPriority = ArgumentPriority.BACKUP
+
+
+class ArgumentUpdate(PartialUpdate):
+    text: ArgumentText | None = None
+    priority: ArgumentPriority | None = None
 
 
 UserMessage = Annotated[
@@ -255,27 +510,11 @@ class ForkCreate(StrictModel):
     user_message: UserMessage
 
 
-class AgreedItem(StrictModel):
-    item_id: PositiveInt
-    value: Amount
-
-
 class CloseCreate(StrictModel):
-    """DEAL: one value per scenario item (the route checks the set). NO_DEAL: none."""
+    """Only the outcome. A DEAL accepts the counterpart's latest offers, so the
+    client never sends values (an `agreed` field is a 422)."""
 
     outcome: Literal[AttemptStatus.DEAL, AttemptStatus.NO_DEAL]
-    agreed: list[AgreedItem] = []
-
-    @model_validator(mode="after")
-    def agreed_matches_outcome(self) -> Self:
-        if self.outcome == AttemptStatus.NO_DEAL and self.agreed:
-            raise ValueError("agreed must be empty when outcome is NO_DEAL")
-        if self.outcome == AttemptStatus.DEAL and not self.agreed:
-            raise ValueError("agreed needs a value for every item when outcome is DEAL")
-        ids = [a.item_id for a in self.agreed]
-        if len(ids) != len(set(ids)):
-            raise ValueError("agreed lists the same item_id more than once")
-        return self
 
 
 # --- Response schemas. hidden_limit appears only in OutcomePublic. ---
@@ -298,28 +537,55 @@ class ItemPublic(PublicModel):
     position: int
     name: str
     unit: Unit
+    unit_label: str
     direction: Direction
     start_value: float
     target_value: float
+    walk_away_value: float
 
 
 class ScenarioPublic(PublicModel):
     id: int
     title: str
     kind: ScenarioKind
+    kind_label: str
     counterpart: str
     context: str
     difficulty: Difficulty
     created_at: UtcDatetime
+    meeting_at: UtcDatetime | None
+    counterpart_role: str
+    counterpart_traits: list[str]
+    is_example: bool
     items: list[ItemPublic]
 
 
+class ArgumentPublic(PublicModel):
+    id: int
+    scenario_id: int
+    text: str
+    priority: ArgumentPriority
+    position: int
+    created_at: UtcDatetime
+
+
+class OfferPublic(PublicModel):
+    """above_floor: the value is at least as good as the item's walk_away_value."""
+
+    item_id: int
+    value: float
+    above_floor: bool
+
+
 class RoundPublic(PublicModel):
+    """counterpart_offer: one entry per item, in item position order."""
+
     id: int
     attempt_id: int
     number: int
     user_message: str
     counterpart_message: str | None
+    counterpart_offer: list[OfferPublic]
     created_at: UtcDatetime
 
 
@@ -354,11 +620,58 @@ class OutcomePublic(PublicModel):
     item_id: int
     name: str
     unit: Unit
+    unit_label: str
     direction: Direction
     start_value: float
     target_value: float
+    walk_away_value: float
     agreed: float | None
+    above_floor: bool | None  # null for NO_DEAL
     hidden_limit: float
     verdict: ItemVerdict
     gap_to_limit: float | None
     target_was_reachable: bool
+
+
+class BestValue(BaseModel):
+    """The best agreed value for one item across DEAL tries, or null if none."""
+
+    item_id: int
+    value: float | None
+    above_floor: bool | None
+
+
+class PrepSteps(BaseModel):
+    date_set: bool  # the scenario has a meeting_at
+    arguments: bool
+    practised: bool
+    closed_above_floor: bool
+
+
+class SummaryPublic(BaseModel):
+    """Computed by the backend so the frontend only displays it."""
+
+    tries: int
+    closed_tries: int
+    argument_count: int
+    best: list[BestValue]
+    steps: PrepSteps
+    ready_steps: int
+
+
+class LabelsPublic(BaseModel):
+    """Labels already in use, for suggestions. Distinct, sorted ignoring case."""
+
+    kind_labels: list[str]
+    unit_labels: list[str]
+
+
+class ItemCheckPublic(BaseModel):
+    ok: bool
+
+
+class ProfilePublic(PublicModel):
+    display_name: str
+    avatar: str
+    has_avatar_image: bool
+    updated_at: UtcDatetime

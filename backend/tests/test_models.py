@@ -18,6 +18,7 @@ from app.models import (
     ItemPublic,
     OutcomePublic,
     Round,
+    RoundOffer,
     RoundPublic,
     Scenario,
     ScenarioCreate,
@@ -37,7 +38,11 @@ def item(**overrides) -> dict:
         "start_value": 20000,
         "target_value": 24000,
     }
-    return body | overrides
+    body |= overrides
+    # The floor defaults to the item's own start value, which is always valid,
+    # so tests about other fields don't have to think about it.
+    body.setdefault("walk_away_value", body["start_value"])
+    return body
 
 
 def scenario(**overrides) -> dict:
@@ -75,7 +80,7 @@ def test_item_target_strictly_better_is_accepted(direction, start, target) -> No
     ],
 )
 def test_item_target_equal_or_worse_is_rejected(direction, start, target) -> None:
-    with pytest.raises(ValidationError, match=f"direction is {direction}"):
+    with pytest.raises(ValidationError, match=f"since you want {direction.lower()}"):
         ItemCreate(**item(direction=direction, start_value=start, target_value=target))
 
 
@@ -146,7 +151,7 @@ def test_scenario_item_names_unique_case_insensitive(second) -> None:
 
 def test_scenario_items_are_validated_individually() -> None:
     bad = item(name="Price", direction="LESS", start_value=10, target_value=12)
-    with pytest.raises(ValidationError, match="direction is LESS"):
+    with pytest.raises(ValidationError, match="since you want less"):
         ScenarioCreate(**scenario(items=[item(), bad]))
 
 
@@ -204,6 +209,10 @@ def test_outcome_public_is_the_only_one_with_hidden_limit() -> None:
     assert "hidden_limit" in OutcomePublic.model_fields
 
 
+def test_round_public_has_the_counterpart_offer() -> None:
+    assert "counterpart_offer" in RoundPublic.model_fields
+
+
 # --- Tables, on in-memory SQLite ---
 
 
@@ -228,6 +237,7 @@ def _scenario_with_item(db: Session) -> tuple[Scenario, ScenarioItem]:
         direction=Direction.MORE,
         start_value=20000,
         target_value=24000,
+        walk_away_value=21000,
         hidden_limit=22870,
     )
     db.add(it)
@@ -279,6 +289,21 @@ def test_round_number_unique_per_attempt(db: Session) -> None:
         db.commit()
 
 
+def test_round_offer_unique_per_round_and_item(db: Session) -> None:
+    sc, it = _scenario_with_item(db)
+    attempt = Attempt(scenario_id=sc.id)
+    db.add(attempt)
+    db.commit()
+    r = Round(attempt_id=attempt.id, number=1, user_message="Hi")
+    db.add(r)
+    db.commit()
+    db.add(RoundOffer(round_id=r.id, item_id=it.id, value=20000))
+    db.commit()
+    db.add(RoundOffer(round_id=r.id, item_id=it.id, value=21000))
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+
 @pytest.mark.parametrize("number", [0, 11])
 def test_round_number_range_enforced_by_database(db: Session, number) -> None:
     sc, _ = _scenario_with_item(db)
@@ -302,6 +327,7 @@ def test_item_position_range_enforced_by_database(db: Session, position) -> None
             direction=Direction.MORE,
             start_value=0,
             target_value=10,
+            walk_away_value=0,
             hidden_limit=5,
         )
     )
@@ -315,6 +341,10 @@ def test_foreign_keys_enforced(db: Session) -> None:
         db.commit()
     db.rollback()
     db.add(AgreedValue(attempt_id=999, item_id=999, value=1))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+    db.add(RoundOffer(round_id=999, item_id=999, value=1))
     with pytest.raises(IntegrityError):
         db.commit()
 
@@ -351,7 +381,7 @@ def test_percent_up_to_100_is_accepted(direction, start, target) -> None:
     [("MORE", 0, 100.5), ("MORE", 50, 150), ("LESS", 100.5, 0), ("LESS", 150, 50)],
 )
 def test_percent_above_100_is_rejected(direction, start, target) -> None:
-    with pytest.raises(ValidationError, match="at most 100 when unit is PERCENT"):
+    with pytest.raises(ValidationError, match="can't be more than 100%"):
         ItemCreate(
             **item(
                 unit="PERCENT",

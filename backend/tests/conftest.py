@@ -33,7 +33,11 @@ def item_body(**overrides) -> dict:
         "start_value": 20000,
         "target_value": 24000,
     }
-    return body | overrides
+    body |= overrides
+    # The floor defaults to the item's own start value, which is always valid,
+    # so tests about other fields don't have to think about it.
+    body.setdefault("walk_away_value", body["start_value"])
+    return body
 
 
 def scenario_body(**overrides) -> dict:

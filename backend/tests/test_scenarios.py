@@ -81,7 +81,8 @@ def test_health(client: TestClient) -> None:
 def test_seed_has_one_scenario_per_kind(client: TestClient) -> None:
     body = client.get("/scenarios").json()
     assert [s["title"] for s in body] == [row["title"] for row in SEED_SCENARIOS]
-    assert sorted(s["kind"] for s in body) == sorted(ScenarioKind)
+    # OTHER has no seed: it needs a label of the user's own.
+    assert sorted(s["kind"] for s in body) == sorted(set(ScenarioKind) - {"OTHER"})
 
 
 def _limits(engine) -> dict[tuple[str, int], float]:
@@ -107,16 +108,22 @@ def test_seed_is_idempotent_and_reproducible(tmp_path: Path) -> None:
     second.dispose()
 
 
-def test_deleted_seed_comes_back_with_same_limits(tmp_path: Path) -> None:
+def test_deleted_example_stays_deleted_and_the_rest_keep_their_limits(
+    tmp_path: Path,
+) -> None:
+    """R6: examples go in only on first start. A deleted one does not come back
+    (it used to, by title), and the others keep their hidden limits."""
     url = f"sqlite:///{tmp_path / 'app.db'}"
     with TestClient(create_app(url)) as client:
         before = _limits(client.app.state.engine)
         middle = client.get("/scenarios").json()[1]
         assert client.delete(f"/scenarios/{middle['id']}").status_code == 204
     with TestClient(create_app(url)) as client:
-        assert _limits(client.app.state.engine) == before
         titles = [s["title"] for s in client.get("/scenarios").json()]
-        assert sorted(titles) == sorted(r["title"] for r in SEED_SCENARIOS)
+        assert middle["title"] not in titles
+        assert len(titles) == len(SEED_SCENARIOS) - 1
+        after = _limits(client.app.state.engine)
+        assert after == {k: v for k, v in before.items() if k[0] != middle["title"]}
 
 
 # --- hidden_limit never leaves the API ---
@@ -179,10 +186,15 @@ def test_create_returns_scenario_with_ordered_items(client: TestClient) -> None:
         "position",
         "name",
         "unit",
+        "unit_label",
         "direction",
         "start_value",
         "target_value",
+        "walk_away_value",
     }
+    assert data["meeting_at"] is None
+    assert data["counterpart_role"] == ""
+    assert data["counterpart_traits"] == []
 
 
 def test_create_defaults(client: TestClient) -> None:
@@ -440,7 +452,13 @@ def test_patch_rejects_nan_and_infinity(
 
 
 @pytest.mark.parametrize(
-    "body", [{"title": "Edit"}, {"difficulty": "HARD"}, {"items": [item_body()]}]
+    "body",
+    [
+        {"kind": "PURCHASE"},
+        {"difficulty": "HARD"},
+        {"items": [item_body()]},
+        {"title": "Edit", "difficulty": "HARD"},  # one locked field is enough
+    ],
 )
 def test_patch_with_attempts_is_409(client: TestClient, scenario: dict, body) -> None:
     add_attempt(client, scenario["id"])
@@ -494,4 +512,4 @@ def test_percent_target_cap(client: TestClient, value: float, status: int) -> No
     response = client.post("/scenarios", json=body)
     assert response.status_code == status
     if status == 422:
-        assert "PERCENT" in response.json()["detail"][0]["msg"]
+        assert "100%" in response.json()["detail"][0]["msg"]

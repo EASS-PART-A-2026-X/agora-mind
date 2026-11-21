@@ -3,11 +3,14 @@ from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic_core import PydanticCustomError
 from sqlmodel import Session, col, select
 
 from app.db import DbSession
 from app.limits import generate_limit
 from app.models import (
+    LOCKED_BY_ATTEMPTS,
+    Argument,
     Attempt,
     Difficulty,
     ItemCreate,
@@ -15,8 +18,10 @@ from app.models import (
     Scenario,
     ScenarioCreate,
     ScenarioItem,
+    ScenarioKind,
     ScenarioPublic,
     ScenarioUpdate,
+    check_kind_label,
 )
 
 router = APIRouter(prefix="/scenarios", tags=["scenarios"])
@@ -59,9 +64,11 @@ def build_items(
 
 
 def insert_scenario(
-    db: Session, payload: ScenarioCreate, rng: random.Random
+    db: Session, payload: ScenarioCreate, rng: random.Random, is_example: bool = False
 ) -> Scenario:
-    scenario = Scenario.model_validate(payload.model_dump(exclude={"items"}))
+    scenario = Scenario.model_validate(
+        payload.model_dump(exclude={"items"}) | {"is_example": is_example}
+    )
     db.add(scenario)
     db.flush()  # assigns scenario.id inside the same transaction
     db.add_all(build_items(scenario.id, payload.items, payload.difficulty, rng))
@@ -114,6 +121,34 @@ def reject_if_attempted(db: Session, scenario_id: int, action: str) -> None:
         )
 
 
+def _kind_label_after_update(scenario: Scenario, payload: ScenarioUpdate) -> str:
+    """The kind_label the scenario will have, checked against its new kind.
+
+    Changing the kind away from OTHER without sending a label clears it.
+    A mismatch is a 422 at ["body", "kind_label"], like ScenarioCreate's.
+    """
+    kind = payload.kind or ScenarioKind(scenario.kind)
+    if "kind_label" in payload.model_fields_set:
+        label = payload.kind_label or ""
+    elif payload.kind is not None and kind is not ScenarioKind.OTHER:
+        label = ""
+    else:
+        label = scenario.kind_label
+    try:
+        return check_kind_label(kind, label)
+    except PydanticCustomError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            [
+                {
+                    "loc": ["body", "kind_label"],
+                    "msg": error.message(),
+                    "type": error.type,
+                }
+            ],
+        ) from None
+
+
 # --- routes ---
 
 
@@ -147,9 +182,16 @@ def update_scenario(
     scenario_id: int, payload: ScenarioUpdate, db: DbSession, rng: Rng
 ) -> ScenarioPublic:
     scenario = get_scenario_or_404(db, scenario_id)
-    reject_if_attempted(db, scenario_id, "edited")
+    # The body is checked first: a label that doesn't fit the kind is a 422 even
+    # when the scenario has attempts.
+    kind_label = _kind_label_after_update(scenario, payload)
+    # Title, context, meeting time and who the counterpart is may change at any
+    # time; kind, difficulty and items would change what past attempts meant.
+    if payload.model_fields_set & LOCKED_BY_ATTEMPTS:
+        reject_if_attempted(db, scenario_id, "edited")
 
     changes = payload.model_dump(exclude_unset=True, exclude={"items"})
+    changes["kind_label"] = kind_label
     scenario.sqlmodel_update(changes)
     db.add(scenario)
 
@@ -181,6 +223,10 @@ def delete_scenario(scenario_id: int, db: DbSession) -> None:
     reject_if_attempted(db, scenario_id, "deleted")
     for item in _items_of(db, [scenario_id]):
         db.delete(item)
-    db.flush()  # items go first, so the foreign key is never violated
+    for argument in db.exec(
+        select(Argument).where(Argument.scenario_id == scenario_id)
+    ).all():
+        db.delete(argument)
+    db.flush()  # items and arguments go first, so foreign keys are never violated
     db.delete(scenario)
     db.commit()

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, Request
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
@@ -35,6 +35,55 @@ def make_engine(database_url: str) -> Engine:
             dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     return engine
+
+
+# Columns added after the first release. create_all() makes new tables but never
+# adds a column to an existing one, so an older database gets them here.
+# (table, column, SQL type and default, statement that fills existing rows)
+ADDED_COLUMNS: list[tuple[str, str, str, str | None]] = [
+    (
+        "scenario_items",
+        "walk_away_value",
+        "FLOAT NOT NULL DEFAULT 0",
+        # The floor of an older item is its start value: any deal it allowed
+        # before still counts as at or above the floor.
+        "UPDATE scenario_items SET walk_away_value = start_value",
+    ),
+    ("scenarios", "meeting_at", "DATETIME", None),
+    ("scenarios", "counterpart_role", "VARCHAR(80) NOT NULL DEFAULT ''", None),
+    ("scenarios", "counterpart_traits", "JSON NOT NULL DEFAULT '[]'", None),
+    ("scenarios", "kind_label", "VARCHAR(30) NOT NULL DEFAULT ''", None),
+    ("scenario_items", "unit_label", "VARCHAR(20) NOT NULL DEFAULT ''", None),
+    (
+        "scenarios",
+        "is_example",
+        "BOOLEAN NOT NULL DEFAULT 0",
+        # Before this column, the seeds were the only examples and were kept
+        # by title, so this one-time upgrade marks them by title. From now on
+        # the flag is set only when examples are added to an empty database.
+        "UPDATE scenarios SET is_example = 1 WHERE title IN "
+        "('Annual salary review', 'Buying a used car', 'Website redesign quote')",
+    ),
+]
+
+
+def upgrade_schema(engine: Engine) -> list[str]:
+    """Add missing columns to an older database. Returns "table.column" added."""
+    added: list[str] = []
+    with engine.begin() as conn:
+        inspector = inspect(conn)
+        tables = set(inspector.get_table_names())
+        for table, column, sql_type, fill in ADDED_COLUMNS:
+            if table not in tables:
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table)}
+            if column in existing:
+                continue
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))
+            if fill:
+                conn.execute(text(fill))
+            added.append(f"{table}.{column}")
+    return added
 
 
 def get_session(request: Request) -> Iterator[Session]:

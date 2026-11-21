@@ -6,8 +6,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlmodel import SQLModel
 
-from app.db import get_database_url, make_engine
-from app.routers import attempts, scenarios
+from app.db import get_database_url, make_engine, upgrade_schema
+from app.routers import (
+    arguments,
+    attempts,
+    items,
+    labels,
+    profile,
+    scenarios,
+    summary,
+)
 from app.seed import seed_scenarios
 
 
@@ -18,6 +26,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = make_engine(database_url or get_database_url())
         SQLModel.metadata.create_all(engine)
+        upgrade_schema(engine)
         seed_scenarios(engine)
         app.state.engine = engine
         yield
@@ -26,6 +35,11 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app = FastAPI(title="socratic-mind backend", version="0.1.0", lifespan=lifespan)
     app.include_router(scenarios.router)
     app.include_router(attempts.router)
+    app.include_router(arguments.router)
+    app.include_router(summary.router)
+    app.include_router(items.router)
+    app.include_router(labels.router)
+    app.include_router(profile.router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(

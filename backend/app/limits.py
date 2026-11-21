@@ -11,6 +11,7 @@ UNIT_STEPS: dict[Unit, float] = {
     Unit.HOURS: 0.5,
     Unit.PERCENT: 0.5,
     Unit.COUNT: 1.0,
+    Unit.CUSTOM: 1.0,
 }
 
 # Fraction of the start-to-target distance the counterpart will concede at most.
