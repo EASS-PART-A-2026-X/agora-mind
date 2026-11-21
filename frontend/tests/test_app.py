@@ -69,7 +69,7 @@ def test_sidebar_shows_ready_steps_from_the_summary(backend) -> None:
     assert not at.exception
     assert has_text(at, "no date · 3 of 4 ready")
     assert has_text(
-        at, "Practice counterpart: scripted replies. It doesn't read your message yet."
+        at, "Practice mode: offers change on a preset schedule."
     )
 
 
@@ -407,7 +407,7 @@ def test_arguments_are_pills_lead_first_and_send_their_text(chat, mock) -> None:
     )
     at = run_app(attempt=12)
     pills = at.button_group(key="argument_pick_12_2")
-    assert pills.label == "Your arguments:"
+    assert pills.label == "Send one of your arguments"
     assert [p.replace("\\", "") for p in pills.options] == [
         "Led the hosting migration.",
         "Mentored two new hires.",
@@ -1197,12 +1197,17 @@ def test_an_empty_display_name_is_said_in_words(backend, mock) -> None:
     assert has_text(at, "Display name: String should have at least 1 character.")
 
 
-def test_the_x_removes_that_picture(backend) -> None:
+def test_removing_a_picture_requires_confirmation(backend) -> None:
     backend.profile = {**backend.profile, "avatar": "image:3"}
     backend.images = {3: REAL_PNG}
     at = run_app()
     at.button(key="profile_remove_3").click().run()
     assert not at.exception
+    assert backend.delete_image.call_count == 0
+    next(b for b in at.button if b.label == "Keep picture").click().run()
+    assert backend.delete_image.call_count == 0
+    at.button(key="profile_remove_3").click().run()
+    next(b for b in at.button if b.label == "Remove picture").click().run()
     assert backend.delete_image.call_count == 1
     assert has_text(at, "Your picture was removed.")
     assert not [b for b in tiles(at) if b.key == "profile_pick_image-3"]
@@ -1837,7 +1842,9 @@ NOTE = (
 def test_the_practice_note_before_and_after_the_first_message(backend) -> None:
     backend.attempts = [attempt(12, [])]
     at = run_app(attempt=12)
-    assert [i.value for i in at.info] == [NOTE]
+    assert [i.value for i in at.info] == [
+        "Send your first message below to start the negotiation."
+    ]
     backend.attempts = [attempt(12, [round_(201, 12, 1, "Hello.")])]
     at = run_app(attempt=12)
     assert not [i for i in at.info if i.value == NOTE]
@@ -2108,7 +2115,15 @@ def test_argument_priorities_are_main_and_backup_points(backend) -> None:
     priority = at.button_group(key="new_argument_priority_4")
     assert [shown(o) for o in priority.options] == ["Main point", "Backup point"]
     assert priority.value == "BACKUP"
-    assert has_text(at, "Main points come first in your quick replies.")
+    assert has_text(
+        at, "Main points appear first in practice. Keep backup points for later."
+    )
+    assert at.button(key="add_argument_4").proto.disabled
+    at.text_area(key="new_argument_text_4").set_value("Draft").run()
+    next(b for b in at.button if b.label == "Discard draft").click().run()
+    assert not at.button(key="add_argument_4").proto.disabled
+    at.button(key="add_argument_4").click().run()
+    assert at.text_area(key="new_argument_text_4").value == ""
 
 
 def test_sidebar_and_overview_keep_the_backends_newest_first_order(backend) -> None:
@@ -2136,7 +2151,7 @@ def test_the_track_strip_shows_offer_and_change_then_the_legend(chat) -> None:
     order = [
         index_of(at, "Monthly salary 18,380"),
         index_of(at, "Reply 2."),
-        index_of(at, "Not sure what to say? Try one:"),
+        index_of(at, "Send a suggested reply"),
         index_of(at, "Done talking?"),
     ]
     assert order == sorted(order), texts(at)
@@ -2145,7 +2160,7 @@ def test_the_track_strip_shows_offer_and_change_then_the_legend(chat) -> None:
 def test_the_strip_before_the_first_round(backend) -> None:
     backend.attempts = [attempt(12, [])]
     at = run_app(attempt=12)
-    assert has_text(at, "No offer yet. Send your first message.")
+    assert has_text(at, "Send your first message below to start the negotiation.")
     assert not [c for c in captions(at) if c.startswith("● their offer")]
 
 
@@ -2154,3 +2169,29 @@ def test_round_one_shows_no_change_in_the_strip(backend) -> None:
     at = run_app(attempt=12)
     strip = [shown(uncolor(m.value)) for m in at.main.markdown]
     assert "Monthly salary 18,000" in strip
+
+
+def test_salary_chat_shows_the_target_and_hides_a_sent_range_question(backend, mock):
+    salary = {
+        **SALARY,
+        "start_value": 20000,
+        "target_value": 25000,
+        "walk_away_value": 23000,
+    }
+    backend.scenarios = [{**SCENARIO, "items": [salary, VACATION]}]
+    sent = "Before we go further, what range do you have in mind?"
+    rnd = round_(201, 12, 1, sent, (20000, 12))
+    backend.attempts = [attempt(12, [rnd])]
+    post = mock.post("/attempts/12/rounds").respond(201, json=rnd)
+    at = run_app(attempt=12)
+
+    assert has_text(at, "Monthly salary · Starting value 20,000 · Your target 25,000")
+    assert has_text(at, "Their latest offer")
+    tactics = at.button_group(key="tactic_12_1")
+    assert "Ask for their range" not in tactics.options
+    tactics.set_value("Ask for my target").run()
+    assert body(post) == {
+        "user_message": (
+            "Could we agree on Monthly salary of 25,000, Vacation days of 18 days?"
+        )
+    }

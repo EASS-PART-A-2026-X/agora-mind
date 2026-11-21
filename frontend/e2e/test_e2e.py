@@ -1,4 +1,4 @@
-"""One negotiation flow through the real app in a real browser.
+"""Negotiation and profile flows through the real app in a real browser.
 
 It runs only against the e2e stack, which has a throwaway database and its own
 ports, so test data never reaches your negotiations. From the repo root:
@@ -15,6 +15,7 @@ are the UI contract in CLAUDE.md. Waiting is done by web-first expect() only: no
 
 import re
 import uuid
+from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
@@ -82,6 +83,7 @@ def add_argument(page: Page, words: str, lead: bool) -> None:
     button(page, "Add argument").click()
     form = page.get_by_test_id("stForm").filter(has=page.get_by_label("Your argument"))
     expect(form.get_by_label("Your argument")).to_be_visible()
+    expect(button(page, "Add argument")).to_be_disabled()
     form.get_by_label("Your argument").fill(words)
     if lead:
         form.get_by_role("radio", name="Main point", exact=True).click()
@@ -195,13 +197,12 @@ def test_negotiation_round_trip(page: Page) -> None:
     expect(steps.get_by_text("1 of 4 ready")).to_be_visible()  # arguments: done
 
     # 5. Practise: one argument pill, one typed message.
-    button(page, "Start practising").click()
+    button(page, "Start practice chat").click()
     expect(text(page, f"Try 1 · with {COUNTERPART} · Hard")).to_be_visible()
-    note = (
-        "Like a real conversation, what you say stays said. Want to try another "
-        "way? Branch from any of your messages afterwards."
-    )
-    expect(page.get_by_test_id("stAlert").get_by_text(note)).to_be_visible()
+    expect(
+        text(page, "Send your first message below to start the negotiation.")
+    ).to_be_visible()
+    expect(pill(page, "Ask for my target")).to_be_visible()
     pill(page, LEAD).click()
     expect(text(page, "Round 2")).to_be_visible()
     reply = page.get_by_placeholder(f"Your reply to {COUNTERPART}…")
@@ -212,11 +213,15 @@ def test_negotiation_round_trip(page: Page) -> None:
 
     # 6. Reload: the conversation comes from the backend, not the browser.
     page.reload()
-    # The main point shows twice: in your sent bubble and as its pill.
-    expect(text(page, LEAD)).to_have_count(2)
+    expect(text(page, LEAD)).to_have_count(1)
+    expect(pill(page, LEAD)).to_have_count(0)
     expect(text(page, TYPED)).to_be_visible()
     expect(
-        text(page, "Thanks for raising this. Where I stand today: Day rate 1,100.")
+        text(
+            page,
+            "My starting offer is Day rate 1,100. "
+            "What change are you proposing, and why?",
+        )
     ).to_be_visible()
 
     # 7. Branch from round 1 with a different answer: Try 2 opens.
@@ -273,3 +278,38 @@ def test_negotiation_round_trip(page: Page) -> None:
     button(page, "Delete negotiation").click()
     expect(text(page, f"Deleted “{title}”.")).to_be_visible()
     expect(sidebar.get_by_role("button", name=title, exact=True)).to_have_count(0)
+
+
+def test_profile_picture_upload_and_confirmation(page: Page) -> None:
+    page.set_viewport_size({"width": 800, "height": 800})
+    page.goto("/")
+    profile = page.locator(".st-key-profile_menu").get_by_role("button")
+    profile.click()
+    grid = page.locator(".st-key-profile-tiles")
+    upload = grid.get_by_test_id("stFileUploaderDropzone").locator("button")
+    expect(upload).to_be_visible()
+    assert upload.evaluate("""button => {
+        const plus = getComputedStyle(button, '::after');
+        return plus.position === 'absolute' && plus.top === '0px'
+            && plus.left === '0px' && plus.marginLeft === plus.marginRight
+            && Math.abs(button.clientWidth - button.clientHeight) <= 1;
+    }""")
+    assert grid.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+    picture = Path(__file__).resolve().parents[1] / "static/avatars/preset-1.png"
+    grid.locator('input[type="file"]').set_input_files(picture)
+    expect(text(page, "Picture added.")).to_be_visible()
+    if not grid.is_visible():
+        profile.click()
+    remove = grid.get_by_role("button", name=re.compile(r"^Remove your picture ")).last
+    expect(remove).to_be_visible()
+    remove.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Keep picture").click()
+    expect(dialog).to_have_count(0)
+    if not grid.is_visible():
+        profile.click()
+    expect(remove).to_be_visible()
+    remove.click()
+    dialog.get_by_role("button", name="Remove picture", exact=True).click()
+    expect(text(page, "Your picture was removed.")).to_be_visible()

@@ -14,7 +14,7 @@ import api
 
 # --- words (CLAUDE.md, UI contract) ---
 
-FOOTER = "Practice counterpart: scripted replies. It doesn't read your message yet."
+FOOTER = "Practice mode: offers change on a preset schedule."
 NO_SCENARIOS = "No negotiations yet. Start with New negotiation."
 NO_TRIES = "No tries yet. Start practising to make your first one."
 NO_ARGUMENTS = (
@@ -58,8 +58,6 @@ PRIORITY_BADGE = {"LEAD": "green", "BACKUP": "violet"}
 
 TACTICS = {
     "Ask for their range": "Before we go further, what range do you have in mind?",
-    "Anchor with a reason": "Given what I bring to this, I'm aiming for my target, "
-    "and I can explain why it's fair.",
     "Propose a trade": "If you can move on this, I can be flexible on something "
     "that matters to you.",
     "Ask what would make it possible": "What would need to happen for you to say "
@@ -139,7 +137,7 @@ CSS = """
   width: 32px !important; height: 32px !important; max-height: none !important;
   border-radius: 50%;
 }
-.st-key-profile-tiles { flex-wrap: wrap; gap: 0.4rem; }
+.st-key-profile-tiles { flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 [class*="st-key-tile-"] { position: relative; width: 52px !important; }
 [class*="st-key-profile_pick_"] button {
   width: 52px; height: 52px; min-height: 0; padding: 4px; border-radius: 999px;
@@ -168,7 +166,7 @@ CSS = """
 .st-key-tile-add [data-testid="stFileUploader"] section,
 .st-key-tile-add [data-testid="stFileUploaderDropzone"] {
   width: 52px; height: 52px; min-height: 0; padding: 0; border-radius: 999px;
-  border: 2px dashed #A79FC0; background: #FFFDFB; display: flex;
+  background: #FFFDFB; display: flex;
   align-items: center; justify-content: center; overflow: hidden;
 }
 .st-key-tile-add [data-testid="stFileUploaderDropzoneInstructions"],
@@ -176,11 +174,15 @@ CSS = """
 .st-key-tile-add [data-testid="stFileUploaderDropzone"] svg { display: none; }
 .st-key-tile-add [data-testid="stFileUploaderDropzone"] button {
   position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0;
-  border: none; background: transparent; color: transparent; padding: 0;
+  border: 2px dashed #A79FC0; border-radius: 50%;
+  background: transparent; color: transparent; padding: 0;
   font-size: 0;
 }
 .st-key-tile-add [data-testid="stFileUploaderDropzone"] button::after {
-  content: "+"; color: #5B4A9A; font-size: 1.6rem; line-height: 1;
+  content: ""; position: absolute; inset: 0; margin: auto;
+  width: 16px; height: 16px;
+  background: linear-gradient(#5B4A9A, #5B4A9A) center / 16px 2px no-repeat,
+              linear-gradient(#5B4A9A, #5B4A9A) center / 2px 16px no-repeat;
 }
 .st-key-tile-add [data-testid="stFileUploaderDropzone"] button:focus-visible {
   outline: 3px solid #5B4A9A; outline-offset: 2px; border-radius: 999px;
@@ -259,7 +261,8 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
 }
 [data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"],
 [data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"] img {
-  width: 40px; height: 40px; min-width: 40px; border-radius: 0; background: none;
+  width: 40px; height: 40px; min-width: 40px; border-radius: 50%;
+  background: none; object-fit: cover; -webkit-user-drag: none;
 }
 [data-testid="stChatMessage"]:has([class*="st-key-you-"]) {
   flex-direction: row-reverse;
@@ -280,18 +283,8 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
   outline: 3px solid #5B4A9A; outline-offset: 2px;
 }
 [class*="st-key-practise_now_"] { position: relative; z-index: 2; }
-.st-key-quick-replies {
-  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
-  padding-bottom: 0.3rem; scrollbar-width: thin;
-}
-.st-key-quick-replies > div,
-.st-key-quick-replies [data-testid="stElementContainer"],
-.st-key-quick-replies [data-testid="stButtonGroup"] {
-  flex: none; width: max-content !important; max-width: none !important;
-}
-.st-key-quick-replies [data-testid="stButtonGroup"] > div,
-.st-key-quick-replies [role="radiogroup"] { flex-wrap: nowrap; }
-.st-key-quick-replies button { white-space: nowrap; }
+.st-key-quick-replies [role="radiogroup"] { flex-wrap: wrap; }
+.st-key-quick-replies [role="radio"] { white-space: normal; overflow-wrap: anywhere; }
 .st-key-on-the-table {
   border-top: 1px solid #E6DFEE; padding-top: 0.5rem; gap: 0.6rem;
 }
@@ -773,8 +766,24 @@ def remove_picture(image_id: int) -> None:
     """The × on an uploaded tile: DELETE /profile/images/{id}."""
     if delete(api.delete_profile_image, image_id):
         st.session_state.get("pictures", {}).pop(image_id, None)
+        clear_picture_removal()
         st.session_state["notice"] = "Your picture was removed."
         st.rerun()
+
+
+def clear_picture_removal() -> None:
+    st.session_state.pop("picture_to_remove", None)
+
+
+@st.dialog("Remove profile picture?", on_dismiss=clear_picture_removal)
+def confirm_picture_removal(image_id: int, label: str) -> None:
+    st.write(f"Remove {label.lower()} from your profile pictures?")
+    cancel, confirm = st.columns(2)
+    if cancel.button("Keep picture", width="stretch"):
+        clear_picture_removal()
+        st.rerun()
+    if confirm.button("Remove picture", type="primary", width="stretch"):
+        remove_picture(image_id)
 
 
 def profile_menu(profile: api.Profile, images: list[api.ProfileImage]) -> None:
@@ -793,7 +802,12 @@ def profile_menu(profile: api.Profile, images: list[api.ProfileImage]) -> None:
             st.error(plain(problem))
         st.markdown("Picture")
         chosen = api.AVATAR_PRESETS.get(profile["avatar"], "")
-        with st.container(key="profile-tiles", horizontal=True, gap="small"):
+        with st.container(
+            key="profile-tiles",
+            horizontal=True,
+            horizontal_alignment="center",
+            gap="small",
+        ):
             for option, avatar, alt in picture_options(images):
                 if avatar == profile["avatar"]:
                     chosen = alt
@@ -812,7 +826,7 @@ def profile_menu(profile: api.Profile, images: list[api.ProfileImage]) -> None:
                         key=f"profile_remove_{image_id}",
                         type="tertiary",
                     ):
-                        remove_picture(image_id)
+                        st.session_state["picture_to_remove"] = (image_id, alt)
             with st.container(key="tile-add", width="content"):
                 key = f"profile_upload_{st.session_state.get('upload_round', 0)}"
                 st.file_uploader(
@@ -826,6 +840,8 @@ def profile_menu(profile: api.Profile, images: list[api.ProfileImage]) -> None:
                 )
         if chosen:
             st.caption(f"Picture: {chosen}")
+    if pending := st.session_state.get("picture_to_remove"):
+        confirm_picture_removal(*pending)
 
 
 def draft_title(draft: dict) -> str:
@@ -2369,8 +2385,9 @@ def edit_dialog(scenario: api.Scenario, locked: bool) -> None:
 
 def priority_pills(key: str, default: str) -> str:
     picked = st.pills(
-        "Priority",
+        "When to use it",
         list(PRIORITY_LABELS),
+        help="Lead with main points. Use backup points if you need more support.",
         default=default,
         required=True,
         format_func=PRIORITY_LABELS.get,
@@ -2383,12 +2400,15 @@ def new_argument_form(sid: int) -> None:
     with st.form(f"new_argument_{sid}"):
         text = st.text_area("Your argument", key=f"new_argument_text_{sid}")
         priority = priority_pills(f"new_argument_priority_{sid}", "BACKUP")
-        st.caption("Main points come first in your quick replies.")
-        if st.form_submit_button("Save", type="primary"):
+        save, discard = st.columns(2)
+        if save.form_submit_button("Save", type="primary", width="stretch"):
             hint = "Fix it and press Save again."
             if write(api.create_argument, sid, text, priority, hint=hint) is not None:
                 st.session_state[f"adding_{sid}"] = False
                 open_screen("Argument added.", scenario=sid)
+        if discard.form_submit_button("Discard draft", width="stretch"):
+            st.session_state[f"adding_{sid}"] = False
+            st.rerun()
 
 
 def argument_row(sid: int, argument: api.Argument) -> None:
@@ -2442,15 +2462,19 @@ def arguments_card(sid: int, arguments: list[api.Argument]) -> None:
         head, add = st.columns([2.4, 1.6], vertical_alignment="center")
         with head:
             st.subheader("Your arguments")
-            st.caption("They show up as quick replies while you practise.")
-        if add.button(
+            st.caption(
+                "Main points appear first in practice. Keep backup points for later."
+            )
+        add.button(
             "Add argument",
             icon=":material/add:",
             key=f"add_argument_{sid}",
+            disabled=bool(st.session_state.get(f"adding_{sid}")),
             type="primary",
             width="stretch",
-        ):
-            st.session_state[f"adding_{sid}"] = True
+            on_click=st.session_state.update,
+            kwargs={f"adding_{sid}": True},
+        )
         if st.session_state.get(f"adding_{sid}"):
             new_argument_form(sid)
         if not arguments:
@@ -2469,7 +2493,12 @@ def numbers_card(scenario: api.Scenario) -> None:
             cols = st.columns(3)
             for col, label, field, key in (
                 (cols[0], "Now", "start_value", f"num-now-{iid}"),
-                (cols[1], "Your floor", "walk_away_value", f"num-floor-{iid}"),
+                (
+                    cols[1],
+                    "Your walk-away point",
+                    "walk_away_value",
+                    f"num-floor-{iid}",
+                ),
                 (cols[2], "Target", "target_value", f"numt-target-{iid}"),
             ):
                 with col:
@@ -2493,7 +2522,16 @@ def other_side_card(scenario: api.Scenario) -> None:
         with st.container(key=f"label-other-{sid}"):
             st.markdown("The other side")
         mono_col, name_col = st.columns([1, 4], vertical_alignment="center")
-        with mono_col, st.container(key=f"monogram-{sid}", width=46, height=46):
+        with (
+            mono_col,
+            st.container(
+                key=f"monogram-{sid}",
+                horizontal=True,
+                horizontal_alignment="center",
+                vertical_alignment="center",
+                width=46,
+            ),
+        ):
             st.markdown(plain(scenario["counterpart"][:1].upper()))
         with name_col:
             st.markdown(f"**{plain(first_upper(scenario['counterpart']))}**")
@@ -2503,10 +2541,6 @@ def other_side_card(scenario: api.Scenario) -> None:
             with st.container(horizontal=True):
                 for n, trait in enumerate(scenario["counterpart_traits"]):
                     st.badge(plain(trait), color="violet" if n % 2 == 0 else "orange")
-        st.caption(
-            "The AI counterpart will play them this way (EX3). "
-            "The scripted one ignores it."
-        )
 
 
 def try_chip_label(attempt: api.Attempt, number: int, rows) -> str:
@@ -2650,12 +2684,14 @@ def room_screen(sid: int) -> None:
             )
         )
     if start.button(
-        "Start practising",
+        "Start practice chat",
+        width="stretch",
         icon=":material/arrow_forward:",
         key=f"start_{sid}",
         type="primary",
     ):
         start_try(sid)
+    start.caption("Send your first message to open the negotiation.")
     if st.session_state.get(f"edit_open_{sid}"):
         edit_dialog(scenario, locked=summary["tries"] > 0)
 
@@ -2719,9 +2755,8 @@ def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
     by_item = offers_by_item(attempt)
     items = scenario["items"]
     with st.container(border=True, key="track"):
-        if not attempt["rounds"]:
-            st.markdown("No offer yet. Send your first message.")
-        else:
+        if attempt["rounds"]:
+            st.markdown("**Their latest offer**")
             for column, item in zip(st.columns(len(items)), items, strict=True):
                 values = [o["value"] for o in by_item.get(item["id"], [])]
                 if not values:
@@ -2737,6 +2772,16 @@ def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
                 with column:
                     st.markdown(line)
                     st.html(offer_bar(item, values, height=18))
+        for item in items:
+            unit = unit_of(item)
+            current = fmt_value(item["start_value"], unit)
+            target = fmt_value(item["target_value"], unit)
+            st.caption(
+                plain(
+                    f"{item['name']} · Starting value {current} · Your target {target}"
+                )
+            )
+        if attempt["rounds"]:
             st.caption(TRACK_LEGEND)
         with st.container(key="track-details"), st.expander("Show the track"):
             track_card(attempt, scenario)
@@ -2881,6 +2926,7 @@ def conversation(attempt: api.Attempt, scenario: api.Scenario, try_number: int):
             st.caption(f"Round {rnd['number']}")
         with st.chat_message("user", avatar=USER_AVATAR):
             with st.container(key=f"you-{rid}"):
+                st.caption("You")
                 st.markdown(plain(rnd["user_message"]))
             with st.container(
                 key=f"branchrow-{rid}", horizontal=True, horizontal_alignment="right"
@@ -2981,29 +3027,45 @@ def queue_message(key: str, messages) -> None:
         st.session_state[key] = None
 
 
-def quick_replies(attempt: api.Attempt, arguments: list[api.Argument]) -> None:
-    """Arguments and tactics in one row that scrolls sideways; a pick sends."""
+def quick_replies(
+    attempt: api.Attempt, scenario: api.Scenario, arguments: list[api.Argument]
+) -> None:
+    """Offer each unused suggestion in the current conversation."""
     aid, used = attempt["id"], attempt["rounds_used"]
-    with st.container(key="quick-replies", horizontal=True, gap="medium"):
-        if arguments:
-            texts = [a["text"] for a in arguments]  # the backend's order
+    sent = {rnd["user_message"].strip().casefold() for rnd in attempt["rounds"]}
+    texts = [a["text"] for a in arguments if a["text"].strip().casefold() not in sent]
+    targets = ", ".join(
+        f"{item['name']} of {fmt_value(item['target_value'], unit_of(item))}"
+        for item in scenario["items"]
+    )
+    tactics = {
+        "Ask for my target": f"Could we agree on {targets}?",
+        **TACTICS,
+    }
+    tactics = {
+        label: msg for label, msg in tactics.items() if msg.casefold() not in sent
+    }
+
+    with st.container(key="quick-replies"):
+        if texts:
             key = f"argument_pick_{aid}_{used}"
             st.pills(
-                "Your arguments:",
+                "Send one of your arguments",
                 list(range(len(texts))),
                 format_func=lambda n: plain(texts[n]),
                 key=key,
                 on_change=queue_message,
                 args=(key, texts),
             )
-        key = f"tactic_{aid}_{used}"
-        st.pills(
-            "Not sure what to say? Try one:",
-            list(TACTICS),
-            key=key,
-            on_change=queue_message,
-            args=(key, TACTICS),
-        )
+        if tactics:
+            key = f"tactic_{aid}_{used}"
+            st.pills(
+                "Send a suggested reply" if used else "Start with a suggested message",
+                list(tactics),
+                key=key,
+                on_change=queue_message,
+                args=(key, tactics),
+            )
 
 
 def setup_tip(attempt: api.Attempt) -> None:
@@ -3025,7 +3087,10 @@ def chat_screen(attempt, scenario, arguments, try_number: int) -> None:
         if attempt["rounds"]:
             st.caption(PRACTICE_NOTE)
         else:
-            st.info(PRACTICE_NOTE, icon=":material/forum:")
+            st.info(
+                "Send your first message below to start the negotiation.",
+                icon=":material/forum:",
+            )
     track_strip(attempt, scenario)
     setup_tip(attempt)
     conversation(attempt, scenario, try_number)
@@ -3034,7 +3099,7 @@ def chat_screen(attempt, scenario, arguments, try_number: int) -> None:
     if full:
         st.info(TEN_ROUNDS)
     else:
-        quick_replies(attempt, arguments)
+        quick_replies(attempt, scenario, arguments)
     on_the_table(attempt)
     if full:
         unsent_area(aid)
@@ -3079,6 +3144,9 @@ def revealed_card(rows, parent_rows, parent_number) -> None:
     with st.container(border=True, key="revealed"):
         with st.container(key="label-revealed"):
             st.markdown("Revealed: where their line was")
+        st.caption(
+            "Their line is the best deal the other side could offer in this practice."
+        )
         for row in rows:
             unit = unit_of(row)
             start, target = row["start_value"], row["target_value"]

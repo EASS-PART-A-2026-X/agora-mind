@@ -183,6 +183,7 @@ def _scripted_round(
         number,
         at_limit=all(value == item.hidden_limit for item, value in offers),
         counterpart=scenario.counterpart,
+        user_message=user_message,
         offers_text=format_offers(
             [(i.name, i.unit, v, i.unit_label) for i, v in offers]
         ),
