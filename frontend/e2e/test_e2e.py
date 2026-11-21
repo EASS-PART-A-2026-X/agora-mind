@@ -313,3 +313,31 @@ def test_profile_picture_upload_and_confirmation(page: Page) -> None:
     remove.click()
     dialog.get_by_role("button", name="Remove picture", exact=True).click()
     expect(text(page, "Your picture was removed.")).to_be_visible()
+
+
+def test_appearance_changes_home_and_survives_navigation(page: Page) -> None:
+    page.goto("/")
+    hero = page.locator(".st-key-overview-header")
+    app = page.locator(".stApp")
+    expect(hero).to_have_css("background-image", re.compile(r"court\.webp"))
+    appearance = button(page, "Appearance")
+    appearance.click()
+    pill(page, "Dark").click()
+    expect(app).to_have_css("background-color", "rgb(37, 33, 57)")
+    expect(hero).to_have_css("background-image", re.compile(r"cafe\.webp"))
+    expect(app).to_have_css("background-image", re.compile("radial-gradient"))
+    brand = page.locator(".st-key-logo").get_by_text("socratic-mind", exact=True)
+    expect(brand).to_have_css("color", "rgb(245, 239, 252)")
+
+    modes = page.get_by_role("radiogroup", name="Color mode")
+    expect(modes.get_by_role("radio")).to_have_count(2)
+    expect(page.get_by_text("Home background", exact=True)).to_have_count(0)
+    pill(page, "Light").click()
+    expect(app).to_have_css("background-color", "rgb(244, 232, 216)")
+    page.get_by_test_id("stSidebar").get_by_role(
+        "button", name="Annual salary review"
+    ).click()
+    expect(page).to_have_url(re.compile(r"theme=light"))
+    button(page, "Overview").click()
+    page.reload()
+    expect(hero).to_have_css("background-image", re.compile(r"court\.webp"))

@@ -9,14 +9,11 @@ headless = true
 address = "localhost"       # only this machine; the Dockerfile overrides it
 enableStaticServing = true  # serves static/ at app/static/ (the fonts)
 
-# Warm and inviting, calm, editorial (CLAUDE.md, Design). Text contrast (WCAG),
-# measured: ink on cream 13.2; muted on cream 5.5, on peach 4.9; purple on cream
-# 6.6, on lavender 6.0; white on purple 7.3; green on cream 4.9, on its badge
-# background 4.78; rust on cream 5.3, on peach (its badge) 4.66.
+# Warm cream surfaces with plum text, violet actions and rust warnings.
 [theme]
 base = "light"
-backgroundColor = "#F7F3EE"           # cream
-secondaryBackgroundColor = "#FFFDFB"  # surface: inputs, cards
+backgroundColor = "#F4E8D8"           # cream
+secondaryBackgroundColor = "#FAEFDF"  # surface: inputs, cards
 textColor = "#2A2540"                 # ink
 primaryColor = "#5B4A9A"              # purple, the only accent
 linkColor = "#5B4A9A"
@@ -78,5 +75,5 @@ weight = 600
 style = "normal"
 
 [theme.sidebar]
-backgroundColor = "#FFFDFB"           # surface
+backgroundColor = "#FAEFDF"           # surface
 secondaryBackgroundColor = "#F4F0FA"  # lavender row

@@ -1870,8 +1870,7 @@ def popover_labels(at) -> list[str]:
 def test_the_profile_row_shows_the_avatar_and_name(backend) -> None:
     backend.profile = {**backend.profile, "display_name": "Roni", "avatar": "preset-2"}
     at = run_app()
-    [label] = popover_labels(at)
-    assert label == "![](/app/static/avatars/preset-2.png) Roni"
+    assert "![](/app/static/avatars/preset-2.png) Roni" in popover_labels(at)
     assert not has_text(at, "Your profile")
 
 
@@ -2195,3 +2194,28 @@ def test_salary_chat_shows_the_target_and_hides_a_sent_range_question(backend, m
             "Could we agree on Monthly salary of 25,000, Vacation days of 18 days?"
         )
     }
+
+
+def test_latest_offer_uses_each_items_direction_and_target(backend) -> None:
+    fee = {
+        **VACATION,
+        "name": "Fee",
+        "direction": "LESS",
+        "start_value": 12,
+        "target_value": 8,
+        "walk_away_value": 10,
+    }
+    backend.scenarios = [{**SCENARIO, "items": [SALARY, fee]}]
+    rounds = [
+        round_(201, 12, 1, "Opening.", (21000, 10)),
+        round_(202, 12, 2, "Counteroffer.", (20000, 8)),
+    ]
+    rounds[-1]["counterpart_offer"][1]["above_floor"] = True
+    backend.attempts = [attempt(12, rounds)]
+    at = run_app(attempt=12)
+    assert not at.exception
+    for label in (
+        "Within your range", "Target reached", "Offer improved", "Offer got worse"
+    ):
+        assert has_text(at, label)
+    assert any("2 of 10 rounds used" in value for value in htmls(at))

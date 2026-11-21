@@ -87,10 +87,24 @@ VERDICT_ICONS = {
 PURPLE, GREEN, INK, MUTED = "#5B4A9A", "#3D7556", "#2A2540", "#655F73"
 TRACK, FILL, ROOM = "#ECE6F4", "#C9BFE6", "#CFE3D5"
 
+MODE_BACKGROUNDS = {"light": "court.webp", "dark": "cafe.webp"}
+
 # Only what the theme in .streamlit/config.toml cannot do. One static string;
 # selectors are data-testid attributes or st-key-* classes only.
 CSS = """
 <style>
+.stApp {
+  --wash-violet: #E6D6EA;
+  --wash-blue: #E8DDD5;
+  --wash-peach: #F2CDB0;
+  --wash-ink: #72558E0A;
+  background-image:
+    repeating-linear-gradient(123deg, transparent 0 10px, var(--wash-ink) 10px 11px),
+    radial-gradient(ellipse at 4% 3%, var(--wash-violet), transparent 58%),
+    radial-gradient(ellipse at 100% 96%, var(--wash-blue), transparent 54%),
+    radial-gradient(ellipse at 96% 8%, var(--wash-peach), transparent 56%);
+  background-attachment: fixed;
+}
 [data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 4.5rem; }
 [data-testid="stSidebar"] { border-right: 1px solid #E6DFEE; }
 [data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"],
@@ -156,7 +170,7 @@ CSS = """
 }
 [class*="st-key-profile_remove_"] button {
   min-height: 0; padding: 0; width: 22px; height: 22px; border-radius: 50%;
-  background: #FFFDFB; border: 1px solid #E6DFEE; color: #2A2540;
+  background: #FAEFDF; border: 1px solid #E6DFEE; color: #2A2540;
 }
 [class*="st-key-profile_remove_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-setup_change_"] button [data-testid="stMarkdownContainer"] {
@@ -166,7 +180,7 @@ CSS = """
 .st-key-tile-add [data-testid="stFileUploader"] section,
 .st-key-tile-add [data-testid="stFileUploaderDropzone"] {
   width: 52px; height: 52px; min-height: 0; padding: 0; border-radius: 999px;
-  background: #FFFDFB; display: flex;
+  background: #FAEFDF; display: flex;
   align-items: center; justify-content: center; overflow: hidden;
 }
 .st-key-tile-add [data-testid="stFileUploaderDropzoneInstructions"],
@@ -202,7 +216,7 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
 .st-key-overview-header, .st-key-next-up, [class*="st-key-card-"],
 .st-key-room-steps, .st-key-track, .st-key-revealed,
 .st-key-draft-card, [class*="st-key-try-"], [class*="st-key-box-"] {
-  background: #FFFDFB;
+  background: #FAEFDF;
 }
 .st-key-next-up-steps {
   background: #EDE8F5; border-radius: 18px; padding: 1.4rem 1.5rem;
@@ -245,7 +259,7 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
   background: #F6E3D6; color: #A04E2A; border: none; padding: 0.2rem 0.9rem;
 }
 [class*="st-key-quote-"] {
-  background: #F7F3EE; border-radius: 12px; padding: 0.6rem 0.9rem;
+  background: #F4E8D8; border-radius: 12px; padding: 0.6rem 0.9rem;
 }
 [class*="st-key-connector-"] {
   border-left: 2px solid #E6DFEE; border-bottom: 2px solid #E6DFEE;
@@ -298,6 +312,153 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
   [data-testid="stBottomBlockContainer"] { padding-left: 1rem; padding-right: 1rem; }
 }
 [data-testid="stCaptionContainer"] { opacity: 1; color: #655F73; }
+/* Give preparation and the live table distinct visual weight. */
+.st-key-overview-header {
+  border: 0; background-color: #382D57; background-position: center 54%;
+  background-image:
+    radial-gradient(ellipse at 98% 0%, #A05E83, transparent 62%),
+    radial-gradient(ellipse at 92% 100%, #635CB0, transparent 70%);
+  background-size: cover; padding: clamp(1.2rem, 4vw, 3rem);
+  min-height: 285px; justify-content: center; color: white;
+}
+.st-key-overview-header :is(h1, p, strong, [data-testid="stCaptionContainer"]) {
+  color: white;
+}
+.st-key-overview-header [data-testid="stBaseButton-primary"] {
+  background: #FFC78C; color: #211B31; border-color: transparent;
+}
+.st-key-overview-header [data-testid="stBaseButton-primary"] p { color: #211B31; }
+.st-key-overview-header [data-testid="stBaseButton-primary"]:hover {
+  background: #FFD8AF;
+}
+.st-key-overview-header button:focus-visible {
+  outline: 3px solid white; outline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .st-key-overview-header { animation: home-arrives 360ms ease-out both; }
+}
+@keyframes home-arrives {
+  from { opacity: 0.8; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.st-key-next-up { box-shadow: 0 3px 12px rgba(42, 37, 64, 0.05); }
+.st-key-round-clock { border-left: 2px solid #A79FC0; padding-left: 1rem; }
+.st-key-round-clock-late { border-left-color: #A04E2A; }
+.round-meter { display: flex; gap: 4px; }
+.round-meter span { flex: 1; height: 4px; border-radius: 2px; background: #DED7E5; }
+.round-meter .played { background: #5B4A9A; }
+.st-key-round-clock-late .round-meter .played { background: #A04E2A; }
+.st-key-track {
+  border-top: 3px solid #5B4A9A;
+  box-shadow: 0 3px 12px rgba(42, 37, 64, 0.05);
+}
+[class*="st-key-offer-term-"] {
+  background: #F9F6F1; border-radius: 10px; padding: 0.75rem 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+[class*="st-key-them-"] {
+  background: #FAEFDF; border: 1px solid #E6DFEE;
+  border-radius: 4px 14px 14px 14px; padding: 0.8rem 1.15rem;
+}
+[class*="st-key-you-"] { border-radius: 14px 4px 14px 14px; }
+@keyframes reply-arrives {
+  from { opacity: 0.55; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [class*="st-key-them-arriving-"] { animation: reply-arrives 260ms ease-out both; }
+}
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] { padding-top: 3rem; }
+  [class*="st-key-you-"] { max-width: 94%; }
+}
+</style>
+"""
+
+DARK_COLORS = {
+    "#F4E8D8": "#252139",
+    "#FAEFDF": "#302941",
+    "#2A2540": "#F5EFFC",
+    "#E6DFEE": "#40374F",
+    "#655F73": "#CBC0D9",
+    "#EDE8F5": "#423454",
+    "#F4F0FA": "#30263E",
+    "#F6E3D6": "#573831",
+    "#F9F6F1": "#2A2439",
+    "#A04E2A": "#FFB889",
+    "#5B4A9A": "#BFACFF",
+    "#DED7E5": "#423752",
+}
+
+DARK_WIDGETS = """
+<style>
+.stApp, [data-testid="stHeader"], [data-testid="stBottom"] > div {
+  color-scheme: dark; background-color: #252139; color: #F5EFFC;
+}
+.stApp {
+  --wash-violet: #4A376C;
+  --wash-blue: #344566;
+  --wash-peach: #603E56;
+  --wash-ink: #D9C7FF0D;
+  --brand-ink: #F5EFFC;
+}
+[data-testid="stHeader"] { background-color: #252139E5; }
+[data-testid="stSidebar"] {
+  background: linear-gradient(155deg, #3B2D53, #302941 72%);
+}
+ [data-testid="stPopoverBody"],
+[data-testid="stDialog"] [role="dialog"] { background: #302941; }
+.stApp :is(h1, h2, h3, p, strong, label, input, textarea,
+          select, button, [role="option"]) {
+  color: #F5EFFC;
+}
+.stApp a { color: #BFACFF; }
+.stApp :is([data-baseweb="input"], [data-baseweb="textarea"],
+          [data-baseweb="select"] > div,
+          [data-baseweb="menu"], [role="option"], [data-testid="stChatInput"],
+          [data-testid="stFileUploaderDropzone"]) {
+  background-color: #2A2439; border-color: #554965; color: #F5EFFC;
+}
+.stApp :is(input, textarea) { background-color: transparent; }
+.stApp :is(input, textarea)::placeholder { color: #B5A9C5; }
+.stApp :is(button[kind="secondary"], button[kind="secondaryFormSubmit"],
+          [role="radio"], [role="tab"]) {
+  background-color: #30263E; border-color: #655477; color: #F5EFFC;
+}
+.stApp [role="radio"][aria-checked="true"] { border-color: #BFACFF; }
+.stApp :is(button[kind="primary"], button[kind="primaryFormSubmit"]) {
+  background: #7052BD;
+}
+.stApp [data-testid="stAlert"] {
+  background-color: #30263E; color: #F5EFFC;
+}
+
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlockBorderWrapper"] {
+  border-color: #40374F;
+}
+.stApp [class*="st-key-open_room_"] button { background: transparent; }
+.stApp [class*="st-key-open_room_"] button:hover {
+  background: rgba(191, 172, 255, 0.08);
+}
+.stApp [data-testid="stExpandSidebarButton"] span,
+.stApp [data-testid="stSidebarCollapseButton"] span { color: #F5EFFC; }
+.stApp .readiness-ring {
+  --ring-accent: #BFACFF;
+  --ring-track: #4B3D63;
+  --ring-surface: #342849;
+  --ring-ink: #F5EFFC;
+  --ring-muted: #CBC0D9;
+}
+.stApp .bar-tick { border-left-color: #A79FC0 !important; }
+.stApp .bar-dot { background: #C9B8FF !important; }
+.stApp .bar-rail { background: #413750 !important; }
+.stApp [class*="st-key-profile_pick_"] button { background: transparent; }
+.stApp .st-key-overview-header [data-testid="stBaseButton-primary"] {
+  background: #FFC78C;
+}
+.stApp .st-key-overview-header [data-testid="stBaseButton-primary"] p {
+  color: #211B31;
+}
 </style>
 """
 
@@ -566,17 +727,18 @@ def ring_html(ready: int) -> str:
     """The readiness ring: a conic gradient with fixed words and two numbers."""
     share = ready / 4 * 100
     return (
-        f'<div role="img" aria-label="{ready} of 4 steps ready" '
+        f'<div class="readiness-ring" role="img" aria-label="{ready} of 4 steps ready" '
         'style="display:flex;justify-content:center;margin-bottom:0.6rem;">'
         '<div style="width:148px;height:148px;border-radius:50%;'
-        f"background:conic-gradient({PURPLE} 0 {share:.1f}%,"
-        f"#DCD3EE {share:.1f}% 100%);"
+        f"background:conic-gradient(var(--ring-accent,{PURPLE}) 0 {share:.1f}%,"
+        f"var(--ring-track,#DCD3EE) {share:.1f}% 100%);"
         'display:flex;align-items:center;justify-content:center;">'
-        '<div style="width:118px;height:118px;border-radius:50%;background:#EDE8F5;'
-        'display:flex;flex-direction:column;align-items:center;justify-content:center;">'
+        '<div style="width:118px;height:118px;border-radius:50%;background:'
+        'var(--ring-surface,#EDE8F5);display:flex;flex-direction:column;align-items:center;justify-content:center;">'
         '<span style="font-family:SourceSerif4,Georgia,serif;font-size:2.1rem;'
-        f'font-weight:600;color:{INK};line-height:1;">{ready}/4</span>'
-        f'<span style="font-size:0.95rem;color:{MUTED};margin-top:0.2rem;">ready</span>'
+        f'font-weight:600;color:var(--ring-ink,{INK});line-height:1;">{ready}/4</span>'
+        f'<span style="font-size:0.95rem;color:var(--ring-muted,{MUTED});'
+        'margin-top:0.2rem;">ready</span>'
         "</div></div></div>"
     )
 
@@ -595,9 +757,9 @@ def numbers_aria(item: api.Item) -> str:
 
 def open_screen(notice: str | None = None, **params: object) -> None:
     """Show another screen (kept in the URL, so a reload stays there)."""
-    st.query_params.clear()
-    for key, value in params.items():
-        st.query_params[key] = str(value)
+    if "theme" in st.query_params:
+        params["theme"] = st.query_params["theme"]
+    st.query_params.from_dict(params)
     if notice:
         st.session_state["notice"] = notice
     st.rerun()
@@ -681,7 +843,7 @@ LOGO = (
     'font-weight:600;">s</span>'
     '<span style="font-family:SourceSerif4,Georgia,serif;font-size:1.4rem;'
     "white-space:nowrap;"
-    f'font-weight:600;color:{INK};">socratic-mind</span></div>'
+    f'font-weight:600;color:var(--brand-ink,{INK});">socratic-mind</span></div>'
 )
 
 
@@ -852,6 +1014,39 @@ def draft_title(draft: dict) -> str:
     return title if isinstance(title, str) and title else "New negotiation"
 
 
+def appearance_theme() -> str:
+    return "dark" if st.query_params.get("theme") == "dark" else "light"
+
+
+def change_theme() -> None:
+    st.query_params["theme"] = st.session_state["appearance_theme"]
+
+
+def appearance_menu() -> None:
+    with st.popover("Appearance", icon=":material/palette:", width="stretch"):
+        st.pills(
+            "Color mode",
+            ["light", "dark"],
+            default=appearance_theme(),
+            required=True,
+            format_func=str.title,
+            key="appearance_theme",
+            on_change=change_theme,
+        )
+
+
+def home_background() -> None:
+    mode = appearance_theme()
+    source = f"app/static/backgrounds/{MODE_BACKGROUNDS[mode]}"
+    edge = "#2F23452E" if mode == "dark" else "#19152C18"
+    overlay = f"linear-gradient(90deg, #2B2245F5, #2B2245C9 46%, {edge})"
+    st.html(
+        f"<style>.st-key-overview-header {{"
+        f'background-image: {overlay}, url("{source}");'
+        f"}}</style>"
+    )
+
+
 def sidebar(scenarios, summaries, screen: str, open_id, profile, images, draft) -> None:
     with st.sidebar:
         with st.container(key="logo"):
@@ -873,6 +1068,7 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, images, draft) 
             width="stretch",
         ):
             open_new()
+        appearance_menu()
         with st.container(key="nav-heading"):
             st.caption("Your negotiations")
         if draft is not None:
@@ -932,6 +1128,7 @@ def overview(scenarios: list[api.Scenario], summaries: dict) -> None:
         greeting = "Good evening."
     upcoming = next_up(scenarios) if scenarios else None
 
+    home_background()
     with st.container(border=True, key="overview-header"):
         left, right = st.columns([3.4, 1.8], vertical_alignment="center")
         with left:
@@ -956,6 +1153,10 @@ def overview(scenarios: list[api.Scenario], summaries: dict) -> None:
                 st.markdown(f"Your {plain(upcoming['title'])} {when}. {ready}")
             elif upcoming:
                 st.markdown("Pick up where you left off.")
+            else:
+                st.markdown(
+                    "Practise asking for a raise, a better price or a fairer deal."
+                )
         if right.button(
             "New negotiation", icon=":material/add:", key="overview_new", type="primary"
         ):
@@ -2749,6 +2950,21 @@ def offer_bar(item: api.Item, values: list[float], height: int) -> str:
     )
 
 
+def offer_improved(item: api.Item, current: float, previous: float) -> bool:
+    return current > previous if item["direction"] == "MORE" else current < previous
+
+
+def offer_status(item: api.Item, offer: api.Offer) -> tuple[str, str]:
+    target = item["target_value"]
+    value = offer["value"]
+    reached = value >= target if item["direction"] == "MORE" else value <= target
+    if reached:
+        return "Target reached", "green"
+    if offer["above_floor"]:
+        return "Within your range", "violet"
+    return "Outside your acceptable range", "orange"
+
+
 def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
     """The compact track at the top: per item its offer and change, a thin bar
     with no text, one legend line, and the full card in an expander."""
@@ -2758,19 +2974,28 @@ def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
         if attempt["rounds"]:
             st.markdown("**Their latest offer**")
             for column, item in zip(st.columns(len(items)), items, strict=True):
-                values = [o["value"] for o in by_item.get(item["id"], [])]
-                if not values:
+                offers = by_item.get(item["id"], [])
+                if not offers:
                     continue
+                values = [o["value"] for o in offers]
                 unit = unit_of(item)
                 line = f"{plain(item['name'])} **{plain(fmt_value(values[-1], unit))}**"
+                movement = None
                 if len(values) > 1:
                     change = values[-1] - values[-2]
                     if change:
-                        line += f" :green[({plain(fmt_change(change, unit))})]"
+                        improved = offer_improved(item, values[-1], values[-2])
+                        movement = "Offer improved" if improved else "Offer got worse"
+                        color = "green" if improved else "orange"
+                        line += f" :{color}[({plain(fmt_change(change, unit))})]"
                     else:
                         line += " :gray[(no move)]"
-                with column:
+                with column, st.container(key=f"offer-term-{item['id']}"):
                     st.markdown(line)
+                    status, color = offer_status(item, offers[-1])
+                    st.badge(status, color=color)
+                    if movement:
+                        st.caption(movement)
                     st.html(offer_bar(item, values, height=18))
         for item in items:
             unit = unit_of(item)
@@ -2798,7 +3023,10 @@ def track_item(item: api.Item, offers: list[api.Offer]) -> tuple[bool, bool] | N
         latest = offers[-1]
         change = values[-1] - values[-2] if len(values) > 1 else 0
         if change:
-            move = f":green[{plain(fmt_change(change, unit))} this round]"
+            color = (
+                "green" if offer_improved(item, values[-1], values[-2]) else "orange"
+            )
+            move = f":{color}[{plain(fmt_change(change, unit))} this round]"
         else:
             move = ":gray[no move yet]"
         value = plain(fmt_value(latest["value"], unit))
@@ -2907,14 +3135,24 @@ def offer_chips(rnd: api.Round, items: dict, previous: dict[int, float]) -> None
                 text, color = f"{item['name']} {value}", "gray"
             elif offer["value"] != before:
                 change = fmt_change(offer["value"] - before, unit_of(item))
-                text, color = f"{item['name']} {change}", "green"
+                text = f"{item['name']} {change}"
+                color = (
+                    "green"
+                    if offer_improved(item, offer["value"], before)
+                    else "orange"
+                )
             else:
                 text, color = f"{item['name']}, no move", "gray"
             st.badge(plain(text), color=color)
             previous[offer["item_id"]] = offer["value"]
 
 
-def conversation(attempt: api.Attempt, scenario: api.Scenario, try_number: int):
+def conversation(
+    attempt: api.Attempt,
+    scenario: api.Scenario,
+    try_number: int,
+    arriving_round: int | None = None,
+) -> None:
     """Every round, oldest first. Under each of your messages you can branch."""
     items = {item["id"]: item for item in scenario["items"]}
     name = first_upper(scenario["counterpart"])
@@ -2937,7 +3175,9 @@ def conversation(attempt: api.Attempt, scenario: api.Scenario, try_number: int):
                     st.session_state["fork_round_id"] = rid
         with (
             st.chat_message("assistant", avatar=them),
-            st.container(key=f"them-{rid}"),
+            st.container(
+                key=f"them-arriving-{rid}" if rid == arriving_round else f"them-{rid}"
+            ),
         ):
             st.caption(f"**{plain(name)}**")
             reply = rnd["counterpart_message"]
@@ -2960,7 +3200,7 @@ def send(aid: int, text: str) -> None:
     unsent_key = f"unsent_{aid}"
     try:
         with st.spinner("Sending…"):
-            api.send_round(aid, text)
+            reply = api.send_round(aid, text)
     except api.BackendError as error:
         st.session_state[unsent_key] = text
         st.error(plain(str(error)))
@@ -2969,6 +3209,7 @@ def send(aid: int, text: str) -> None:
             st.stop()
         return
     st.session_state.pop(unsent_key, None)
+    st.session_state["arriving_reply"] = (aid, reply["id"])
     st.rerun()  # the new round on screen is the confirmation
 
 
@@ -2994,13 +3235,21 @@ def chat_header(attempt, scenario, try_number: int, live: bool) -> None:
         )
     if live:
         r = on_round(attempt)
-        rounds.markdown(f"**Round {r}**")
-        if r < 8:
-            rounds.caption("End whenever you're ready")
-        else:
-            left = attempt["max_rounds"] - attempt["rounds_used"]
-            if left > 0:  # at 10 rounds the page says so in place of the input
-                rounds.caption(plural(left, "1 round left", f"{left} rounds left"))
+        left = attempt["max_rounds"] - attempt["rounds_used"]
+        clock = "round-clock-late" if left <= 3 else "round-clock"
+        with rounds, st.container(key=clock):
+            st.markdown(f"**Round {r}**")
+            if r < 8:
+                st.caption("End whenever you're ready")
+            elif left > 0:
+                st.caption(plural(left, "1 round left", f"{left} rounds left"))
+            segments = '<span class="played"></span>' * attempt["rounds_used"]
+            segments += "<span></span>" * left
+            st.html(
+                f'<div class="round-meter" role="img" '
+                f'aria-label="{attempt["rounds_used"]} of {attempt["max_rounds"]} '
+                f'rounds used">{segments}</div>'
+            )
 
 
 def on_the_table(attempt: api.Attempt) -> None:
@@ -3093,7 +3342,9 @@ def chat_screen(attempt, scenario, arguments, try_number: int) -> None:
             )
     track_strip(attempt, scenario)
     setup_tip(attempt)
-    conversation(attempt, scenario, try_number)
+    arriving = st.session_state.pop("arriving_reply", None)
+    round_id = arriving[1] if arriving and arriving[0] == aid else None
+    conversation(attempt, scenario, try_number, arriving_round=round_id)
 
     full = attempt["rounds_used"] >= attempt["max_rounds"]
     if full:
@@ -3390,7 +3641,13 @@ def tries_screen(sid: int) -> None:
 # --- the page ---
 
 st.set_page_config(page_title="socratic-mind", layout="wide")
-st.html(CSS)  # a static string, never user text
+if appearance_theme() == "dark":
+    dark_css = CSS
+    for light, dark in DARK_COLORS.items():
+        dark_css = dark_css.replace(light, dark)
+    st.html(dark_css + DARK_WIDGETS)
+else:
+    st.html(CSS)
 TZ = st.context.timezone  # the viewer's time zone; None means UTC
 
 
