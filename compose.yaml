@@ -1,0 +1,33 @@
+# Both services on one machine: docker compose up --build -d
+# The AI service joins in EX3. No secrets here.
+services:
+  backend:
+    build: ./backend
+    volumes:
+      - backend-data:/app/data  # the SQLite file survives `docker compose down`
+    ports:
+      - "127.0.0.1:8000:8000"  # this machine only
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s  # check every second while starting, so the frontend waits less
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000  # the service name on the Compose network
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8501:8501"  # this machine only
+
+volumes:
+  backend-data:
