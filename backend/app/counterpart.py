@@ -1,12 +1,13 @@
 """The scripted counterpart. Pure functions: no database, no randomness.
 
 It replies to every round until the AI service exists (EX3), and stays as the
-fallback when that service is down. It ignores what the user wrote and concedes
-on a fixed schedule: round 1 offers the start value, and the offer moves in
+fallback when that service is down. It can acknowledge a range question and
+concedes on a fixed schedule: round 1 offers the start value, and the offer moves in
 equal steps until it reaches the hidden limit at round ROUNDS_TO_LIMIT.
 """
 
 import math
+import re
 
 from app.limits import UNIT_STEPS
 from app.models import Difficulty, Direction, Unit, format_value
@@ -61,7 +62,8 @@ def scripted_offer(
 
 # --- wording ---
 
-OPENING = "Thanks for raising this. Where I stand today: {offers}."
+OPENING = "My starting offer is {offers}. What change are you proposing, and why?"
+RANGE_REPLY = "I can offer {offers} right now. What number would work for you?"
 CONCEDING = (
     "I hear you, and I can move a little. My offer is {offers}.",
     "Fair point. Let me meet you partway: {offers}.",
@@ -75,7 +77,11 @@ FINAL = "My offer is {offers}. This is as far as I can go."
 
 
 def scripted_message(
-    round_number: int, at_limit: bool, counterpart: str, offers_text: str
+    round_number: int,
+    at_limit: bool,
+    counterpart: str,
+    offers_text: str,
+    user_message: str = "",
 ) -> str:
     """One or two English sentences, chosen by round number.
 
@@ -91,6 +97,8 @@ def scripted_message(
         raise ValueError("round_number starts at 1")
     if at_limit:
         template = FINAL
+    elif re.search(r"\b(?:range|budget)\b[^?]*\?", user_message, flags=re.IGNORECASE):
+        template = RANGE_REPLY
     elif round_number == 1:
         template = OPENING
     elif round_number <= 4:

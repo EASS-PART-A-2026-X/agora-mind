@@ -231,3 +231,16 @@ def test_format_value(value, unit, expected) -> None:
 def test_format_offers() -> None:
     text = format_offers([("Price", Unit.CURRENCY, 61000), ("Warranty", Unit.COUNT, 1)])
     assert text == "Price 61,000, Warranty 1"
+
+
+def test_a_range_question_gets_the_current_offer_and_a_follow_up() -> None:
+    text = scripted_message(
+        1,
+        False,
+        "my manager",
+        "Salary 20,000",
+        user_message="Before we go further, what range do you have in mind?",
+    )
+    assert (
+        text == "I can offer Salary 20,000 right now. What number would work for you?"
+    )
