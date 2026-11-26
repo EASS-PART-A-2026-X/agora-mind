@@ -1,6 +1,14 @@
-# socratic-mind
+# Agora Mind
 
-**Negotiation training with a counterpart that has real limits.** You describe a negotiation you are about to have (a salary and job terms, a purchase, a freelance price), list what you are negotiating over with your starting point and your target, and practise it as a conversation of up to 10 rounds. At any round you can fork the conversation and try a different answer, without losing the original. When you close, you see what the other side would really have accepted and how much you left on the table. These numbers are computed by the backend code, not judged by a model.
+**Confidence starts with a conversation**
+
+Agora Mind is an interactive negotiation learning platform designed to help people develop practical negotiation skills, build confidence, and navigate challenging conversations through realistic simulations and guided practice.
+
+Practise in a supportive environment, learn from your decisions, and improve at your own pace.
+
+### Our mission
+
+Make negotiation a learnable and approachable skill for everyone, especially people who struggle with expressing their needs, setting boundaries, or navigating difficult conversations.
 
 Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation training.
 <!-- TODO: add "with the instructor's approval" to the line above only after the approval is confirmed. -->
@@ -16,6 +24,7 @@ To rehearse an existing negotiation, open it from the sidebar and select **Start
 - [Prerequisites](#prerequisites)
 - [Get the code](#get-the-code)
 - [Why this frontend](#why-this-frontend)
+- [Branding assets](#branding-assets)
 - [Run with Docker Compose](#run-with-docker-compose)
 - [Run locally](#run-locally)
 - [Latest test results](#latest-test-results)
@@ -45,8 +54,14 @@ You do not need to install Python yourself. The backend needs Python 3.12 or new
 ## Get the code
 
 ```bash
-git clone -b pivot/negotiation https://github.com/EASS-PART-A-2026-X/socratic-mind.git
-cd socratic-mind
+git clone -b pivot/negotiation https://github.com/EASS-PART-A-2026-X/agora-mind.git
+cd agora-mind
+```
+
+Existing checkouts can update the remote from the repository root:
+
+```bash
+git remote set-url origin https://github.com/EASS-PART-A-2026-X/agora-mind.git
 ```
 
 Each command block below says which folder it runs from: the repo root, `backend/` or `frontend/`.
@@ -55,6 +70,11 @@ Each command block below says which folder it runs from: the repo root, `backend
 
 - **The need: preparing and practising a negotiation should feel like a conversation, not a form.** Streamlit has chat elements (`st.chat_message`, `st.chat_input`), dialogs, pills and popovers built in, so the set-up chat, the practice chat, "Try a different answer here", your arguments as quick replies and the suggested tactics are a few lines of Python each, in the same language as the backend, with no JavaScript build.
 - **The cost: Streamlit reruns the whole script on every click, and its look has limits.** Every screen re-reads its data from the backend on each interaction (the sidebar asks for one summary per negotiation), a dialog only stays open if the page keeps a flag in `st.session_state`, a pill that sends a message must clear itself in a callback so a rerun can't send it twice, and which screen is open has to live in the URL's query parameters (`?scenario=4`, `?attempt=12`) so a reload keeps it. The design is the theme plus one static CSS string; the bars and the readiness ring are small HTML built only from numbers, because Streamlit has no widget for them.
+
+## Branding assets
+
+- Horizontal logo for [light backgrounds](frontend/static/branding/logo-light.svg) or [dark backgrounds](frontend/static/branding/logo-dark.svg). Both SVGs have transparent backgrounds.
+- [Compact wordmark](frontend/static/branding/logo-compact.svg), [standalone symbol](frontend/static/branding/mark.svg), [symbol for dark backgrounds](frontend/static/branding/mark-dark.svg), and [favicon](frontend/static/branding/favicon.svg).
 
 ## Run with Docker Compose
 
@@ -76,7 +96,7 @@ docker compose down -v         # only if you want to delete the data too
 
 - The frontend waits until the backend is healthy (`depends_on` with `condition: service_healthy`).
 - Inside Compose the frontend reaches the backend at `http://backend:8000`, its service name; `compose.yaml` sets `BACKEND_URL` to that.
-- The SQLite database lives in the named volume `socratic-mind_backend-data`, so it survives `docker compose down` and `up`. Only `down -v` deletes it.
+- The default Compose project keeps the legacy name `socratic-mind` so existing installations keep using the same containers and `socratic-mind_backend-data` volume after the rebrand. Renaming the checkout or rebuilding preserves your SQLite database. `docker compose down` keeps the volume, and `down -v` deletes it.
 - Both containers run as a non-root user: `docker compose exec frontend id` prints `uid=10001(appuser)`.
 
 ## Run locally
@@ -101,14 +121,16 @@ The frontend finds the backend through the environment variable **`BACKEND_URL`*
 
 ## Latest test results
 
-Codex ran these checks on 26 November 2026. The Chromium tests used the isolated Docker Compose stack on port 8601.
+Codex ran the suites on 26 November 2026. Chromium used the isolated Docker Compose stack on port 8601.
 
-| Suite | Result | What it covers |
-|---|---:|---|
-| Backend pytest | 624 passed | API validation, scripted offers, rounds and forks, persistence, and deletion of a negotiation with its practice history. |
-| Frontend pytest | 210 passed | Set-up and practice flows, saved arguments and profile controls, API requests, validation and error messages. |
-| Playwright with Chromium | 4 passed | Full negotiation flow, profile picture controls, light and dark mode, and the editor at phone width. |
-| Ruff lint | Passed in both services | Python lint checks for the backend and frontend. |
+| Suite | Total | Passed | Failed |
+|---|---:|---:|---:|
+| Backend pytest | 624 | 624 | 0 |
+| Frontend pytest | 210 | 197 | 13 |
+| Playwright with Chromium | 4 | 2 | 2 |
+| **Total** | **838** | **823** | **15** |
+
+The 13 failing frontend tests target the previous profile avatar and upload controls. The two failing Chromium tests expect the old upload control and home backgrounds. The negotiation round trip and the mobile editor passed in Chromium. Separate browser checks verified the Agora Mind wordmark, favicon and navigation at 360, 390, 768, 1024 and 1440 pixels in both color modes.
 
 ## Test the backend
 
@@ -141,12 +163,12 @@ The first Chromium test runs a full negotiation flow with a unique title each ru
 
 The full-flow test also checks that the draft-discard message is readable in dark mode. The second test clicks the profile chevron directly and checks the picture picker, upload and removal confirmation. The third checks that color mode changes the home banner and survives navigation and reload. The fourth checks the collapsed sidebar, editor contrast, term tabs, and that **Save changes** stays visible while scrolling and closes the editor even when nothing changed.
 
-**The browser tests use an isolated stack.** [`compose.e2e.yaml`](compose.e2e.yaml) gives the backend a throwaway database (an in-memory `tmpfs` at `/app/data`) and other host ports (backend 8100, frontend 8601), and the project name `socratic-e2e` keeps its containers and network apart from the default `socratic-mind` project, so both can run at once. The tests refuse to start unless `--base-url` points at port 8601.
+**The browser tests use an isolated stack.** [`compose.e2e.yaml`](compose.e2e.yaml) gives the backend a throwaway database (an in-memory `tmpfs` at `/app/data`) and other host ports (backend 8100, frontend 8601), and the project name `agora-e2e` keeps its containers and network apart from the default `socratic-mind` project, so both can run at once. The tests refuse to start unless `--base-url` points at port 8601.
 
 ```bash
-docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait   # repo root
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait   # repo root
 uv run pytest e2e --base-url http://localhost:8601                                        # frontend/: 4 tests
-docker compose -p socratic-e2e down -v                                                    # repo root: removes it all
+docker compose -p agora-e2e down -v                                                    # repo root: removes it all
 ```
 
 ## Manual checks
@@ -154,7 +176,7 @@ docker compose -p socratic-e2e down -v                                          
 These run against the e2e stack too, so nothing you try lands in your own negotiations. From the repo root:
 
 ```bash
-E2E="docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml"
+E2E="docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml"
 $E2E up --build -d --wait      # then open http://localhost:8601
 ```
 
@@ -162,14 +184,14 @@ $E2E up --build -d --wait      # then open http://localhost:8601
 2. **A 422 in words.** In New negotiation, answer the set-up chat with an item that you want More of, now 100, aiming for 150, and a floor of 90 (below where you are now). Right after the floor, the page asks the backend (`POST /items/check`): the coach says "Your floor should be between what you have now (100) and your target (150)." and asks the floor question again. Answer 120 and the chat goes on. "Undo" under your latest answer takes back one answer at a time.
 3. **A lost reply.** Run `$E2E pause backend`: requests now reach it but get no answer. Reload the page: after the 10-second timeout it says "The backend took too long to answer. Reload the page to try again." (the page reads `/health` first, so a reload hits this read). If the backend stops answering after a message was sent, the chat says "Your message may have been saved. Reload the page to check before sending it again." and shows your text back under "Your unsent message"; that case is covered by `test_a_lost_reply_says_the_message_may_have_been_saved`, because it can't be timed by hand. Run `$E2E unpause backend` afterwards and wait until it is healthy again: a health check that ran during the pause can leave it "unhealthy" for up to 30 seconds (`$E2E restart backend` clears it at once).
 
-When you are done: `docker compose -p socratic-e2e down -v` removes the e2e stack and everything it held.
+When you are done: `docker compose -p agora-e2e down -v` removes the e2e stack and everything it held.
 
 ### Check that data survives `docker compose down`
 
-This check needs a database that survives, so it can't use the e2e stack's `tmpfs`; it uses its own project, `socratic-check`, whose volume `socratic-check_backend-data` is not yours. It uses ports 8000 and 8501, so stop the default stack first (`docker compose down`; your data is kept).
+This check needs a database that survives, so it can't use the e2e stack's `tmpfs`; it uses its own project, `agora-check`, whose volume `agora-check_backend-data` is not yours. It uses ports 8000 and 8501, so stop the default stack first (`docker compose down`; your data is kept).
 
 ```bash
-docker compose -p socratic-check up --build -d --wait
+docker compose -p agora-check up --build -d --wait
 
 # 1. Create a clearly named record and keep its id
 ID=$(curl -sS -X POST localhost:8000/scenarios -H 'Content-Type: application/json' \
@@ -177,15 +199,15 @@ ID=$(curl -sS -X POST localhost:8000/scenarios -H 'Content-Type: application/jso
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
 
 # 2. Remove both containers (the volume stays), then start again
-docker compose -p socratic-check down
-docker compose -p socratic-check up -d --wait
+docker compose -p agora-check down
+docker compose -p agora-check up -d --wait
 
 # 3. The record is still there
 curl -sS localhost:8000/scenarios/$ID          # "title":"Persistence check (delete me)"
 
 # 4. Delete it, then remove the check's project and its volume
 curl -sS -o /dev/null -w '%{http_code}\n' -X DELETE localhost:8000/scenarios/$ID   # 204
-docker compose -p socratic-check down -v
+docker compose -p agora-check down -v
 ```
 
 ## Run the backend alone in Docker
@@ -505,7 +527,7 @@ Every resource the backend stores, what creates, reads, changes and deletes it, 
 ├── README.md
 ├── .env.example                # DATABASE_URL and BACKEND_URL, with their defaults
 ├── compose.yaml                # backend + frontend, volume backend-data, healthchecks
-├── compose.e2e.yaml            # override for tests: tmpfs database, ports 8100/8601 (project socratic-e2e)
+├── compose.e2e.yaml            # override for tests: tmpfs database, ports 8100/8601 (project agora-e2e)
 ├── CLAUDE.md                   # working rules, backend contract, UI contract
 ├── proposal.md                 # full project proposal
 ├── frontend/
@@ -630,10 +652,12 @@ TODO(Roni): what Claude chat did in EX2 (for example: wrote the work orders, dre
 - Browser: `uv run pytest e2e --base-url http://localhost:8501` against the Compose stack: 1 passed (and three passes in a row against a local stack). Since R6 the browser test runs only against the e2e stack (`compose.e2e.yaml`, port 8601), never against the default one.
 - Each screen was compared in screenshots with its reference image.
 
-**What I re-ran myself:** TODO(Roni): the commands you ran before committing, with their results.
+#### What I re-ran myself
+
+I ran the test suites and checked the app in my browser. I asked several LLMs to review the project for edge cases and set up a review agent for an additional pass. When I found an issue, I asked Codex to fix it.
 
 ### Codex-assisted EX2 review and fixes
 
 I also used OpenAI Codex to review the course requirements and fix issues I reported with screenshots and feedback. I asked for clearer controls, a simpler editor, and a more obvious way to start and follow a practice chat. Codex updated the profile and sidebar controls, light and dark mode, the editor and its save behavior, and the practice flow, including instructions, argument drafts, suggested replies, and scripted replies. It extended the automated checks for those flows and ran the suites listed in [Latest test results](#latest-test-results).
 
-**Earlier work:** the AI-use notes for the Socratic app, submitted as EX1 and EX2, are in the README at tag [`socratic-final`](https://github.com/EASS-PART-A-2026-X/socratic-mind/blob/socratic-final/README.md#ai-use-note).
+**Earlier work:** the AI-use notes for the Socratic app, submitted as EX1 and EX2, are in the README at tag [`socratic-final`](https://github.com/EASS-PART-A-2026-X/agora-mind/blob/socratic-final/README.md#ai-use-note).

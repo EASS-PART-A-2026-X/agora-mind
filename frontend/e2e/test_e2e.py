@@ -2,11 +2,11 @@
 
 It runs only against the e2e stack, which has a throwaway database and its own
 ports, so test data never reaches your negotiations. From the repo root:
-    docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d
+    docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d
 then from frontend/:
     uv run pytest e2e --base-url http://localhost:8601
 and afterwards, from the repo root:
-    docker compose -p socratic-e2e down -v
+    docker compose -p agora-e2e down -v
 
 Every run still uses its own title and deletes what it created, so several
 runs against one e2e stack don't see each other's data. Labels and messages
@@ -39,7 +39,7 @@ def only_the_e2e_stack(base_url: str | None) -> None:
         pytest.fail(
             f"The browser test runs only against the e2e stack on port {E2E_PORT} "
             f"(got --base-url {base_url!r}). Start it with: docker compose -p "
-            "socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d",
+            "agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d",
             pytrace=False,
         )
 
@@ -112,7 +112,7 @@ def test_negotiation_round_trip(page: Page) -> None:
     hard = f"{title} (Hard)"
     page.goto("/")
     sidebar = page.get_by_test_id("stSidebar")
-    expect(sidebar.get_by_text("socratic-mind")).to_be_visible()
+    expect(sidebar.get_by_text("Agora Mind")).to_be_visible()
 
     # 1. Set up the negotiation through the chat, with a floor. Every answer
     # is kept as a draft, which the sidebar shows.
@@ -426,7 +426,7 @@ def test_appearance_changes_home_and_survives_navigation(page: Page) -> None:
     expect(app).to_have_css("background-color", "rgb(37, 33, 57)")
     expect(hero).to_have_css("background-image", re.compile(r"cafe\.webp"))
     expect(app).to_have_css("background-image", re.compile("radial-gradient"))
-    brand = page.locator(".st-key-logo").get_by_text("socratic-mind", exact=True)
+    brand = page.locator(".st-key-logo").get_by_text("Agora Mind", exact=True)
     expect(brand).to_have_css("color", "rgb(245, 239, 252)")
 
     modes = page.get_by_role("radiogroup", name="Color mode")

@@ -13,11 +13,11 @@ enableStaticServing = true  # serves static/ at app/static/ (the fonts)
 [theme]
 base = "light"
 baseFontSize = 17
-backgroundColor = "#FAEDE1"           # cream
-secondaryBackgroundColor = "#FFF7EE"  # surface: inputs, cards
-textColor = "#391B38"                 # ink
-primaryColor = "#673D78"              # primary action
-linkColor = "#673D78"
+backgroundColor = "#F8F5EF"           # cream
+secondaryBackgroundColor = "#FFFDFA"  # surface: inputs, cards
+textColor = "#30283E"                 # ink
+primaryColor = "#6853A3"              # primary action
+linkColor = "#6853A3"
 borderColor = "#E9D6CB"               # line
 grayTextColor = "#655066"             # muted
 greenColor = "#47775F"                # at or above the floor, done steps
@@ -26,12 +26,12 @@ greenBackgroundColor = "#EAF3EC"
 orangeColor = "#A04E2A"               # rust: below the floor, warnings
 orangeTextColor = "#A04E2A"
 orangeBackgroundColor = "#F6E3D6"     # peach
-violetColor = "#673D78"
-violetTextColor = "#673D78"
+violetColor = "#6853A3"
+violetTextColor = "#6853A3"
 violetBackgroundColor = "#EBDDE8"     # lavender
 # st.info (notes such as the practice note): purple on lavender, not blue.
-blueColor = "#673D78"
-blueTextColor = "#673D78"
+blueColor = "#6853A3"
+blueTextColor = "#6853A3"
 blueBackgroundColor = "#EBDDE8"
 baseRadius = "12px"
 buttonRadius = "10px"
@@ -76,5 +76,5 @@ weight = 600
 style = "normal"
 
 [theme.sidebar]
-backgroundColor = "#FFF7EE"           # surface
+backgroundColor = "#FFFDFA"           # surface
 secondaryBackgroundColor = "#F4F0FA"  # lavender row

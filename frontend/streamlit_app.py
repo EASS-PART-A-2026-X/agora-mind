@@ -1,4 +1,4 @@
-"""socratic-mind: prepare a negotiation, practise it, see how it went.
+"""Agora Mind: prepare a negotiation, practise it, see how it went.
 
 The UI contract (labels, keys, messages) is in CLAUDE.md. Every backend call
 goes through api.py; the backend owns every rule and every computed fact
@@ -13,6 +13,10 @@ import streamlit as st
 import api
 
 # --- words (CLAUDE.md, UI contract) ---
+
+BRAND_NAME = "Agora Mind"
+BRAND_TAGLINE = "Confidence starts with a conversation"
+BRAND_DESCRIPTION = "Learn to negotiate. Build your confidence."
 
 NO_SCENARIOS = "No negotiations yet. Start with New negotiation."
 NO_TRIES = "No tries yet. Start practising to make your first one."
@@ -79,7 +83,7 @@ VERDICT_ICONS = {
 }
 
 # Colors used inside the bars' HTML (fixed values, never user text).
-PURPLE, GREEN, INK, MUTED = "#673D78", "#47775F", "#391B38", "#655066"
+PURPLE, GREEN, INK, MUTED = "#6853A3", "#47775F", "#30283E", "#655066"
 TRACK, FILL, ROOM = "#ECE6F4", "#C9BFE6", "#CFE3D5"
 
 MODE_BACKGROUNDS = {"light": "olive-hills.webp", "dark": "moonlit-sanctuary.webp"}
@@ -92,11 +96,11 @@ MODE_SCENARIO_ART = {
 # selectors are data-testid attributes or st-key-* classes only.
 CSS = """
 <style>
-.stApp { background-color: #FAEDE1; }
+.stApp { background-color: #F8F5EF; }
 [data-testid="stMainBlockContainer"] {
   max-width: 1180px; padding: 4rem clamp(1rem, 4vw, 3rem) 3rem;
 }
-[data-testid="stHeader"] { background: #FAEDE1; }
+[data-testid="stHeader"] { background: #F8F5EF; }
 [data-testid="stExpandSidebarButton"] {
   position: fixed; left: 0.5rem; top: 0.25rem; width: 44px; min-height: 44px;
   border-radius: 10px; border: 1px solid #A799B6; background: #EBDDE8;
@@ -106,7 +110,7 @@ CSS = """
 [data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"],
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
   justify-content: flex-start; border-radius: 12px; padding: 0.45rem 0.8rem;
-  border: none; color: #391B38;
+  border: none; color: #30283E;
 }
 [data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] *,
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] * {
@@ -136,7 +140,7 @@ CSS = """
 }
 .st-key-profile_menu [data-testid="stPopoverButton"]:hover,
 .st-key-profile_menu [data-testid="stPopoverButton"][aria-expanded="true"] {
-  background: #EBDDE8; border-color: #673D78;
+  background: #EBDDE8; border-color: #6853A3;
 }
 .st-key-profile_menu [data-testid="stPopoverButton"] * { pointer-events: none; }
 .st-key-profile_menu [data-testid="stPopoverButton"] > div {
@@ -150,7 +154,7 @@ CSS = """
   border-radius: 50%;
 }
 [data-testid="stPopoverBody"]:has(.st-key-profile-tiles) {
-  border: 1px solid #A799B6; box-shadow: 0 8px 24px #391B3835;
+  border: 1px solid #A799B6; box-shadow: 0 8px 24px #30283E35;
 }
 .st-key-profile-tiles {
   border: 1px solid #A799B6; border-radius: 12px;
@@ -163,7 +167,7 @@ CSS = """
 }
 [class*="st-key-profile_pick_"] button[kind="primary"],
 [class*="st-key-profile_pick_"] [data-testid="stBaseButton-primary"] {
-  border-color: #673D78; background: #EBDDE8;
+  border-color: #6853A3; background: #EBDDE8;
 }
 [class*="st-key-profile_pick_"] img {
   height: 40px !important; width: 40px !important; max-height: none !important;
@@ -181,20 +185,20 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .st-key-overview-header, [class*="st-key-card-"],
 .st-key-room-steps, .st-key-track, .st-key-revealed,
 .st-key-draft-card, [class*="st-key-try-"], [class*="st-key-box-"] {
-  background: #FFF7EE;
+  background: #FFFDFA;
 }
 [class*="st-key-num-"] p, [class*="st-key-numt-"] p {
   font-family: SourceSerif4, Georgia, serif;
   font-size: clamp(1.05rem, 1.5vw, 1.55rem); font-weight: 600; margin: 0;
   overflow-wrap: anywhere;
 }
-[class*="st-key-numt-"] p { color: #673D78; }
+[class*="st-key-numt-"] p { color: #6853A3; }
 [class*="st-key-monogram-"], [class*="st-key-mono-"] {
   background: #F6E3D6; width: 46px; height: 46px; min-width: 46px;
   border-radius: 999px; align-items: center; justify-content: center;
 }
 [class*="st-key-monogram-"] p, [class*="st-key-mono-"] p {
-  margin: 0; font-weight: 600; color: #391B38;
+  margin: 0; font-weight: 600; color: #30283E;
 }
 [class*="st-key-you-"] {
   background: #EBDDE8; border-radius: 18px; padding: 0.8rem 1.15rem;
@@ -212,13 +216,13 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   background: #F4F0FA; border-radius: 16px; padding: 0.85rem 1.1rem;
 }
 [class*="st-key-quote-"] {
-  background: #FAEDE1; border-radius: 12px; padding: 0.6rem 0.9rem;
+  background: #F8F5EF; border-radius: 12px; padding: 0.6rem 0.9rem;
 }
 [class*="st-key-connector-"] {
   border-left: 2px solid #E9D6CB; border-bottom: 2px solid #E9D6CB;
   border-bottom-left-radius: 12px; height: 2.4rem; width: 40%; margin-left: 45%;
 }
-[class*="st-key-here-"] { border: 1.5px solid #673D78; border-radius: 18px; }
+[class*="st-key-here-"] { border: 1.5px solid #6853A3; border-radius: 18px; }
 [class*="st-key-danger-"] { opacity: 0.85; }
 [data-testid="stChatInput"] {
   box-shadow: 0 6px 24px rgba(42, 37, 64, 0.08); border-radius: 18px;
@@ -264,6 +268,21 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .st-key-home-copy [data-testid="stCaptionContainer"] {
   font-weight: 600; letter-spacing: 0.075em; text-transform: uppercase;
 }
+.brand-lockup { display: flex; align-items: center; gap: 0.65rem; }
+.brand-lockup img { width: 48px; height: 48px; flex: none; }
+.brand-lockup span { display: block; }
+.brand-wordmark {
+  font: 600 1.4rem/1.1 SourceSerif4, Georgia, serif;
+  color: var(--brand-ink, #30283E);
+}
+.brand-tagline {
+  margin-top: 0.25rem; font-size: 0.75rem; color: var(--brand-ink, #30283E);
+}
+.st-key-mobile-brand { display: none; }
+@media (max-width: 768px) {
+  .st-key-mobile-brand { display: flex; }
+  .st-key-mobile-brand .brand-lockup img { width: 36px; height: 36px; }
+}
 .st-key-home-actions { gap: 0.5rem; }
 [class*="st-key-card-"] {
   position: relative; isolation: isolate;
@@ -277,23 +296,23 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   border-radius: inherit; cursor: pointer;
 }
 [class*="st-key-card-"]:has([class*="st-key-open_room_"] button:hover) {
-  border-color: #673D78;
+  border-color: #6853A3;
 }
 [class*="st-key-card-"]:has([class*="st-key-open_room_"] button:focus-visible) {
-  outline: 3px solid #673D78; outline-offset: 2px;
+  outline: 3px solid #6853A3; outline-offset: 2px;
 }
 [class*="st-key-card-"] [class*="st-key-delete_card_"] button {
   position: relative; z-index: 2;
 }
 .scenario-mark {
   display: grid; place-items: center; width: 48px; height: 48px;
-  border-radius: 10px; background: #EBDDE8; color: #673D78;
+  border-radius: 10px; background: #EBDDE8; color: #6853A3;
   font-family: "Material Symbols Rounded"; font-size: 26px;
 }
 .scenario-mark-purchase { background: #D9EBDD; color: #234C37; }
 .scenario-mark-freelance { background: #F6E3D6; color: #A04E2A; }
 .st-key-home-mobile-guide { display: none; }
-.st-key-home-progress { background: #FFF7EE; }
+.st-key-home-progress { background: #FFFDFA; }
 .st-key-home-progress [data-testid="stProgressBar"] > div > div {
   background-color: #47775F;
 }
@@ -312,7 +331,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   font-size: 1.1rem; font-weight: 600;
 }
 [class*="st-key-home-learning-step-"] {
-  background: #FFF7EE; border: 1px solid #E9D6CB;
+  background: #FFFDFA; border: 1px solid #E9D6CB;
   border-radius: 16px; padding: 1rem;
 }
 [class*="st-key-home-learning-step-"] p { margin-bottom: 0; }
@@ -335,8 +354,8 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   }
   .st-key-home-copy { max-width: 100%; }
   .st-key-home-copy h1 {
-    max-width: 10ch;
-    font-size: clamp(2.6rem, 9vw, 4rem) !important;
+    max-width: 17ch;
+    font-size: clamp(2.15rem, 8vw, 3.5rem) !important;
   }
   .st-key-home-copy h1::after {
     content: ""; display: block; width: 78%; height: 3px;
@@ -354,10 +373,10 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .st-key-round-clock-late { border-left-color: #A04E2A; }
 .round-meter { display: flex; gap: 4px; }
 .round-meter span { flex: 1; height: 4px; border-radius: 2px; background: #DED7E5; }
-.round-meter .played { background: #673D78; }
+.round-meter .played { background: #6853A3; }
 .st-key-round-clock-late .round-meter .played { background: #A04E2A; }
 .st-key-track {
-  border-top: 3px solid #673D78;
+  border-top: 3px solid #6853A3;
   box-shadow: 0 3px 12px rgba(42, 37, 64, 0.05);
 }
 [class*="st-key-offer-term-"] {
@@ -365,7 +384,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   font-variant-numeric: tabular-nums;
 }
 [class*="st-key-them-"] {
-  background: #FFF7EE; border: 1px solid #E9D6CB;
+  background: #FFFDFA; border: 1px solid #E9D6CB;
   border-radius: 4px 14px 14px 14px; padding: 0.8rem 1.15rem;
 }
 [class*="st-key-you-"] { border-radius: 14px 4px 14px 14px; }
@@ -395,7 +414,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 @media (prefers-reduced-motion: no-preference) {
   .practice-transition {
     display: block; position: fixed; inset: 0; z-index: 20;
-    background: #FFF7EE; pointer-events: none;
+    background: #FFFDFA; pointer-events: none;
     animation: practice-cover-away 280ms ease-out both;
   }
 }
@@ -413,7 +432,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 [class*="st-key-step-pending-"] { border-left: 4px solid #A799B6; }
 [class*="st-key-step-done-"] p { color: #234C37; }
 [class*="st-key-step-done-"] strong { color: inherit; }
-.st-key-box-chat-help { border-left: 4px solid #673D78; }
+.st-key-box-chat-help { border-left: 4px solid #6853A3; }
 .st-key-box-chat-help h3 { font-size: 1.28rem; }
 [data-testid="stDialog"]:has(.st-key-edit-actions) {
   background-color: rgb(43 39 49 / 24%);
@@ -421,30 +440,30 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 }
 [data-testid="stDialog"] > div:has(.st-key-edit-actions) { overflow: visible; }
 [data-testid="stDialog"] [role="dialog"]:has(.st-key-edit-actions) {
-  background-color: #FFF7EE;
+  background-color: #FFFDFA;
   border-radius: 24px;
 }
-.st-key-edit-lock { background: #F4F0FA; border-left: 4px solid #673D78; }
+.st-key-edit-lock { background: #F4F0FA; border-left: 4px solid #6853A3; }
 [data-testid="stLayoutWrapper"]:has(> .st-key-edit-actions) {
   position: sticky; bottom: 0; z-index: 2;
 }
 .st-key-edit-actions {
-  background: #FFF7EE; padding: 0.55rem 0;
+  background: #FFFDFA; padding: 0.55rem 0;
 }
 .st-key-quick-replies [role="radio"] { min-height: 44px; }
 [data-testid="stMainBlockContainer"] button:focus-visible,
 [data-testid="stDialog"] button:focus-visible {
-  outline: 3px solid #673D78; outline-offset: 3px;
+  outline: 3px solid #6853A3; outline-offset: 3px;
 }
 .message-anchor { scroll-margin-top: 5rem; }
 </style>
 """
 
 DARK_COLORS = {
-    "#FAEDE1": "#252139",
-    "#FFF7EE": "#302941",
+    "#F8F5EF": "#252139",
+    "#FFFDFA": "#302941",
     "#FFF0E3": "#302941",
-    "#391B38": "#F5EFFC",
+    "#30283E": "#F5EFFC",
     "#E9D6CB": "#40374F",
     "#655066": "#CBC0D9",
     "#EBDDE8": "#423454",
@@ -452,7 +471,7 @@ DARK_COLORS = {
     "#F6E3D6": "#573831",
     "#F9F6F1": "#2A2439",
     "#A04E2A": "#FFB889",
-    "#673D78": "#BFACFF",
+    "#6853A3": "#BFACFF",
     "#D9EBDD": "#244535",
     "#234C37": "#DAF4E2",
     "#DED7E5": "#423752",
@@ -937,15 +956,14 @@ def continue_draft(draft: dict) -> None:
 # --- sidebar ---
 
 
-LOGO = (
-    '<div style="display:flex;align-items:center;gap:0.8rem;margin:0.2rem 0 1rem;">'
-    '<span style="display:flex;width:44px;height:44px;border-radius:12px;'
-    f"background:{PURPLE};color:#FFFFFF;align-items:center;justify-content:center;"
-    "font-family:&quot;Material Symbols Rounded&quot;;font-size:1.55rem;"
-    'border-radius:50%;" aria-hidden="true">account_balance</span>'
-    '<span style="font-family:SourceSerif4,Georgia,serif;font-size:1.4rem;'
-    f'font-weight:600;color:var(--brand-ink,{INK});">Socratic Mind</span></div>'
-)
+def brand_logo(*, compact: bool = False) -> None:
+    mark = "mark-dark.svg" if appearance_theme() == "dark" else "mark.svg"
+    tagline = "" if compact else f'<span class="brand-tagline">{BRAND_TAGLINE}</span>'
+    st.html(
+        '<div class="brand-lockup">'
+        f'<img src="/app/static/branding/{mark}" alt="">'
+        f'<div><span class="brand-wordmark">{BRAND_NAME}</span>{tagline}</div></div>'
+    )
 
 
 PROFILE_AVATARS = {
@@ -1072,7 +1090,7 @@ def home_background() -> None:
 def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
     with st.sidebar:
         with st.container(key="logo"):
-            st.html(LOGO)  # fixed words only
+            brand_logo()
         if st.button(
             "Overview",
             icon=":material/home:",
@@ -1180,8 +1198,13 @@ def home_learning_steps(layout: str) -> None:
 def home_start(
     upcoming: api.Scenario | None, key: str, *, mobile: bool = False
 ) -> None:
+    label = (
+        plain(f"Start practising · {upcoming['title']}")
+        if upcoming is not None
+        else "Create a scenario"
+    )
     if st.button(
-        "Start practising",
+        label,
         icon=":material/arrow_forward:",
         key=key,
         type="primary",
@@ -1217,11 +1240,16 @@ def home_progress(scenario: api.Scenario, summary: api.Summary) -> None:
 
 def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> None:
     upcoming = next_up(scenarios) if scenarios else None
+    titles = {scenario["id"]: scenario["title"] for scenario in scenarios}
     latest = None
     if any(summary["tries"] for summary in summaries.values()):
         attempts = load("Finding your saved practice…", api.list_attempts)
         latest = max(
-            (attempt for attempt in attempts if attempt["status"] == "ACTIVE"),
+            (
+                attempt
+                for attempt in attempts
+                if attempt["status"] == "ACTIVE" and attempt["scenario_id"] in titles
+            ),
             key=lambda attempt: attempt["id"],
             default=None,
         )
@@ -1232,15 +1260,22 @@ def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> 
         st.container(key="home-copy"),
     ):
         name = profile["display_name"]
-        st.caption("Socratic Mind" if name == "You" else plain(f"Welcome, {name}"))
-        st.title("Build your confidence.")
-        st.markdown("A little practice can change your next conversation.")
+        if name != "You":
+            st.caption(plain(f"Welcome, {name}"))
+        st.title(BRAND_TAGLINE)
+        st.markdown(BRAND_DESCRIPTION)
         with st.container(horizontal=True, key="home-actions"):
             with st.container(key="home-desktop-start", width="content"):
                 home_start(upcoming, "overview_practise")
-            if latest and st.button("Continue practice", key="overview_resume"):
-                open_screen(attempt=latest["id"])
-            if draft and st.button("Continue setup", key="overview_draft"):
+            if latest is not None:
+                title = titles[latest["scenario_id"]]
+                if st.button(
+                    plain(f"Continue practice · {title}"), key="overview_resume"
+                ):
+                    open_screen(attempt=latest["id"])
+            if draft and st.button(
+                plain(f"Continue setup · {draft_title(draft)}"), key="overview_draft"
+            ):
                 continue_draft(draft)
         with (
             st.container(key="home-guide"),
@@ -3919,7 +3954,11 @@ def tries_screen(sid: int) -> None:
 
 # --- the page ---
 
-st.set_page_config(page_title="Socratic Mind", layout="wide")
+st.set_page_config(
+    page_title=BRAND_NAME,
+    page_icon="app/static/branding/favicon.svg",
+    layout="wide",
+)
 if appearance_theme() == "dark":
     dark_css = CSS
     for light, dark in DARK_COLORS.items():
@@ -3927,6 +3966,8 @@ if appearance_theme() == "dark":
     st.html(dark_css + DARK_WIDGETS)
 else:
     st.html(CSS)
+with st.container(key="mobile-brand"):
+    brand_logo(compact=True)
 TZ = st.context.timezone  # the viewer's time zone; None means UTC
 
 

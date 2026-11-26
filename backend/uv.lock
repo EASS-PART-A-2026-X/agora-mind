@@ -486,7 +486,7 @@ wheels = [
 ]
 
 [[package]]
-name = "socratic-mind-backend"
+name = "agora-mind-backend"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

@@ -1,10 +1,8 @@
-# socratic-mind
+# Agora Mind
 
-Course project (EASS, three services): negotiation training. The repo has the
-backend in `backend/` and a frontend folder in `frontend/`. The frontend still
-holds the EX2 Streamlit page of the Socratic app (tag `socratic-final`) and is
-to be rebuilt in EX2 against the API below. The AI service is EX3 and is out of
-scope for now.
+Course project (EASS): negotiation training with a FastAPI backend and a
+Streamlit frontend. The earlier Socratic critical-thinking app is preserved at
+the `socratic-final` tag. The AI service is planned for EX3.
 
 ## How to work here
 
@@ -15,9 +13,9 @@ scope for now.
 - Do not `git commit` or `git push`. I commit after I have checked the work.
 - Test data never reaches real data. Anything that creates, edits or deletes
   records to verify a change (the browser test, screenshots, manual checks)
-  runs against the e2e stack: `docker compose -p socratic-e2e -f compose.yaml
+  runs against the e2e stack: `docker compose -p agora-e2e -f compose.yaml
   -f compose.e2e.yaml up --build -d --wait` (backend 8100, frontend 8601, a
-  `tmpfs` database), and ends with `docker compose -p socratic-e2e down -v`.
+  `tmpfs` database), and ends with `docker compose -p agora-e2e down -v`.
   Nothing writes to the default project's `backend-data` volume. A run still
   deletes what it created. The only exception is a cleanup the prompt asks
   for, which prints what it deleted and asks first about anything that isn't
@@ -38,14 +36,14 @@ scope for now.
 | Backend tests | `backend/` | `uv run pytest` |
 | Frontend | `frontend/` | `uv run streamlit run streamlit_app.py` |
 | Frontend tests | `frontend/` | `uv run pytest` |
-| E2E stack up | repo root | `docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait` |
+| E2E stack up | repo root | `docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait` |
 | Browser test | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` (refuses any other port) |
-| E2E stack down | repo root | `docker compose -p socratic-e2e down -v` |
+| E2E stack down | repo root | `docker compose -p agora-e2e down -v` |
 | Lint | each service | `uv run ruff check . && uv run ruff format --check .` |
 
 The backend listens on http://localhost:8000 (docs at `/docs`), the frontend on
-http://localhost:8501. The frontend commands run the old Socratic page until the
-frontend is rebuilt.
+http://localhost:8501. The default Compose project keeps its legacy name
+`socratic-mind` so existing installations continue to use their saved data.
 
 ## Backend contract
 
@@ -522,8 +520,8 @@ Verdict words: `REACHED_TARGET` ":material/flag: Reached your target",
 **Sidebar** (every screen) — `GET /scenarios`, then
 `GET /scenarios/{id}/summary` for each scenario, and `GET /draft`.
 
-- Logo: a keyed container (key `logo`) with a purple square holding "s", then
-  "socratic-mind" (serif).
+- Logo: a keyed container (key `logo`) with the Agora symbol, "Agora Mind"
+  (serif), and the tagline. A compact wordmark appears on narrow screens.
 - Nav buttons "Overview" (key `nav_overview`, clears the params) and "New
   negotiation" (key `nav_new`, sets `new=1`).
 - Caption "Your negotiations". While a draft exists, first an entry (container

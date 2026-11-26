@@ -35,7 +35,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="socratic-mind backend", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Agora Mind API", version="0.1.0", lifespan=lifespan)
     app.include_router(scenarios.router)
     app.include_router(attempts.router)
     app.include_router(arguments.router)
