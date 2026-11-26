@@ -13,28 +13,28 @@ enableStaticServing = true  # serves static/ at app/static/ (the fonts)
 [theme]
 base = "light"
 baseFontSize = 17
-backgroundColor = "#F4E8D8"           # cream
-secondaryBackgroundColor = "#FAEFDF"  # surface: inputs, cards
-textColor = "#2A2540"                 # ink
-primaryColor = "#5B4A9A"              # purple, the only accent
-linkColor = "#5B4A9A"
-borderColor = "#E6DFEE"               # line
-grayTextColor = "#655F73"             # muted
-greenColor = "#3D7556"                # at or above the floor, done steps
-greenTextColor = "#3D7556"
+backgroundColor = "#FAEDE1"           # cream
+secondaryBackgroundColor = "#FFF7EE"  # surface: inputs, cards
+textColor = "#391B38"                 # ink
+primaryColor = "#673D78"              # primary action
+linkColor = "#673D78"
+borderColor = "#E9D6CB"               # line
+grayTextColor = "#655066"             # muted
+greenColor = "#47775F"                # at or above the floor, done steps
+greenTextColor = "#47775F"
 greenBackgroundColor = "#EAF3EC"
 orangeColor = "#A04E2A"               # rust: below the floor, warnings
 orangeTextColor = "#A04E2A"
 orangeBackgroundColor = "#F6E3D6"     # peach
-violetColor = "#5B4A9A"
-violetTextColor = "#5B4A9A"
-violetBackgroundColor = "#EDE8F5"     # lavender
+violetColor = "#673D78"
+violetTextColor = "#673D78"
+violetBackgroundColor = "#EBDDE8"     # lavender
 # st.info (notes such as the practice note): purple on lavender, not blue.
-blueColor = "#5B4A9A"
-blueTextColor = "#5B4A9A"                # 6.0 on lavender
-blueBackgroundColor = "#EDE8F5"
-baseRadius = "18px"
-buttonRadius = "999px"                # pill buttons
+blueColor = "#673D78"
+blueTextColor = "#673D78"
+blueBackgroundColor = "#EBDDE8"
+baseRadius = "12px"
+buttonRadius = "10px"
 showWidgetBorder = true
 
 # Bundled in static/fonts (OFL): no font CDN, so they work offline and in Docker.
@@ -76,5 +76,5 @@ weight = 600
 style = "normal"
 
 [theme.sidebar]
-backgroundColor = "#FAEFDF"           # surface
+backgroundColor = "#FFF7EE"           # surface
 secondaryBackgroundColor = "#F4F0FA"  # lavender row

@@ -592,9 +592,10 @@ def delete_argument(argument_id: int) -> None:
 # --- attempts ("tries" in the UI) ---
 
 
-def list_attempts(scenario_id: int) -> list[Attempt]:
-    """The scenario's attempts ordered by id, which is creation order."""
-    return _all_pages("/attempts", {"scenario_id": scenario_id})
+def list_attempts(scenario_id: int | None = None) -> list[Attempt]:
+    """Attempts in creation order, optionally limited to one scenario."""
+    params = {"scenario_id": scenario_id} if scenario_id is not None else None
+    return _all_pages("/attempts", params)
 
 
 def create_attempt(scenario_id: int) -> Attempt:
