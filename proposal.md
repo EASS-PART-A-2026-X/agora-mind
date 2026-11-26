@@ -1,14 +1,14 @@
-# Project proposal: socratic-mind (negotiation training)
+# Project proposal: Agora Mind (negotiation training)
 
-**Project name:** socratic-mind
-**Tagline:** Practise a real negotiation against a counterpart with real limits.
+**Project name:** Agora Mind
+**Tagline:** Confidence starts with a conversation
 
 Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation training.
 <!-- TODO: add "with the instructor's approval" only after the approval is confirmed. -->
 
 ## 1. What is the purpose?
 
-socratic-mind lets a person rehearse a negotiation they are about to have: a salary and job terms, a purchase, or a freelance price. They describe the situation and the items under negotiation, each with a starting point and a target, then negotiate in a chat of up to 10 rounds against an AI counterpart. At any round they can fork the conversation ("what if I had answered differently?") without losing the original. When they close, they get feedback built on numbers the code computes: what was agreed, what the counterpart would really have accepted, and how much was left on the table.
+Agora Mind lets a person rehearse a negotiation they are about to have: a salary and job terms, a purchase, or a freelance price. They describe the situation and the items under negotiation, each with a starting point and a target, then negotiate in a chat of up to 10 rounds against an AI counterpart. At any round they can fork the conversation ("what if I had answered differently?") without losing the original. When they close, they get feedback built on numbers the code computes: what was agreed, what the counterpart would really have accepted, and how much was left on the table.
 
 ## 2. What problem does it solve?
 

@@ -1,7 +1,7 @@
 [project]
-name = "socratic-mind-backend"
+name = "agora-mind-backend"
 version = "0.1.0"
-description = "socratic-mind backend: negotiation training API (scenarios, attempts, rounds, forks, outcome)"
+description = "Agora Mind backend: negotiation training API (scenarios, attempts, rounds, forks, outcome)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

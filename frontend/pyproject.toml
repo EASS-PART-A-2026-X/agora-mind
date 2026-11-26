@@ -1,7 +1,7 @@
 [project]
-name = "socratic-mind-frontend"
+name = "agora-mind-frontend"
 version = "0.1.0"
-description = "socratic-mind frontend: Streamlit pages over the backend HTTP API"
+description = "Agora Mind frontend: Streamlit pages over the backend HTTP API"
 requires-python = ">=3.14"
 dependencies = [
     "httpx>=0.28.1",

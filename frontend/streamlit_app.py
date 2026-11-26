@@ -1,4 +1,4 @@
-"""socratic-mind: prepare a negotiation, practise it, see how it went.
+"""Agora Mind: prepare a negotiation, practise it, see how it went.
 
 The UI contract (labels, keys, messages) is in CLAUDE.md. Every backend call
 goes through api.py; the backend owns every rule and every computed fact
@@ -14,7 +14,10 @@ import api
 
 # --- words (CLAUDE.md, UI contract) ---
 
-FOOTER = "Practice mode: offers change on a preset schedule."
+BRAND_NAME = "Agora Mind"
+BRAND_TAGLINE = "Confidence starts with a conversation"
+BRAND_DESCRIPTION = "Learn to negotiate. Build your confidence."
+
 NO_SCENARIOS = "No negotiations yet. Start with New negotiation."
 NO_TRIES = "No tries yet. Start practising to make your first one."
 NO_ARGUMENTS = (
@@ -23,13 +26,17 @@ NO_ARGUMENTS = (
 NEW_TRY = "New try started. Your first message opens the conversation."
 TEN_ROUNDS = "That's 10 rounds. Accept the offer or walk away."
 PRACTICE_NOTE = (
-    "Like a real conversation, what you say stays said. Want to try another "
-    "way? Branch from any of your messages afterwards."
+    "Sent messages stay in this chat. To redo a round, choose "
+    "**Try a different answer here** below your message."
+)
+PRACTICE_REPLAY_EXAMPLE = (
+    "For example, if you redo round 2, you start a new chat from that moment. "
+    "You can still open the original chat in your history."
 )
 NOT_A_NUMBER = (
     "'{typed}' isn't a number. Type the amount as digits, like 18,000 or 18k."
 )
-NUMBERS_CAPTION = "To change these, use Edit (before your first try)."
+NUMBERS_CAPTION = "Use Edit to change your numbers or make a copy."
 
 KIND_LABELS = {
     "JOB_TERMS": "Job terms",
@@ -37,12 +44,6 @@ KIND_LABELS = {
     "FREELANCE": "Freelance",
 }
 KIND_NAMES = {**KIND_LABELS, "OTHER": "Other"}  # in Edit; OTHER shows its label
-KIND_BADGE = {
-    "JOB_TERMS": "violet",
-    "PURCHASE": "orange",
-    "FREELANCE": "violet",
-    "OTHER": "gray",
-}
 DIFFICULTY_LABELS = {"EASY": "Easy", "MEDIUM": "Medium", "HARD": "Hard"}
 UNIT_LABELS = {
     "CURRENCY": "Money",
@@ -53,8 +54,6 @@ UNIT_LABELS = {
 }
 UNIT_NAMES = {**UNIT_LABELS, "CUSTOM": "Other"}  # in Edit; CUSTOM shows its label
 DIRECTION_LABELS = {"MORE": "More", "LESS": "Less"}
-PRIORITY_LABELS = {"LEAD": "Main point", "BACKUP": "Backup point"}
-PRIORITY_BADGE = {"LEAD": "green", "BACKUP": "violet"}
 
 TACTICS = {
     "Ask for their range": "Before we go further, what range do you have in mind?",
@@ -66,13 +65,13 @@ TACTICS = {
 
 # The backend's steps, in order: (key, words, why).
 STEPS = [
-    ("date_set", "Set a date for the real talk", "A date turns practice into a plan."),
-    ("arguments", "Write your arguments", "Two or three points you want them to hear."),
-    ("practised", "Practise once", "Say it out loud once before it counts."),
+    ("date_set", "Set a date", "Pick a date for the real conversation."),
+    ("arguments", "Add talking points", "Save something you want to say in practice."),
+    ("practised", "Send a practice message", "Try an opening and see their reply."),
     (
         "closed_above_floor",
-        "Close a deal above your floor",
-        "Proof you can get what you need.",
+        "Reach a deal you can accept",
+        "Finish with terms that meet your limits.",
     ),
 ]
 
@@ -84,31 +83,46 @@ VERDICT_ICONS = {
 }
 
 # Colors used inside the bars' HTML (fixed values, never user text).
-PURPLE, GREEN, INK, MUTED = "#5B4A9A", "#3D7556", "#2A2540", "#655F73"
+PURPLE, GREEN, INK, MUTED = "#6853A3", "#47775F", "#30283E", "#655066"
 TRACK, FILL, ROOM = "#ECE6F4", "#C9BFE6", "#CFE3D5"
+
+MODE_BACKGROUNDS = {"light": "olive-hills.webp", "dark": "moonlit-sanctuary.webp"}
+MODE_SCENARIO_ART = {
+    "light": "practice-desk.webp",
+    "dark": "practice-desk-rain.webp",
+}
 
 # Only what the theme in .streamlit/config.toml cannot do. One static string;
 # selectors are data-testid attributes or st-key-* classes only.
 CSS = """
 <style>
-[data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 4.5rem; }
-[data-testid="stSidebar"] { border-right: 1px solid #E6DFEE; }
+.stApp { background-color: #F8F5EF; }
+[data-testid="stMainBlockContainer"] {
+  max-width: 1180px; padding: 4rem clamp(1rem, 4vw, 3rem) 3rem;
+}
+[data-testid="stHeader"] { background: #F8F5EF; }
+[data-testid="stExpandSidebarButton"] {
+  position: fixed; left: 0.5rem; top: 0.25rem; width: 44px; min-height: 44px;
+  border-radius: 10px; border: 1px solid #A799B6; background: #EBDDE8;
+}
+[data-testid="stExpandSidebarButton"]:hover { background: #F4F0FA; }
+[data-testid="stSidebar"] { border-right: 1px solid #E9D6CB; }
 [data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"],
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
   justify-content: flex-start; border-radius: 12px; padding: 0.45rem 0.8rem;
-  border: none; color: #2A2540;
+  border: none; color: #30283E;
 }
 [data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] *,
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] * {
   justify-content: flex-start; text-align: left;
 }
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
-  background: #EDE8F5;
+  background: #EBDDE8;
 }
 [class*="st-key-nav-entry-"] { gap: 2px; }
 [class*="st-key-nav-entry-"] [data-testid="stBaseButton-tertiary"],
 [class*="st-key-nav-entry-"] [data-testid="stBaseButton-primary"] {
-  padding-top: 0.3rem; padding-bottom: 0.1rem; min-height: 0;
+  padding-top: 0.3rem; padding-bottom: 0.3rem;
 }
 [class*="st-key-nav-entry-"] [data-testid="stCaptionContainer"] {
   padding-left: 0.8rem;
@@ -116,142 +130,99 @@ CSS = """
 .st-key-nav-heading [data-testid="stCaptionContainer"],
 [class*="st-key-label-"] p {
   text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600;
-  font-size: 0.8rem; color: #655F73;
+  font-size: 0.8rem; color: #655066;
 }
 .st-key-nav-heading [data-testid="stCaptionContainer"] { margin: 1rem 0 0.2rem; }
-.st-key-sidebar-footer { margin-top: 3rem; }
-.st-key-profile_menu button {
-  justify-content: flex-start; border: none; border-radius: 12px;
-  padding: 0.4rem 0.6rem; background: transparent;
+/* The entire profile row, including its chevron, is one click target. */
+.st-key-profile_menu [data-testid="stPopoverButton"] {
+  min-height: 48px; border: 1px solid #A799B6; border-radius: 12px;
+  padding: 0.4rem 0.75rem; background: #F4F0FA;
 }
-.st-key-profile_menu button:hover { background: #F4F0FA; }
-.st-key-profile_menu button > div { width: 100%; justify-content: space-between; }
-.st-key-profile_menu button > div > div:first-child {
-  flex: 1; display: flex; justify-content: flex-start;
+.st-key-profile_menu [data-testid="stPopoverButton"]:hover,
+.st-key-profile_menu [data-testid="stPopoverButton"][aria-expanded="true"] {
+  background: #EBDDE8; border-color: #6853A3;
 }
-.st-key-profile_menu button [data-testid="stMarkdownContainer"] { width: 100%; }
-.st-key-profile_menu button p {
+.st-key-profile_menu [data-testid="stPopoverButton"] * { pointer-events: none; }
+.st-key-profile_menu [data-testid="stPopoverButton"] > div {
+  width: 100%; justify-content: space-between;
+}
+.st-key-profile_menu [data-testid="stPopoverButton"] p {
   display: flex; align-items: center; gap: 0.6rem; text-align: left;
 }
-.st-key-profile_menu button img {
+.st-key-profile_menu [data-testid="stPopoverButton"] img {
   width: 32px !important; height: 32px !important; max-height: none !important;
   border-radius: 50%;
 }
+[data-testid="stPopoverBody"]:has(.st-key-profile-tiles) {
+  border: 1px solid #A799B6; box-shadow: 0 8px 24px #30283E35;
+}
+.st-key-profile-tiles {
+  border: 1px solid #A799B6; border-radius: 12px;
+  padding: 0.6rem; background: #F4F0FA;
+}
 .st-key-profile-tiles { flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
-[class*="st-key-tile-"] { position: relative; width: 52px !important; }
 [class*="st-key-profile_pick_"] button {
   width: 52px; height: 52px; min-height: 0; padding: 4px; border-radius: 999px;
   border: 2px solid transparent; background: transparent;
 }
 [class*="st-key-profile_pick_"] button[kind="primary"],
 [class*="st-key-profile_pick_"] [data-testid="stBaseButton-primary"] {
-  border-color: #5B4A9A; background: #EDE8F5;
+  border-color: #6853A3; background: #EBDDE8;
 }
 [class*="st-key-profile_pick_"] img {
   height: 40px !important; width: 40px !important; max-height: none !important;
   max-width: none !important; border-radius: 50%; object-fit: cover;
 }
-[class*="st-key-profile_remove_"] {
-  position: absolute; top: -4px; right: -4px; z-index: 2; width: auto !important;
-}
-[class*="st-key-profile_remove_"] button {
-  min-height: 0; padding: 0; width: 22px; height: 22px; border-radius: 50%;
-  background: #FFFDFB; border: 1px solid #E6DFEE; color: #2A2540;
-}
-[class*="st-key-profile_remove_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-setup_change_"] button [data-testid="stMarkdownContainer"] {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
 }
-.st-key-tile-add [data-testid="stFileUploader"] section,
-.st-key-tile-add [data-testid="stFileUploaderDropzone"] {
-  width: 52px; height: 52px; min-height: 0; padding: 0; border-radius: 999px;
-  background: #FFFDFB; display: flex;
-  align-items: center; justify-content: center; overflow: hidden;
-}
-.st-key-tile-add [data-testid="stFileUploaderDropzoneInstructions"],
-.st-key-tile-add [data-testid="stFileUploaderFile"],
-.st-key-tile-add [data-testid="stFileUploaderDropzone"] svg { display: none; }
-.st-key-tile-add [data-testid="stFileUploaderDropzone"] button {
-  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0;
-  border: 2px dashed #A79FC0; border-radius: 50%;
-  background: transparent; color: transparent; padding: 0;
-  font-size: 0;
-}
-.st-key-tile-add [data-testid="stFileUploaderDropzone"] button::after {
-  content: ""; position: absolute; inset: 0; margin: auto;
-  width: 16px; height: 16px;
-  background: linear-gradient(#5B4A9A, #5B4A9A) center / 16px 2px no-repeat,
-              linear-gradient(#5B4A9A, #5B4A9A) center / 2px 16px no-repeat;
-}
-.st-key-tile-add [data-testid="stFileUploaderDropzone"] button:focus-visible {
-  outline: 3px solid #5B4A9A; outline-offset: 2px; border-radius: 999px;
-}
-.st-key-tile-add [data-testid="stFileUploaderDropzone"] { position: relative; }
-.st-key-tile-add, .st-key-tile-add [data-testid="stFileUploader"],
-.st-key-tile-add [data-testid="stElementContainer"],
-[class*="st-key-profile_upload_"] {
-  width: 52px !important; max-width: 52px !important; min-width: 0;
-  overflow: hidden;
-}
-.st-key-tile-add [data-testid="stFileUploaderDropzone"] button {
-  display: flex; align-items: center; justify-content: center;
-}
 [class*="st-key-setup_change_"] button { min-height: 0; padding: 0 0.2rem; }
-h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
-.st-key-overview-header, .st-key-next-up, [class*="st-key-card-"],
+h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em; }
+:where(h1, h2, h3, p, label) { overflow-wrap: anywhere; }
+[data-testid="stColumn"] { min-width: 0; }
+:is(.stApp, [data-testid="stDialog"]) button { min-height: 44px; }
+.st-key-overview-header, [class*="st-key-card-"],
 .st-key-room-steps, .st-key-track, .st-key-revealed,
 .st-key-draft-card, [class*="st-key-try-"], [class*="st-key-box-"] {
-  background: #FFFDFB;
+  background: #FFFDFA;
 }
-.st-key-next-up-steps {
-  background: #EDE8F5; border-radius: 18px; padding: 1.4rem 1.5rem;
-}
-[class*="st-key-big-"] p, [class*="st-key-bigt-"] p {
-  font-family: SourceSerif4, Georgia, serif;
-  font-size: clamp(2rem, 3.6vw, 3.6rem); line-height: 1.05; margin: 0;
-  white-space: nowrap;
-}
-[class*="st-key-bigt-"] p { color: #5B4A9A; }
 [class*="st-key-num-"] p, [class*="st-key-numt-"] p {
   font-family: SourceSerif4, Georgia, serif;
   font-size: clamp(1.05rem, 1.5vw, 1.55rem); font-weight: 600; margin: 0;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
-[class*="st-key-numt-"] p { color: #5B4A9A; }
+[class*="st-key-numt-"] p { color: #6853A3; }
 [class*="st-key-monogram-"], [class*="st-key-mono-"] {
   background: #F6E3D6; width: 46px; height: 46px; min-width: 46px;
   border-radius: 999px; align-items: center; justify-content: center;
 }
 [class*="st-key-monogram-"] p, [class*="st-key-mono-"] p {
-  margin: 0; font-weight: 600; color: #2A2540;
+  margin: 0; font-weight: 600; color: #30283E;
 }
 [class*="st-key-you-"] {
-  background: #EDE8F5; border-radius: 18px; padding: 0.8rem 1.15rem;
+  background: #EBDDE8; border-radius: 18px; padding: 0.8rem 1.15rem;
   max-width: 75%; margin-left: auto;
 }
 [class*="st-key-branchrow-"] { margin-top: -0.6rem; }
 [class*="st-key-round-"] p {
   display: flex; align-items: center; gap: 1rem; text-transform: uppercase;
-  letter-spacing: 0.08em; color: #655F73;
+  letter-spacing: 0.08em; color: #655066;
 }
 [class*="st-key-round-"] p::before, [class*="st-key-round-"] p::after {
-  content: ""; flex: 1; border-top: 1px solid #E6DFEE;
+  content: ""; flex: 1; border-top: 1px solid #E9D6CB;
 }
 [class*="st-key-arg-"] {
   background: #F4F0FA; border-radius: 16px; padding: 0.85rem 1.1rem;
 }
-[class*="st-key-edit_"] button {
-  background: #F6E3D6; color: #A04E2A; border: none; padding: 0.2rem 0.9rem;
-}
 [class*="st-key-quote-"] {
-  background: #F7F3EE; border-radius: 12px; padding: 0.6rem 0.9rem;
+  background: #F8F5EF; border-radius: 12px; padding: 0.6rem 0.9rem;
 }
 [class*="st-key-connector-"] {
-  border-left: 2px solid #E6DFEE; border-bottom: 2px solid #E6DFEE;
+  border-left: 2px solid #E9D6CB; border-bottom: 2px solid #E9D6CB;
   border-bottom-left-radius: 12px; height: 2.4rem; width: 40%; margin-left: 45%;
 }
-[class*="st-key-here-"] { border: 1.5px solid #5B4A9A; border-radius: 18px; }
+[class*="st-key-here-"] { border: 1.5px solid #6853A3; border-radius: 18px; }
 [class*="st-key-danger-"] { opacity: 0.85; }
 [data-testid="stChatInput"] {
   box-shadow: 0 6px 24px rgba(42, 37, 64, 0.08); border-radius: 18px;
@@ -267,37 +238,339 @@ h1 { font-size: 2.6rem !important; letter-spacing: -0.01em; }
 [data-testid="stChatMessage"]:has([class*="st-key-you-"]) {
   flex-direction: row-reverse;
 }
-.st-key-next-up, [class*="st-key-card-"] { position: relative; }
-[class*="st-key-open_room_"] {
-  position: absolute; inset: 0; z-index: 1; margin: 0; width: 100% !important;
-}
-[class*="st-key-open_room_"] > div, [class*="st-key-open_room_"] button {
-  width: 100%; height: 100%;
-}
-[class*="st-key-open_room_"] button {
-  background: transparent; border: none; border-radius: 18px; cursor: pointer;
-}
-[class*="st-key-open_room_"] button * { opacity: 0; }
-[class*="st-key-open_room_"] button:hover { background: rgba(91, 74, 154, 0.04); }
-[class*="st-key-open_room_"] button:focus-visible {
-  outline: 3px solid #5B4A9A; outline-offset: 2px;
-}
-[class*="st-key-practise_now_"] { position: relative; z-index: 2; }
 .st-key-quick-replies [role="radiogroup"] { flex-wrap: wrap; }
 .st-key-quick-replies [role="radio"] { white-space: normal; overflow-wrap: anywhere; }
 .st-key-on-the-table {
-  border-top: 1px solid #E6DFEE; padding-top: 0.5rem; gap: 0.6rem;
+  border-top: 1px solid #E9D6CB; padding-top: 0.5rem; gap: 0.6rem;
 }
 .st-key-track [data-testid="stExpander"] details { border: none; }
 [data-testid="stProgressBarTrack"] { background: #ECE6F4; }
 [data-testid="stBottomBlockContainer"] {
   max-width: 1180px; margin-left: auto; margin-right: auto;
-  padding-left: 80px; padding-right: 80px;
+  padding-inline: clamp(1rem, 4vw, 3rem);
 }
 @media (max-width: 640px) {
   [data-testid="stBottomBlockContainer"] { padding-left: 1rem; padding-right: 1rem; }
 }
-[data-testid="stCaptionContainer"] { opacity: 1; color: #655F73; }
+[data-testid="stCaptionContainer"] { opacity: 1; color: #655066; }
+.st-key-overview-header {
+  border: 1px solid #E9D6CB;
+  background-color: #FFF0E3; background-position: right center;
+  background-repeat: no-repeat; background-size: cover;
+  padding: clamp(1.25rem, 3vw, 2.2rem);
+  box-shadow: 0 5px 20px #6941350D;
+}
+.st-key-home-copy { max-width: min(37rem, 63%); }
+.st-key-home-copy h1 {
+  font-size: clamp(2.1rem, 4.2vw, 3.7rem) !important;
+  line-height: 1.02; padding: 0;
+}
+.st-key-home-copy [data-testid="stCaptionContainer"] {
+  font-weight: 600; letter-spacing: 0.075em; text-transform: uppercase;
+}
+.brand-lockup { display: flex; align-items: center; gap: 0.65rem; }
+.brand-lockup img { width: 48px; height: 48px; flex: none; }
+.brand-lockup span { display: block; }
+.brand-wordmark {
+  font: 600 1.4rem/1.1 SourceSerif4, Georgia, serif;
+  color: var(--brand-ink, #30283E);
+}
+.brand-tagline {
+  margin-top: 0.25rem; font-size: 0.75rem; color: var(--brand-ink, #30283E);
+}
+.st-key-mobile-brand { display: none; }
+@media (max-width: 768px) {
+  .st-key-mobile-brand { display: flex; }
+  .st-key-mobile-brand .brand-lockup img { width: 36px; height: 36px; }
+}
+.st-key-home-actions { gap: 0.5rem; }
+[class*="st-key-card-"] {
+  position: relative; isolation: isolate;
+  border-top: 3px solid #E8C18B;
+  box-shadow: 0 4px 14px #69413510;
+}
+/* Extend the existing Open button's hit area to the card. */
+[class*="st-key-card-"] [class*="st-key-open_room_"] { position: static; }
+[class*="st-key-card-"] [class*="st-key-open_room_"] button::after {
+  content: ""; position: absolute; inset: 0; z-index: 1;
+  border-radius: inherit; cursor: pointer;
+}
+[class*="st-key-card-"]:has([class*="st-key-open_room_"] button:hover) {
+  border-color: #6853A3;
+}
+[class*="st-key-card-"]:has([class*="st-key-open_room_"] button:focus-visible) {
+  outline: 3px solid #6853A3; outline-offset: 2px;
+}
+[class*="st-key-card-"] [class*="st-key-delete_card_"] button {
+  position: relative; z-index: 2;
+}
+.scenario-mark {
+  display: grid; place-items: center; width: 48px; height: 48px;
+  border-radius: 10px; background: #EBDDE8; color: #6853A3;
+  font-family: "Material Symbols Rounded"; font-size: 26px;
+}
+.scenario-mark-purchase { background: #D9EBDD; color: #234C37; }
+.scenario-mark-freelance { background: #F6E3D6; color: #A04E2A; }
+.st-key-home-mobile-guide { display: none; }
+.st-key-home-progress { background: #FFFDFA; }
+.st-key-home-progress [data-testid="stProgressBar"] > div > div {
+  background-color: #47775F;
+}
+.st-key-home-dashboard .scenario-art {
+  display: block; width: 100%; height: 100%; min-height: 10rem;
+  aspect-ratio: 4 / 5; object-fit: cover; border-radius: 12px;
+}
+.st-key-home-dashboard [class*="st-key-card-"] { border-color: #D99E5E; }
+.st-key-home-guide [data-testid="stExpander"] details > summary {
+  min-height: 44px;
+}
+.st-key-home-mobile-guide [data-testid="stBaseButton-primary"] {
+  border-radius: 999px; min-height: 52px;
+}
+.st-key-home-mobile-guide [data-testid="stBaseButton-primary"] p {
+  font-size: 1.1rem; font-weight: 600;
+}
+[class*="st-key-home-learning-step-"] {
+  background: #FFFDFA; border: 1px solid #E9D6CB;
+  border-radius: 16px; padding: 1rem;
+}
+[class*="st-key-home-learning-step-"] p { margin-bottom: 0; }
+@media (max-width: 800px) {
+  .st-key-home-guide, .st-key-home-desktop-start { display: none; }
+  .st-key-home-mobile-guide { display: flex; }
+  .st-key-home-dashboard [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  .st-key-home-dashboard [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 100%; width: 100%;
+  }
+  .st-key-home-dashboard .scenario-art { display: none; }
+  .st-key-overview-header {
+    position: relative; padding-bottom: 11rem;
+    overflow: hidden;
+  }
+  .st-key-overview-header::after {
+    content: ""; position: absolute; inset: auto 0 0; height: 10rem;
+    background-position: center, right center;
+    background-size: cover; pointer-events: none;
+  }
+  .st-key-home-copy { max-width: 100%; }
+  .st-key-home-copy h1 {
+    max-width: 17ch;
+    font-size: clamp(2.15rem, 8vw, 3.5rem) !important;
+  }
+  .st-key-home-copy h1::after {
+    content: ""; display: block; width: 78%; height: 3px;
+    margin: 0.65rem 0 0.25rem; border-radius: 50%; background: #D99E5E;
+  }
+}
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] { padding: 3.5rem 1rem 1.5rem; }
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 100%; width: 100%;
+  }
+}
+.st-key-round-clock { border-left: 2px solid #A79FC0; padding-left: 1rem; }
+.st-key-round-clock-late { border-left-color: #A04E2A; }
+.round-meter { display: flex; gap: 4px; }
+.round-meter span { flex: 1; height: 4px; border-radius: 2px; background: #DED7E5; }
+.round-meter .played { background: #6853A3; }
+.st-key-round-clock-late .round-meter .played { background: #A04E2A; }
+.st-key-track {
+  border-top: 3px solid #6853A3;
+  box-shadow: 0 3px 12px rgba(42, 37, 64, 0.05);
+}
+[class*="st-key-offer-term-"] {
+  background: #F9F6F1; border-radius: 10px; padding: 0.75rem 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+[class*="st-key-them-"] {
+  background: #FFFDFA; border: 1px solid #E9D6CB;
+  border-radius: 4px 14px 14px 14px; padding: 0.8rem 1.15rem;
+}
+[class*="st-key-you-"] { border-radius: 14px 4px 14px 14px; }
+@keyframes reply-arrives {
+  from { opacity: 0.55; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [class*="st-key-them-arriving-"] { animation: reply-arrives 260ms ease-out both; }
+}
+@media (max-width: 640px) {
+  [class*="st-key-you-"] { max-width: 94%; }
+}
+/* Centre the primary action without stretching it across a wide room. */
+.st-key-room-practice { padding: 0.65rem 0 1.15rem; }
+.st-key-room-practice [class*="st-key-start_"] {
+  max-width: 30rem; align-self: center;
+}
+.st-key-room-practice button { min-height: 3.5rem; }
+.st-key-room-practice button p { font-size: 1.12rem; font-weight: 600; }
+.st-key-box-practice-intro { padding: clamp(1.1rem, 3.5vw, 3rem); }
+.practice-art {
+  display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover;
+  border-radius: 14px; background: #DFA27C;
+}
+.practice-transition { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .practice-transition {
+    display: block; position: fixed; inset: 0; z-index: 20;
+    background: #FFFDFA; pointer-events: none;
+    animation: practice-cover-away 280ms ease-out both;
+  }
+}
+@keyframes practice-cover-away {
+  from { opacity: 1; }
+  to { opacity: 0; visibility: hidden; }
+}
+/* Key actions and completion stay identifiable by label and shape. */
+[class*="st-key-step-done-"], [class*="st-key-step-pending-"] {
+  padding: 0.55rem 0.75rem; border-radius: 10px; gap: 0.25rem;
+}
+[class*="st-key-step-done-"] {
+  background: #D9EBDD; border-left: 4px solid #367352;
+}
+[class*="st-key-step-pending-"] { border-left: 4px solid #A799B6; }
+[class*="st-key-step-done-"] p { color: #234C37; }
+[class*="st-key-step-done-"] strong { color: inherit; }
+.st-key-box-chat-help { border-left: 4px solid #6853A3; }
+.st-key-box-chat-help h3 { font-size: 1.28rem; }
+[data-testid="stDialog"]:has(.st-key-edit-actions) {
+  background-color: rgb(43 39 49 / 24%);
+  scroll-padding-bottom: 5rem;
+}
+[data-testid="stDialog"] > div:has(.st-key-edit-actions) { overflow: visible; }
+[data-testid="stDialog"] [role="dialog"]:has(.st-key-edit-actions) {
+  background-color: #FFFDFA;
+  border-radius: 24px;
+}
+.st-key-edit-lock { background: #F4F0FA; border-left: 4px solid #6853A3; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-edit-actions) {
+  position: sticky; bottom: 0; z-index: 2;
+}
+.st-key-edit-actions {
+  background: #FFFDFA; padding: 0.55rem 0;
+}
+.st-key-quick-replies [role="radio"] { min-height: 44px; }
+[data-testid="stMainBlockContainer"] button:focus-visible,
+[data-testid="stDialog"] button:focus-visible {
+  outline: 3px solid #6853A3; outline-offset: 3px;
+}
+.message-anchor { scroll-margin-top: 5rem; }
+</style>
+"""
+
+DARK_COLORS = {
+    "#F8F5EF": "#252139",
+    "#FFFDFA": "#302941",
+    "#FFF0E3": "#302941",
+    "#30283E": "#F5EFFC",
+    "#E9D6CB": "#40374F",
+    "#655066": "#CBC0D9",
+    "#EBDDE8": "#423454",
+    "#F4F0FA": "#30263E",
+    "#F6E3D6": "#573831",
+    "#F9F6F1": "#2A2439",
+    "#A04E2A": "#FFB889",
+    "#6853A3": "#BFACFF",
+    "#D9EBDD": "#244535",
+    "#234C37": "#DAF4E2",
+    "#DED7E5": "#423752",
+}
+
+DARK_WIDGETS = """
+<style>
+.stApp, [data-testid="stHeader"], [data-testid="stBottom"] > div {
+  color-scheme: dark; background-color: #252139; color: #F5EFFC;
+}
+.stApp {
+  --brand-ink: #F5EFFC;
+}
+[data-testid="stHeader"] { background-color: #252139E5; }
+[data-testid="stSidebar"] {
+  background: #302941;
+}
+[data-testid="stPopoverBody"],
+[data-testid="stDialog"] [role="dialog"] {
+  background: #302941; color: #F5EFFC; color-scheme: dark;
+}
+:is(.stApp, [data-testid="stDialog"], [data-testid="stPopoverBody"])
+  :is(h1, h2, h3, p, strong, label, input, textarea, select, button) {
+  color: #F5EFFC;
+}
+:is(.stApp, [data-testid="stDialog"], [data-testid="stPopoverBody"]) a {
+  color: #BFACFF;
+}
+:is(.stApp, [data-testid="stDialog"], [data-testid="stPopoverBody"])
+  :is([data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div,
+      [data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"],
+      [data-testid="stNumberInputContainer"], [role="combobox"],
+      [data-testid="stChatInput"], [data-testid="stFileUploaderDropzone"]),
+[data-testid="stChatInput"] > div:first-child {
+  background-color: #2A2439; border-color: #655477; color: #F5EFFC;
+}
+:is([role="listbox"], [role="option"], [data-baseweb="menu"]) {
+  background-color: #30263E; color: #F5EFFC;
+}
+[role="option"]:hover, [role="option"][aria-selected="true"] {
+  background-color: #453658;
+}
+:is(.stApp, [data-testid="stDialog"], [data-testid="stPopoverBody"])
+  :is(input, textarea) { background-color: transparent; }
+:is(.stApp, [data-testid="stDialog"], [data-testid="stPopoverBody"])
+  :is(input, textarea)::placeholder { color: #B5A9C5; }
+[data-testid="stDialog"] :is(input, textarea):disabled {
+  color: #CBC0D9; -webkit-text-fill-color: #CBC0D9; opacity: 1;
+}
+:is(.stApp, [data-testid="stDialog"], [data-testid="stPopoverBody"])
+  :is(button[kind="secondary"], button[kind="secondaryFormSubmit"],
+      [role="radio"], [role="tab"]) {
+  background-color: #30263E; border-color: #655477; color: #F5EFFC;
+}
+:is(.stApp, [data-testid="stPopoverBody"])
+  [role="radio"][aria-checked="true"] { border-color: #BFACFF; }
+:is(.stApp, [data-testid="stDialog"], [data-testid="stPopoverBody"])
+  :is(button[kind="primary"], button[kind="primaryFormSubmit"]) {
+  background: #6946AB;
+}
+[data-testid="stAlertContainer"] {
+  background-color: #423454; color: #F5EFFC; border: 1px solid #756086;
+}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {
+  background-color: #244535; border-color: #5D9770;
+}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
+  background-color: #573831; border-color: #B07B59;
+}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
+  background-color: #532E42; border-color: #B5758D;
+}
+[data-testid="stAlertContainer"] :is(p, strong, li, a) { color: #F5EFFC; }
+.st-key-home-guide [data-testid="stExpander"] details > summary {
+  background-color: #302941; color: #F5EFFC;
+}
+.st-key-home-guide [data-testid="stExpander"]
+  details > summary:is(:hover, :focus-visible) {
+  background-color: #423454; color: #F5EFFC;
+}
+[data-testid="stDialog"] [data-testid="stExpander"] details > summary {
+  background: #302941; color: #F5EFFC;
+}
+[data-testid="stDialog"] [data-testid="stExpander"] details > summary:hover {
+  background: #423454;
+}
+[data-testid="stDialog"] [role="tab"][aria-selected="true"] {
+  border-bottom: 3px solid #BFACFF; color: #F5EFFC;
+}
+
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlockBorderWrapper"] {
+  border-color: #40374F;
+}
+.stApp [data-testid="stExpandSidebarButton"] span,
+.stApp [data-testid="stSidebarCollapseButton"] span { color: #F5EFFC; }
+.stApp .bar-tick { border-left-color: #A79FC0 !important; }
+.stApp .bar-dot { background: #C9B8FF !important; }
+.stApp .bar-rail { background: #413750 !important; }
+.stApp [class*="st-key-profile_pick_"] button { background: transparent; }
 </style>
 """
 
@@ -392,13 +665,15 @@ def step_words(summary: api.Summary) -> list[tuple[bool, str, str]]:
 def step_line(done: bool, words: str) -> str:
     """The mark and the words; a done step also says "Done" in words."""
     if done:
-        return f":green[:material/check_circle:] {words} :green-badge[Done]"
+        return f":green[:material/check_circle:] **{words}** :green-badge[Done]"
     return f":gray[:material/radio_button_unchecked:] {words}"
 
 
-def show_step(done: bool, words: str, why: str) -> None:
-    st.markdown(step_line(done, plain(words)))
-    st.caption(plain(why))
+def show_step(number: int, done: bool, words: str, why: str) -> None:
+    state = "done" if done else "pending"
+    with st.container(key=f"step-{state}-{number}"):
+        st.markdown(step_line(done, plain(words)))
+        st.caption(plain(why))
 
 
 def floor_words(above: bool | None) -> str:
@@ -499,7 +774,7 @@ def bar_html(
         )
 
     tick = max(12, height - 10)
-    rail = "linear-gradient(90deg,#F6E3D6,#EDE8F5)" if gradient else TRACK
+    rail = "linear-gradient(90deg,#F6E3D6,#EBDDE8)" if gradient else TRACK
     parts = [span("bar-rail", 0, 100, rail)]
     if room is not None:
         a, b = sorted((_pos(room[0], start, end), _pos(room[1], start, end)))
@@ -562,25 +837,6 @@ def legend(
     st.caption(" · ".join(parts))
 
 
-def ring_html(ready: int) -> str:
-    """The readiness ring: a conic gradient with fixed words and two numbers."""
-    share = ready / 4 * 100
-    return (
-        f'<div role="img" aria-label="{ready} of 4 steps ready" '
-        'style="display:flex;justify-content:center;margin-bottom:0.6rem;">'
-        '<div style="width:148px;height:148px;border-radius:50%;'
-        f"background:conic-gradient({PURPLE} 0 {share:.1f}%,"
-        f"#DCD3EE {share:.1f}% 100%);"
-        'display:flex;align-items:center;justify-content:center;">'
-        '<div style="width:118px;height:118px;border-radius:50%;background:#EDE8F5;'
-        'display:flex;flex-direction:column;align-items:center;justify-content:center;">'
-        '<span style="font-family:SourceSerif4,Georgia,serif;font-size:2.1rem;'
-        f'font-weight:600;color:{INK};line-height:1;">{ready}/4</span>'
-        f'<span style="font-size:0.95rem;color:{MUTED};margin-top:0.2rem;">ready</span>'
-        "</div></div></div>"
-    )
-
-
 def numbers_aria(item: api.Item) -> str:
     unit = unit_of(item)
     return (
@@ -595,9 +851,11 @@ def numbers_aria(item: api.Item) -> str:
 
 def open_screen(notice: str | None = None, **params: object) -> None:
     """Show another screen (kept in the URL, so a reload stays there)."""
-    st.query_params.clear()
-    for key, value in params.items():
-        st.query_params[key] = str(value)
+    if "theme" in st.query_params:
+        params["theme"] = st.query_params["theme"]
+    st.session_state.pop("practice_entered", None)
+    st.session_state["scroll_to_top"] = True
+    st.query_params.from_dict(params)
     if notice:
         st.session_state["notice"] = notice
     st.rerun()
@@ -651,6 +909,31 @@ def delete(call, *args) -> bool:
     return True
 
 
+def clear_negotiation_deletion() -> None:
+    st.session_state.pop("negotiation_to_delete", None)
+
+
+@st.dialog("Delete negotiation?", on_dismiss=clear_negotiation_deletion)
+def confirm_negotiation_deletion(sid: int, title: str) -> None:
+    st.markdown(f"**{plain(title)}**")
+    st.write("This permanently deletes the negotiation and all its practice attempts.")
+    keep, remove = st.columns(2)
+    if keep.button("Cancel", width="stretch"):
+        clear_negotiation_deletion()
+        st.rerun()
+    if remove.button("Delete permanently", type="primary", width="stretch"):
+        if delete(api.delete_scenario, sid, True):
+            clear_negotiation_deletion()
+            open_screen(f"Deleted “{title}”.")
+
+
+def delete_negotiation_button(scenario: api.Scenario, key: str) -> None:
+    if st.button(
+        "Delete negotiation", icon=":material/delete:", key=key, type="tertiary"
+    ):
+        st.session_state["negotiation_to_delete"] = (scenario["id"], scenario["title"])
+
+
 def start_try(scenario_id: int) -> None:
     created = write(api.create_attempt, scenario_id)
     if created is not None:
@@ -673,48 +956,25 @@ def continue_draft(draft: dict) -> None:
 # --- sidebar ---
 
 
-LOGO = (
-    '<div style="display:flex;align-items:center;gap:0.8rem;margin:0.2rem 0 1rem;">'
-    '<span style="display:flex;width:44px;height:44px;border-radius:12px;'
-    f"background:{PURPLE};color:#FFFFFF;align-items:center;justify-content:center;"
-    "font-family:SourceSerif4,Georgia,serif;font-size:1.3rem;"
-    'font-weight:600;">s</span>'
-    '<span style="font-family:SourceSerif4,Georgia,serif;font-size:1.4rem;'
-    "white-space:nowrap;"
-    f'font-weight:600;color:{INK};">socratic-mind</span></div>'
-)
+def brand_logo(*, compact: bool = False) -> None:
+    mark = "mark-dark.svg" if appearance_theme() == "dark" else "mark.svg"
+    tagline = "" if compact else f'<span class="brand-tagline">{BRAND_TAGLINE}</span>'
+    st.html(
+        '<div class="brand-lockup">'
+        f'<img src="/app/static/branding/{mark}" alt="">'
+        f'<div><span class="brand-wordmark">{BRAND_NAME}</span>{tagline}</div></div>'
+    )
 
 
-def picture_bytes(image_id: int) -> bytes | None:
-    """An uploaded picture, read once per session (a picture never changes;
-    a new one gets a new id). None when it is gone or can't be read."""
-    cache = st.session_state.setdefault("pictures", {})
-    if image_id not in cache:
-        try:
-            cache[image_id] = api.get_profile_image(image_id)
-        except api.BackendError:
-            return None  # not kept: the next run tries again
-    return cache[image_id]
+PROFILE_AVATARS = {
+    "preset-1": ("Avatar 1", "/app/static/avatars/avatar-man.webp"),
+    "preset-2": ("Avatar 2", "/app/static/avatars/avatar-woman.webp"),
+}
 
 
-def picture_options(images: list[api.ProfileImage]) -> list[tuple[str, str, str]]:
-    """Every tile as (key part, avatar id, alt text): the 8 presets, then the
-    uploaded pictures by id."""
-    tiles = [(preset, preset, name) for preset, name in api.AVATAR_PRESETS.items()]
-    for n, image in enumerate(images, 1):
-        avatar = api.image_avatar(image["id"])
-        tiles.append((f"image-{image['id']}", avatar, f"Your picture {n}"))
-    return tiles
-
-
-def picture_src(avatar: str) -> str | None:
-    """Where a tile's image comes from: a bundled preset, or the picture's
-    bytes as a data: URI (built by api.py)."""
-    if avatar in api.AVATAR_PRESETS:
-        return api.preset_url(avatar)
-    image_id = api.image_id_of(avatar)
-    data = picture_bytes(image_id) if image_id is not None else None
-    return api.image_uri(data) if data else None
+def selected_avatar(profile: api.Profile) -> str:
+    avatar = profile["avatar"]
+    return avatar if avatar in PROFILE_AVATARS else "preset-1"
 
 
 def profile_problem(error: api.BackendError) -> None:
@@ -738,55 +998,14 @@ def save_name(before: str) -> None:
         st.session_state["notice"] = "Profile saved."
 
 
-def add_picture(key: str) -> None:
-    """A file was chosen on the "+" tile: upload it, then make it the avatar.
-    The uploader gets a fresh key either way, so a file is sent once."""
-    upload = st.session_state.get(key)
-    if upload is None:
-        return
-    st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1
-    try:
-        added = api.add_profile_image(upload.name, upload.getvalue(), upload.type or "")
-        api.update_profile({"avatar": api.image_avatar(added["id"])})
-    except api.BackendError as error:
-        profile_problem(error)
-    else:
-        st.session_state["notice"] = "Picture added."
-
-
 def pick_picture(profile: api.Profile, avatar: str) -> None:
     if avatar == profile["avatar"]:
         return  # already the one: nothing to send
     if write(api.update_profile, {"avatar": avatar}) is not None:
-        st.session_state["notice"] = "Picture saved."
         st.rerun()
 
 
-def remove_picture(image_id: int) -> None:
-    """The × on an uploaded tile: DELETE /profile/images/{id}."""
-    if delete(api.delete_profile_image, image_id):
-        st.session_state.get("pictures", {}).pop(image_id, None)
-        clear_picture_removal()
-        st.session_state["notice"] = "Your picture was removed."
-        st.rerun()
-
-
-def clear_picture_removal() -> None:
-    st.session_state.pop("picture_to_remove", None)
-
-
-@st.dialog("Remove profile picture?", on_dismiss=clear_picture_removal)
-def confirm_picture_removal(image_id: int, label: str) -> None:
-    st.write(f"Remove {label.lower()} from your profile pictures?")
-    cancel, confirm = st.columns(2)
-    if cancel.button("Keep picture", width="stretch"):
-        clear_picture_removal()
-        st.rerun()
-    if confirm.button("Remove picture", type="primary", width="stretch"):
-        remove_picture(image_id)
-
-
-def profile_menu(profile: api.Profile, images: list[api.ProfileImage]) -> None:
+def profile_menu(profile: api.Profile) -> None:
     """The account row at the bottom of the sidebar: avatar, name, chevron.
     Inside, every change saves at once; there is no Save button."""
     label = f"![]({api.image_uri(USER_AVATAR)}) {plain(profile['display_name'])}"
@@ -800,48 +1019,22 @@ def profile_menu(profile: api.Profile, images: list[api.ProfileImage]) -> None:
         )
         if problem := st.session_state.pop("profile_error", None):
             st.error(plain(problem))
-        st.markdown("Picture")
-        chosen = api.AVATAR_PRESETS.get(profile["avatar"], "")
+        st.markdown("Avatar")
+        chosen = selected_avatar(profile)
         with st.container(
             key="profile-tiles",
             horizontal=True,
             horizontal_alignment="center",
             gap="small",
         ):
-            for option, avatar, alt in picture_options(images):
-                if avatar == profile["avatar"]:
-                    chosen = alt
-                with st.container(key=f"tile-{option}", width="content"):
-                    src = picture_src(avatar)
-                    if st.button(
-                        f"![{alt}]({src})" if src else alt,
-                        key=f"profile_pick_{option}",
-                        type="primary" if avatar == profile["avatar"] else "tertiary",
-                    ):
-                        pick_picture(profile, avatar)
-                    image_id = api.image_id_of(avatar)
-                    if image_id is not None and st.button(
-                        f"Remove {alt[0].lower()}{alt[1:]}",
-                        icon=":material/close:",
-                        key=f"profile_remove_{image_id}",
-                        type="tertiary",
-                    ):
-                        st.session_state["picture_to_remove"] = (image_id, alt)
-            with st.container(key="tile-add", width="content"):
-                key = f"profile_upload_{st.session_state.get('upload_round', 0)}"
-                st.file_uploader(
-                    "Add a picture",
-                    type=["png", "jpg", "jpeg"],
-                    max_upload_size=1,  # MB; the backend allows at most 300 KB
-                    key=key,
-                    label_visibility="collapsed",
-                    on_change=add_picture,
-                    args=(key,),
-                )
-        if chosen:
-            st.caption(f"Picture: {chosen}")
-    if pending := st.session_state.get("picture_to_remove"):
-        confirm_picture_removal(*pending)
+            for avatar, (name, src) in PROFILE_AVATARS.items():
+                label = f"{name} (selected)" if avatar == chosen else name
+                if st.button(
+                    f"![{label}]({src})",
+                    key=f"profile_pick_{avatar}",
+                    type="primary" if avatar == chosen else "tertiary",
+                ):
+                    pick_picture(profile, avatar)
 
 
 def draft_title(draft: dict) -> str:
@@ -852,10 +1045,52 @@ def draft_title(draft: dict) -> str:
     return title if isinstance(title, str) and title else "New negotiation"
 
 
-def sidebar(scenarios, summaries, screen: str, open_id, profile, images, draft) -> None:
+def appearance_theme() -> str:
+    return "dark" if st.query_params.get("theme") == "dark" else "light"
+
+
+def change_theme() -> None:
+    st.query_params["theme"] = st.session_state["appearance_theme"]
+
+
+def appearance_menu() -> None:
+    with st.popover("Appearance", icon=":material/palette:", width="stretch"):
+        st.pills(
+            "Color mode",
+            ["light", "dark"],
+            default=appearance_theme(),
+            required=True,
+            format_func=str.title,
+            key="appearance_theme",
+            on_change=change_theme,
+        )
+
+
+def home_background() -> None:
+    mode = appearance_theme()
+    source = f"app/static/backgrounds/{MODE_BACKGROUNDS[mode]}"
+    surface = "#302941" if mode == "dark" else "#FFF0E3"
+    st.html(
+        f"""<style>
+        .st-key-overview-header {{
+            background-image: linear-gradient(90deg, {surface} 22%,
+                {surface} 36%, {surface}E8 52%, {surface}00 79%), url("{source}");
+        }}
+        @media (max-width: 800px) {{
+            .st-key-overview-header {{ background-image: none; }}
+            .st-key-overview-header::after {{
+                background-image: linear-gradient(180deg, {surface}, {surface}00 45%),
+                    url("{source}");
+            }}
+        }}
+        </style>"""
+    )
+
+
+def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
     with st.sidebar:
         with st.container(key="logo"):
-            st.html(LOGO)  # fixed words only
+            brand_logo()
         if st.button(
             "Overview",
             icon=":material/home:",
@@ -873,6 +1108,9 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, images, draft) 
             width="stretch",
         ):
             open_new()
+        appearance_menu()
+        if profile is not None:
+            profile_menu(profile)
         with st.container(key="nav-heading"):
             st.caption("Your negotiations")
         if draft is not None:
@@ -900,10 +1138,6 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, images, draft) 
                 if scenario.get("is_example"):
                     line += " :gray-badge[Example]"
                 st.caption(line)
-        with st.container(key="sidebar-footer"):
-            st.caption(FOOTER)
-            if profile is not None:
-                profile_menu(profile, images)
 
 
 # --- 1) Overview ---
@@ -922,138 +1156,161 @@ def next_up(scenarios: list[api.Scenario]) -> api.Scenario:
     return max(scenarios, key=lambda s: s["id"])
 
 
-def overview(scenarios: list[api.Scenario], summaries: dict) -> None:
-    now = api.now(TZ)
-    if now.hour < 12:
-        greeting = "Good morning."
-    elif now.hour < 18:
-        greeting = "Good afternoon."
-    else:
-        greeting = "Good evening."
-    upcoming = next_up(scenarios) if scenarios else None
+SCENARIO_GUIDES = {
+    "JOB_TERMS": ("work", "Explain what you bring and ask for better terms."),
+    "PURCHASE": ("sell", "Make a counteroffer and decide when to walk away."),
+    "FREELANCE": ("design_services", "Discuss your rate and trade across terms."),
+    "OTHER": ("forum", "State what matters to you and explore a workable agreement."),
+}
 
-    with st.container(border=True, key="overview-header"):
-        left, right = st.columns([3.4, 1.8], vertical_alignment="center")
-        with left:
-            st.caption(f"{now:%A}, {now.day} {now:%B}")
-            st.title(greeting)
-            meeting = upcoming["meeting_at"] if upcoming else None
-            if meeting and api.is_future(meeting, TZ):
-                days = api.days_until(meeting, TZ)
-                if days == 0:
-                    when = "is today"
-                elif days == 1:
-                    when = "is tomorrow"
-                else:
-                    when = f"is in **{days} days**"
-                k = 4 - summaries[upcoming["id"]]["ready_steps"]
-                if k == 0:
-                    ready = "You're ready."
-                else:
-                    ready = plural(
-                        k, "1 step left to be ready.", f"{k} steps left to be ready."
-                    )
-                st.markdown(f"Your {plain(upcoming['title'])} {when}. {ready}")
-            elif upcoming:
-                st.markdown("Pick up where you left off.")
-        if right.button(
-            "New negotiation", icon=":material/add:", key="overview_new", type="primary"
-        ):
+
+def home_learning_steps(layout: str) -> None:
+    lessons = (
+        (
+            "target",
+            "Choose a scenario",
+            "Pick a real-life situation, like asking for a raise or buying a car.",
+        ),
+        (
+            "forum",
+            "Practise a response",
+            "Try an opening, ask a question, or make a counteroffer.",
+        ),
+        (
+            "insights",
+            "Reflect on the outcome",
+            "Compare the terms with your goals and decide what to try next.",
+        ),
+    )
+    for index, (icon, title, description) in enumerate(lessons, 1):
+        with st.container(horizontal=True, key=f"home-learning-step-{layout}-{index}"):
+            mark = ("", " scenario-mark-purchase", " scenario-mark-freelance")
+            st.html(
+                f'<span class="scenario-mark{mark[index - 1]}" '
+                f'aria-hidden="true">{icon}</span>',
+                width=48,
+            )
+            with st.container(width="stretch"):
+                st.markdown(f"**{index}. {title}**")
+                st.markdown(description)
+
+
+def home_start(
+    upcoming: api.Scenario | None, key: str, *, mobile: bool = False
+) -> None:
+    label = (
+        plain(f"Start practising · {upcoming['title']}")
+        if upcoming is not None
+        else "Create a scenario"
+    )
+    if st.button(
+        label,
+        icon=":material/arrow_forward:",
+        key=key,
+        type="primary",
+        width="stretch" if mobile else "content",
+    ):
+        if upcoming is not None:
+            open_screen(scenario=upcoming["id"])
+        else:
             open_new()
 
-    if not scenarios:
-        st.info(NO_SCENARIOS)
-        return
 
-    next_up_card(upcoming, summaries[upcoming["id"]])
-    others = [s for s in scenarios if s["id"] != upcoming["id"]]
-    for start in range(0, len(others), 2):
-        columns = st.columns(2)
-        for column, scenario in zip(columns, others[start : start + 2], strict=False):
-            with column:
-                scenario_card(scenario, summaries[scenario["id"]])
-
-
-def next_up_card(scenario: api.Scenario, summary: api.Summary) -> None:
-    sid = scenario["id"]
-    items = scenario["items"]
-    first = items[0]
-    unit = unit_of(first)
-    with st.container(border=True, key="next-up"):
-        left, right = st.columns([3, 2], gap="large")
-        with left:
-            with st.container(horizontal=True):
-                st.badge("Next up", color="violet")
-                example_pill(scenario)
-            st.subheader(plain(scenario["title"]))
+def home_progress(scenario: api.Scenario, summary: api.Summary) -> None:
+    with st.container(border=True, key="home-progress"):
+        st.subheader("Your progress")
+        if summary["tries"]:
             st.caption(
-                plain(
-                    f"with {scenario['counterpart']} · "
-                    f"{fmt_meeting(scenario['meeting_at'])}"
+                plural(
+                    summary["tries"],
+                    "1 practice attempt",
+                    f"{summary['tries']} practice attempts",
                 )
+                + " for this scenario"
             )
-            now_col, arrow_col, target_col = st.columns(
-                [3, 0.6, 3], vertical_alignment="bottom"
-            )
-            with now_col:
-                st.caption(plain(f"{first['name']} now"))
-                with st.container(key=f"big-now-{sid}"):
-                    st.markdown(plain(fmt_value(first["start_value"], unit)))
-            arrow_col.markdown(":material/arrow_forward:")
-            with target_col:
-                st.caption("Your target")
-                with st.container(key=f"bigt-target-{sid}"):
-                    st.markdown(plain(fmt_value(first["target_value"], unit)))
-            if len(items) > 1:
-                rest = " · ".join(
-                    f"{i['name']} {fmt_value(i['start_value'], unit_of(i))} → "
-                    f"{fmt_value(i['target_value'], unit_of(i))}"
-                    for i in items[1:]
-                )
-                st.caption(plain(f"+ {rest}"))
-        with right, st.container(key="next-up-steps"):
-            st.html(ring_html(summary["ready_steps"]))
-            for done, words, why in step_words(summary):
-                show_step(done, words, why)
+        else:
+            st.caption("Start with one conversation and build from there.")
+        ready = summary["ready_steps"]
+        st.progress(ready / 4, text=f"{ready} of 4 steps complete for this scenario")
+        with st.expander("Preparation checklist"):
+            for n, (done, words, why) in enumerate(step_words(summary)):
+                show_step(n, done, words, why)
+        show_best_result(scenario, summary)
 
-        best = summary["best"][0] if summary["best"] else None
-        if best and best["value"] is not None:
-            st.divider()
-            head, pill = st.columns([3, 1.4], vertical_alignment="center")
-            with head, st.container(key=f"label-best-{sid}"):
-                st.markdown(plain(f"Your best result so far · {first['name']}"))
-            with pill:
-                words = (
-                    "above your floor" if best["above_floor"] else "below your floor"
-                )
-                st.badge(
-                    plain(f"{fmt_value(best['value'], unit)} · {words}"),
-                    color="green" if best["above_floor"] else "orange",
-                )
-            st.html(
-                bar_html(
-                    aria=f"{numbers_aria(first)}, best "
-                    f"{aria_value(best['value'], unit)}",
-                    start=first["start_value"],
-                    end=first["target_value"],
-                    floor=first["walk_away_value"],
-                    fill_to=best["value"],
-                    current=best["value"],
-                )
-            )
-            legend(
-                unit,
-                start=first["start_value"],
-                floor=first["walk_away_value"],
-                target=first["target_value"],
-                dot=("Best", best["value"]),
-            )
-        practise_col, _ = st.columns([1.5, 3.5])
-        if practise_col.button(
-            "Practise now", key=f"practise_now_{sid}", type="primary", width="stretch"
+
+def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> None:
+    upcoming = next_up(scenarios) if scenarios else None
+    titles = {scenario["id"]: scenario["title"] for scenario in scenarios}
+    latest = None
+    if any(summary["tries"] for summary in summaries.values()):
+        attempts = load("Finding your saved practice…", api.list_attempts)
+        latest = max(
+            (
+                attempt
+                for attempt in attempts
+                if attempt["status"] == "ACTIVE" and attempt["scenario_id"] in titles
+            ),
+            key=lambda attempt: attempt["id"],
+            default=None,
+        )
+
+    home_background()
+    with (
+        st.container(border=True, key="overview-header"),
+        st.container(key="home-copy"),
+    ):
+        name = profile["display_name"]
+        if name != "You":
+            st.caption(plain(f"Welcome, {name}"))
+        st.title(BRAND_TAGLINE)
+        st.markdown(BRAND_DESCRIPTION)
+        with st.container(horizontal=True, key="home-actions"):
+            with st.container(key="home-desktop-start", width="content"):
+                home_start(upcoming, "overview_practise")
+            if latest is not None:
+                title = titles[latest["scenario_id"]]
+                if st.button(
+                    plain(f"Continue practice · {title}"), key="overview_resume"
+                ):
+                    open_screen(attempt=latest["id"])
+            if draft and st.button(
+                plain(f"Continue setup · {draft_title(draft)}"), key="overview_draft"
+            ):
+                continue_draft(draft)
+        with (
+            st.container(key="home-guide"),
+            st.expander("How it works", icon=":material/menu_book:"),
         ):
-            start_try(sid)
-        card_button(scenario)
+            home_learning_steps("desktop")
+
+    with st.container(key="home-mobile-guide"):
+        home_learning_steps("mobile")
+        home_start(upcoming, "overview_practise_mobile", mobile=True)
+
+    if upcoming is None:
+        st.info(NO_SCENARIOS)
+    else:
+        if not upcoming.get("is_example"):
+            st.caption("Open a negotiation below to practise, or start a new one.")
+        summary = summaries[upcoming["id"]]
+        with st.container(key="home-dashboard"):
+            progress, featured = st.columns([0.9, 1.55], gap="medium")
+            with progress:
+                home_progress(upcoming, summary)
+            with featured:
+                scenario_card(upcoming, summary, True)
+        remaining = [scenario for scenario in scenarios if scenario is not upcoming]
+        if remaining:
+            st.header("Explore more scenarios")
+        for start in range(0, len(remaining), 3):
+            columns = st.columns(3)
+            for column, scenario in zip(
+                columns, remaining[start : start + 3], strict=False
+            ):
+                with column:
+                    scenario_card(scenario, summaries[scenario["id"]], False)
+    if st.button("Create your own scenario", icon=":material/add:", key="overview_new"):
+        open_new()
 
 
 def example_pill(scenario: api.Scenario) -> None:
@@ -1062,32 +1319,78 @@ def example_pill(scenario: api.Scenario) -> None:
         st.badge("Example", icon=":material/school:", color="gray")
 
 
-def card_button(scenario: api.Scenario) -> None:
-    """The whole card opens the room: one button, stretched over the card by
-    CSS, named "Open <title>" for screen readers and the keyboard."""
+def scenario_card(scenario: api.Scenario, summary: api.Summary, featured: bool) -> None:
     sid = scenario["id"]
-    if st.button(plain(f"Open {scenario['title']}"), key=f"open_room_{sid}"):
-        open_screen(scenario=sid)
+    kind = scenario["kind"]
+    icon, objective = SCENARIO_GUIDES[kind]
+    difficulty = DIFFICULTY_LABELS[scenario["difficulty"]]
+    with st.container(border=True, key=f"card-{sid}"):
+        if featured:
+            st.badge(
+                "Try an example" if scenario.get("is_example") else "Next up",
+                icon=":material/star:",
+                color="orange",
+            )
+            text, art = st.columns([2, 1], vertical_alignment="center")
+            with art:
+                asset = MODE_SCENARIO_ART[appearance_theme()]
+                st.html(
+                    '<img class="scenario-art" alt="" '
+                    f'src="/app/static/illustrations/{asset}">'
+                )
+        else:
+            text = st.container()
+        with text:
+            if not featured:
+                st.html(
+                    f'<span aria-hidden="true" class="scenario-mark '
+                    f'scenario-mark-{kind.lower()}">{icon}</span>'
+                )
+            st.caption(plain(f"{kind_name(scenario)} · {difficulty}"))
+            st.subheader(plain(scenario["title"]), anchor=False)
+            st.markdown(objective)
+            if scenario["meeting_at"]:
+                st.caption(plain(f"Meeting {fmt_day(scenario['meeting_at'])}"))
+            if not featured and (summary["tries"] or not scenario.get("is_example")):
+                ready = summary["ready_steps"]
+                st.progress(ready / 4, text=f"{ready} of 4 steps complete")
+            example_pill(scenario)
+            if st.button(
+                plain(f"Open {scenario['title']}"),
+                key=f"open_room_{sid}",
+                type="primary" if featured else "secondary",
+            ):
+                open_screen(scenario=sid)
+        delete_negotiation_button(scenario, key=f"delete_card_{sid}")
 
 
-def scenario_card(scenario: api.Scenario, summary: api.Summary) -> None:
-    sid = scenario["id"]
+def show_best_result(scenario: api.Scenario, summary: api.Summary) -> None:
+    best = summary["best"][0] if summary["best"] else None
+    if best is None or best["value"] is None:
+        return
     first = scenario["items"][0]
     unit = unit_of(first)
-    with st.container(border=True, key=f"card-{sid}"):
-        kind_col, meta_col = st.columns(2)
-        with kind_col, st.container(horizontal=True):
-            st.badge(plain(kind_name(scenario)), color=KIND_BADGE[scenario["kind"]])
-            example_pill(scenario)
-        if scenario["meeting_at"]:
-            meta = fmt_day(scenario["meeting_at"])
-        else:
-            meta = f"{summary['ready_steps']} of 4 ready"
-        meta_col.caption(plain(meta))
-        st.subheader(plain(scenario["title"]))
-        start = plain(f"{first['name']} {fmt_value(first['start_value'], unit)}")
-        st.markdown(f"{start} → **{plain(fmt_value(first['target_value'], unit))}**")
-        card_button(scenario)
+    value = best["value"]
+    with st.expander("Your best result so far"):
+        words = "above your floor" if best["above_floor"] else "below your floor"
+        st.markdown(plain(f"{first['name']}: {fmt_value(value, unit)} · {words}"))
+        st.html(
+            bar_html(
+                aria=f"{numbers_aria(first)}, best {aria_value(value, unit)}",
+                start=first["start_value"],
+                end=first["target_value"],
+                floor=first["walk_away_value"],
+                fill_to=value,
+                current=value,
+            )
+        )
+        legend(
+            unit,
+            start=first["start_value"],
+            floor=first["walk_away_value"],
+            target=first["target_value"],
+            dot=("Best", value),
+        )
 
 
 # --- 2) New negotiation: the set-up chat ---
@@ -1193,7 +1496,7 @@ ITEM_SUGGESTIONS = {
 }
 OTHER_SHOWN = "Other"  # your message after choosing "Other…"
 SETUP_TIP = (
-    "Tip: add your main points in the room, and they'll show up here as quick replies."
+    "Tip: use Manage saved arguments to turn your own points into quick replies."
 )
 RESUME = "Continue your draft or start over?"
 TOO_LONG_FOR_DRAFT = (
@@ -2215,6 +2518,7 @@ def setup_screen(draft: dict | None) -> None:
 
 
 def close_edit_dialog() -> None:
+    st.session_state.pop("new_editable_copy", None)
     for key in [k for k in st.session_state if str(k).startswith("edit_open_")]:
         st.session_state[key] = False
 
@@ -2223,46 +2527,73 @@ def item_rows(scenario: api.Scenario, locked: bool) -> list[dict]:
     sid = scenario["id"]
     units, directions = list(UNIT_NAMES), list(DIRECTION_LABELS)
     items = []
-    for n, item in enumerate(scenario["items"], 1):
-        cols = st.columns([2, 1.2, 1.2, 1, 1.1, 1.1, 1.1])
-        name = cols[0].text_input(
-            "Name", value=item["name"], disabled=locked, key=f"edit_item_{n}_name_{sid}"
+    terms = scenario["items"]
+    if locked:
+        st.caption("Read-only terms from this negotiation.")
+    if len(terms) > 1:
+        st.caption("Choose a term to review." if locked else "Choose a term to edit.")
+        panels = st.tabs(
+            [f"{n}. {plain(item['name'])}" for n, item in enumerate(terms, 1)]
         )
-        unit = cols[1].selectbox(
-            "Unit",
-            units,
-            index=units.index(item["unit"]),
-            format_func=UNIT_NAMES.get,
-            disabled=locked,
-            key=f"edit_item_{n}_unit_{sid}",
-        )
-        unit_label = cols[2].text_input(
-            "Unit name",
-            value=item.get("unit_label", ""),
-            disabled=locked,
-            key=f"edit_item_{n}_unit_label_{sid}",
-        )
-        direction = cols[3].selectbox(
-            "More or less",
-            directions,
-            index=directions.index(item["direction"]),
-            format_func=DIRECTION_LABELS.get,
-            disabled=locked,
-            key=f"edit_item_{n}_direction_{sid}",
-        )
-        values = {}
-        for col, label, field in (
-            (cols[4], "Now", "start_value"),
-            (cols[5], "Your floor", "walk_away_value"),
-            (cols[6], "Target", "target_value"),
-        ):
-            values[field] = col.number_input(
-                label,
-                value=float(item[field]),
-                min_value=0.0,
-                disabled=locked,
-                key=f"edit_item_{n}_{field}_{sid}",
-            )
+    else:
+        panels = [st.container()]
+    for n, (item, panel) in enumerate(zip(terms, panels, strict=True), 1):
+        with panel, st.container(border=True, key=f"box-edit-term-{sid}-{n}"):
+            st.markdown(f"**{plain(item['name'])}**")
+            values = {}
+            for col, (label, field, help_text) in zip(
+                st.columns(3),
+                (
+                    ("Starting value", "start_value", "What you have now."),
+                    ("Walk-away point", "walk_away_value", "Your limit for accepting."),
+                    ("Target", "target_value", "The result you want."),
+                ),
+                strict=True,
+            ):
+                values[field] = col.number_input(
+                    label,
+                    value=float(item[field]),
+                    min_value=0.0,
+                    disabled=locked,
+                    help=help_text,
+                    key=f"edit_item_{n}_{field}_{sid}",
+                )
+            with st.expander(
+                "Item name, unit and direction", expanded=item["unit"] == "CUSTOM"
+            ):
+                name_col, unit_col, direction_col = st.columns(3)
+                name = name_col.text_input(
+                    "Name",
+                    value=item["name"],
+                    disabled=locked,
+                    key=f"edit_item_{n}_name_{sid}",
+                )
+                unit = unit_col.selectbox(
+                    "Unit",
+                    units,
+                    index=units.index(item["unit"]),
+                    format_func=UNIT_NAMES.get,
+                    disabled=locked,
+                    key=f"edit_item_{n}_unit_{sid}",
+                )
+                direction = direction_col.selectbox(
+                    "What would improve the deal?",
+                    directions,
+                    index=directions.index(item["direction"]),
+                    format_func=DIRECTION_LABELS.get,
+                    disabled=locked,
+                    key=f"edit_item_{n}_direction_{sid}",
+                )
+                unit_label = ""
+                if not locked or item["unit"] == "CUSTOM":
+                    unit_label = st.text_input(
+                        "Custom unit name",
+                        value=item.get("unit_label", ""),
+                        placeholder="e.g. lessons",
+                        help="Only used when Unit is set to Other.",
+                        disabled=locked,
+                        key=f"edit_item_{n}_unit_label_{sid}",
+                    )
         row = {"name": name, "unit": unit, "direction": direction, **values}
         if unit == "CUSTOM":
             row["unit_label"] = unit_label
@@ -2275,53 +2606,73 @@ def edit_dialog(scenario: api.Scenario, locked: bool) -> None:
     sid = scenario["id"]
     meeting = scenario["meeting_at"]
     local = api.local_time(meeting, TZ) if meeting else None
-    with st.form(f"edit_form_{sid}", border=False):
+    if locked:
+        with st.container(border=True, key="edit-lock"):
+            st.markdown(":material/lock: **Some practice settings are locked**")
+            st.markdown(
+                "The negotiation type, difficulty and numbers are locked "
+                "because past tries used those settings. "
+                "Make an editable copy to change them."
+            )
+            st.caption(
+                "Settings lock as soon as the first practice starts, so its "
+                "results can still be compared with later attempts. You can "
+                "still edit the title, the other side, the meeting date and notes."
+            )
+            st.markdown(
+                "**An editable copy is a new, separate negotiation.** It starts "
+                "with these settings and talking points, with no practice history. "
+                "The original and its practice history stay as they are. "
+                "You can keep the suggested title or rename it on the next screen."
+            )
+            if st.button(
+                "Make an editable copy",
+                icon=":material/content_copy:",
+                key=f"edit_copy_{sid}",
+            ):
+                copy = write(api.copy_scenario, sid, scenario["difficulty"])
+                if copy is not None:
+                    close_edit_dialog()
+                    st.session_state["new_editable_copy"] = copy["id"]
+                    st.session_state[f"edit_open_{copy['id']}"] = True
+                    open_screen(f"Created “{copy['title']}”.", scenario=copy["id"])
+
+    with st.form(f"edit_form_{sid}", border=False, enter_to_submit=False):
+        if st.session_state.get("new_editable_copy") == sid:
+            st.info(
+                "You're editing the new negotiation. Keep the suggested title "
+                "or enter a different one, then select Save changes."
+            )
         title = st.text_input("Title", value=scenario["title"], key=f"edit_title_{sid}")
-        counterpart = st.text_input(
-            "Who's on the other side?",
-            value=scenario["counterpart"],
-            key=f"edit_counterpart_{sid}",
-        )
-        role = st.text_input(
-            "Their role", value=scenario["counterpart_role"], key=f"edit_role_{sid}"
-        )
-        traits = st.multiselect(
-            "Traits",
-            scenario["counterpart_traits"],
-            default=scenario["counterpart_traits"],
-            accept_new_options=True,
-            max_selections=5,
-            key=f"edit_traits_{sid}",
-        )
-        day_col, time_col, none_col = st.columns(
-            [2, 1.4, 1.4], vertical_alignment="bottom"
-        )
-        day = day_col.date_input(
-            "Date", value=local.date() if local else "today", key=f"edit_date_{sid}"
-        )
-        at = time_col.time_input(
-            "Time", value=local.time() if local else "09:00", key=f"edit_time_{sid}"
-        )
-        no_date = none_col.checkbox(
-            "No date yet", value=local is None, key=f"edit_no_date_{sid}"
-        )
-        context = st.text_area(
-            "Context", value=scenario["context"], key=f"edit_context_{sid}"
-        )
+        with st.expander("Other side, date and notes", expanded=locked):
+            counterpart = st.text_input(
+                "Who's on the other side?",
+                value=scenario["counterpart"],
+                key=f"edit_counterpart_{sid}",
+            )
+            day_col, time_col = st.columns(2)
+            day = day_col.date_input(
+                "Date", value=local.date() if local else "today", key=f"edit_date_{sid}"
+            )
+            at = time_col.time_input(
+                "Time", value=local.time() if local else "09:00", key=f"edit_time_{sid}"
+            )
+            no_date = st.checkbox(
+                "No date yet", value=local is None, key=f"edit_no_date_{sid}"
+            )
+            context = st.text_area(
+                "Notes", value=scenario["context"], key=f"edit_context_{sid}"
+            )
+        st.subheader("Practice settings")
         kinds, levels = list(KIND_NAMES), list(DIFFICULTY_LABELS)
-        kind_col, label_col, level_col = st.columns(3)
+        kind_col, level_col = st.columns(2)
         kind = kind_col.selectbox(
-            "Kind",
+            "Negotiation type",
             kinds,
             index=kinds.index(scenario["kind"]),
             format_func=KIND_NAMES.get,
             disabled=locked,
             key=f"edit_kind_{sid}",
-        )
-        kind_label = label_col.text_input(
-            "Name for Other",
-            value=scenario.get("kind_label", ""),
-            key=f"edit_kind_label_{sid}",
         )
         difficulty = level_col.selectbox(
             "Difficulty",
@@ -2331,10 +2682,24 @@ def edit_dialog(scenario: api.Scenario, locked: bool) -> None:
             disabled=locked,
             key=f"edit_difficulty_{sid}",
         )
+        kind_label = ""
+        if not locked or scenario["kind"] == "OTHER":
+            with st.expander(
+                "Custom name for an Other type", expanded=scenario["kind"] == "OTHER"
+            ):
+                kind_label = st.text_input(
+                    "Name for Other",
+                    value=scenario.get("kind_label", ""),
+                    help="Only used when Negotiation type is set to Other.",
+                    max_chars=30,
+                    key=f"edit_kind_label_{sid}",
+                ).strip()
+        kind_feedback = st.empty()
         items = item_rows(scenario, locked)
-        if locked:
-            st.caption("Locked once you've practised")
-        submitted = st.form_submit_button("Save changes", type="primary")
+        with st.container(key="edit-actions"):
+            submitted = st.form_submit_button(
+                "Save changes", type="primary", width="stretch"
+            )
     if not submitted:
         return
 
@@ -2342,15 +2707,16 @@ def edit_dialog(scenario: api.Scenario, locked: bool) -> None:
     for field, value in (
         ("title", title),
         ("counterpart", counterpart),
-        ("counterpart_role", role),
         ("context", context),
     ):
         if value != scenario[field]:
             changes[field] = value
-    if kind_label != scenario.get("kind_label", ""):
-        changes["kind_label"] = kind_label
-    if list(traits) != scenario["counterpart_traits"]:
-        changes["counterpart_traits"] = list(traits)
+    if kind == "OTHER":
+        if not kind_label:
+            kind_feedback.error("Enter a name under Custom name for an Other type.")
+            return
+        if kind_label != scenario.get("kind_label", ""):
+            changes["kind_label"] = kind_label
     new_meeting = None if no_date else api.to_utc_iso(day, at, TZ)
     if new_meeting != meeting:
         changes["meeting_at"] = new_meeting
@@ -2374,8 +2740,8 @@ def edit_dialog(scenario: api.Scenario, locked: bool) -> None:
         if items != before:
             changes["items"] = items
     if not changes:
-        st.info("Nothing to change yet.")
-        return
+        close_edit_dialog()
+        st.rerun()
     hint = "Fix the fields above and press Save changes again."
     saved = write(api.update_scenario, sid, changes, hint=hint)
     if saved is not None:
@@ -2383,110 +2749,92 @@ def edit_dialog(scenario: api.Scenario, locked: bool) -> None:
         open_screen(f"Saved “{saved['title']}”.", scenario=sid)
 
 
-def priority_pills(key: str, default: str) -> str:
-    picked = st.pills(
-        "When to use it",
-        list(PRIORITY_LABELS),
-        help="Lead with main points. Use backup points if you need more support.",
-        default=default,
-        required=True,
-        format_func=PRIORITY_LABELS.get,
-        key=key,
-    )
-    return picked or default
+def refresh_arguments(notice: str) -> None:
+    st.session_state["notice"] = notice
+    st.rerun()
 
 
 def new_argument_form(sid: int) -> None:
     with st.form(f"new_argument_{sid}"):
         text = st.text_area("Your argument", key=f"new_argument_text_{sid}")
-        priority = priority_pills(f"new_argument_priority_{sid}", "BACKUP")
-        save, discard = st.columns(2)
-        if save.form_submit_button("Save", type="primary", width="stretch"):
-            hint = "Fix it and press Save again."
-            if write(api.create_argument, sid, text, priority, hint=hint) is not None:
-                st.session_state[f"adding_{sid}"] = False
-                open_screen("Argument added.", scenario=sid)
-        if discard.form_submit_button("Discard draft", width="stretch"):
-            st.session_state[f"adding_{sid}"] = False
+        st.caption("This adds a quick reply. You choose when to send it in practice.")
+        add, cancel = st.columns(2)
+        if add.form_submit_button("Add argument", type="primary", width="stretch"):
+            hint = "Edit your argument and try again."
+            if write(api.create_argument, sid, text, "BACKUP", hint=hint) is not None:
+                st.session_state.pop(f"adding_{sid}", None)
+                refresh_arguments("Argument added to your practice replies.")
+        if cancel.form_submit_button("Cancel", width="stretch"):
+            st.session_state.pop(f"adding_{sid}", None)
             st.rerun()
 
 
-def argument_row(sid: int, argument: api.Argument) -> None:
+def argument_row(argument: api.Argument) -> None:
     aid = argument["id"]
     with st.container(key=f"arg-{aid}"):
-        icon_col, text_col, badge_col, menu_col = st.columns(
-            [0.5, 4.4, 2.9, 1.1], vertical_alignment="center"
-        )
-        lead = argument["priority"] == "LEAD"
-        icon = ":material/campaign:" if lead else ":material/notes:"
-        icon_col.markdown(f":violet[{icon}]")
+        text_col, menu_col = st.columns([3, 1.4], vertical_alignment="center")
         text_col.markdown(plain(argument["text"]))
-        with badge_col:
-            st.badge(
-                PRIORITY_LABELS[argument["priority"]],
-                color=PRIORITY_BADGE[argument["priority"]],
-            )
         with menu_col.popover(
-            "", icon=":material/more_horiz:", key=f"argument_menu_{aid}"
+            "Edit argument", icon=":material/edit:", key=f"argument_menu_{aid}"
         ):
             with st.form(f"edit_argument_{aid}", border=False):
-                st.caption("Edit")
                 text = st.text_area(
                     "Your argument",
                     value=argument["text"],
                     key=f"edit_argument_text_{aid}",
                 )
-                priority = priority_pills(
-                    f"edit_argument_priority_{aid}", argument["priority"]
-                )
                 if st.form_submit_button("Save", type="primary"):
-                    changes = {}
-                    if text != argument["text"]:
-                        changes["text"] = text
-                    if priority != argument["priority"]:
-                        changes["priority"] = priority
                     hint = "Fix it and press Save again."
-                    if not changes:
+                    if text == argument["text"]:
                         st.info("Nothing to change yet.")
-                    elif write(api.update_argument, aid, changes, hint=hint):
-                        open_screen("Argument saved.", scenario=sid)
+                    elif write(api.update_argument, aid, {"text": text}, hint=hint):
+                        refresh_arguments("Argument saved.")
             if st.button(
                 "Delete", icon=":material/delete:", key=f"delete_argument_{aid}"
             ):
                 if delete(api.delete_argument, aid):
-                    open_screen("Argument deleted.", scenario=sid)
+                    refresh_arguments("Argument deleted.")
 
 
-def arguments_card(sid: int, arguments: list[api.Argument]) -> None:
-    with st.container(border=True, key=f"box-arguments-{sid}"):
-        head, add = st.columns([2.4, 1.6], vertical_alignment="center")
-        with head:
-            st.subheader("Your arguments")
-            st.caption(
-                "Main points appear first in practice. Keep backup points for later."
-            )
-        add.button(
-            "Add argument",
-            icon=":material/add:",
-            key=f"add_argument_{sid}",
-            disabled=bool(st.session_state.get(f"adding_{sid}")),
-            type="primary",
-            width="stretch",
-            on_click=st.session_state.update,
-            kwargs={f"adding_{sid}": True},
-        )
+def manage_arguments(
+    sid: int, arguments: list[api.Argument], *, preparation: bool = False
+) -> None:
+    panel = st.expander(
+        "Prepare your talking points" if preparation else "Manage saved arguments",
+        icon=":material/edit_note:",
+        type="compact",
+        key=f"prepare_arguments_{sid}" if preparation else f"manage_arguments_{sid}",
+        on_change="rerun",
+    )
+    if preparation and not panel.open:
+        return
+    with panel:
         if st.session_state.get(f"adding_{sid}"):
             new_argument_form(sid)
-        if not arguments:
-            st.markdown(NO_ARGUMENTS)
+        else:
+            st.button(
+                "New argument",
+                icon=":material/add:",
+                key=f"add_argument_{sid}",
+                type="primary",
+                on_click=st.session_state.update,
+                kwargs={f"adding_{sid}": True},
+            )
+            if not arguments:
+                st.markdown(NO_ARGUMENTS)
         for argument in arguments:  # the backend's order: LEAD first
-            argument_row(sid, argument)
+            argument_row(argument)
 
 
 def numbers_card(scenario: api.Scenario) -> None:
     with st.container(border=True, key=f"box-numbers-{scenario['id']}"):
         st.subheader("Your numbers")
         st.caption(NUMBERS_CAPTION)
+        with st.expander("What is a walk-away point?"):
+            st.markdown(
+                "It’s the least favourable offer you’d still accept. "
+                "You can keep it private and use it to decide when to walk away."
+            )
         for item in scenario["items"]:
             iid, unit = item["id"], unit_of(item)
             st.caption(plain(item["name"]))
@@ -2535,12 +2883,6 @@ def other_side_card(scenario: api.Scenario) -> None:
             st.markdown(plain(scenario["counterpart"][:1].upper()))
         with name_col:
             st.markdown(f"**{plain(first_upper(scenario['counterpart']))}**")
-            if scenario["counterpart_role"]:
-                st.caption(plain(scenario["counterpart_role"]))
-        if scenario["counterpart_traits"]:
-            with st.container(horizontal=True):
-                for n, trait in enumerate(scenario["counterpart_traits"]):
-                    st.badge(plain(trait), color="violet" if n % 2 == 0 else "orange")
 
 
 def try_chip_label(attempt: api.Attempt, number: int, rows) -> str:
@@ -2554,9 +2896,9 @@ def try_chip_label(attempt: api.Attempt, number: int, rows) -> str:
 
 
 LEVEL_LINES = {
-    "EASY": "they can give a lot, and give it fast.",
-    "MEDIUM": "they can give some, step by step.",
-    "HARD": "they can give little, and make you work for it.",
+    "EASY": "Offers improve quickly, and your target can be within reach.",
+    "MEDIUM": "Offers move in smaller steps and usually stop short of your target.",
+    "HARD": "Offers improve more slowly and usually stop farther from your target.",
 }
 LEVEL_LOCKED = "Locked so your tries stay comparable."
 
@@ -2596,6 +2938,10 @@ def level_card(scenario: api.Scenario, summary: api.Summary) -> None:
     sid, level = scenario["id"], scenario["difficulty"]
     with st.container(border=True, key=f"level-{sid}"):
         st.markdown("**Practice level**")
+        st.caption(
+            "The level changes how quickly the other side improves its offer "
+            "and how close it can get to your target."
+        )
         if summary["tries"] > 0:
             st.markdown(f"{DIFFICULTY_LABELS[level]}: {LEVEL_LINES[level]}")
             st.caption(LEVEL_LOCKED)
@@ -2626,6 +2972,7 @@ def level_card(scenario: api.Scenario, summary: api.Summary) -> None:
 
 def steps_card(summary: api.Summary) -> None:
     with st.container(border=True, key="room-steps"):
+        st.subheader("Your preparation checklist")
         words = step_words(summary)
         first_open = next((n for n, (done, *_) in enumerate(words) if not done), None)
         for n, (col, (done, text, why)) in enumerate(
@@ -2636,18 +2983,20 @@ def steps_card(summary: api.Summary) -> None:
                     st.badge("Now", color="violet")
                 else:
                     st.caption(f"Step {n + 1}")
-                show_step(done, text, why)
+                show_step(n, done, text, why)
         ready = summary["ready_steps"]
         st.progress(ready / 4, text=f"{ready} of 4 ready")
+
+
+def history_button(sid: int, key: str) -> None:
+    if st.button("Practice history", icon=":material/history:", key=key):
+        open_screen(scenario=sid, view="tries")
 
 
 def tries_card(sid: int, attempts: list[api.Attempt]) -> None:
     numbers = try_numbers(attempts)
     with st.container(border=True, key=f"box-tries-{sid}"):
-        head, link = st.columns([2.2, 1.4], vertical_alignment="center")
-        head.subheader("Your tries")
-        if link.button("See all and compare", key=f"all_tries_{sid}", type="tertiary"):
-            open_screen(scenario=sid, view="tries")
+        st.subheader("Your tries")
         if not attempts:
             st.markdown(NO_TRIES)
         with st.container(horizontal=True):
@@ -2664,56 +3013,49 @@ def tries_card(sid: int, attempts: list[api.Attempt]) -> None:
 def room_screen(sid: int) -> None:
     scenario = load("Loading the room…", api.get_scenario, sid)
     summary = load("Loading the room…", api.get_summary, sid)
-    arguments = load("Loading the room…", api.list_arguments, sid)
     attempts = load("Loading the room…", api.list_attempts, sid)
 
-    head, start = st.columns([3, 1.6], vertical_alignment="center")
-    with head:
-        with st.container(key="label-room"):
-            st.markdown("The negotiation room")
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.title(plain(scenario["title"]))
-            example_pill(scenario)
-            if st.button("Edit", icon=":material/edit:", key=f"edit_{sid}"):
-                st.session_state[f"edit_open_{sid}"] = True
-        st.caption(
-            plain(
-                f"Talk with {scenario['counterpart']} · "
-                f"{fmt_meeting(scenario['meeting_at'])} · "
-                f"{DIFFICULTY_LABELS[scenario['difficulty']]}"
-            )
+    with st.container(key="label-room"):
+        st.markdown("The negotiation room")
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.title(plain(scenario["title"]))
+        example_pill(scenario)
+        if st.button("Edit", icon=":material/edit:", key=f"edit_{sid}"):
+            st.session_state[f"edit_open_{sid}"] = True
+    st.caption(
+        plain(
+            f"Talk with {scenario['counterpart']} · "
+            f"{fmt_meeting(scenario['meeting_at'])} · "
+            f"{DIFFICULTY_LABELS[scenario['difficulty']]}"
         )
-    if start.button(
-        "Start practice chat",
-        width="stretch",
-        icon=":material/arrow_forward:",
-        key=f"start_{sid}",
-        type="primary",
-    ):
-        start_try(sid)
-    start.caption("Send your first message to open the negotiation.")
+    )
+    with st.container(key="room-practice", horizontal_alignment="center"):
+        if st.button(
+            "Start practice chat",
+            width="stretch",
+            icon=":material/arrow_forward:",
+            key=f"start_{sid}",
+            type="primary",
+        ):
+            start_try(sid)
+        history_button(sid, f"all_tries_{sid}")
     if st.session_state.get(f"edit_open_{sid}"):
         edit_dialog(scenario, locked=summary["tries"] > 0)
 
-    level_card(scenario, summary)
-    steps_card(summary)
     left, right = st.columns([3, 2], gap="medium")
     with left:
-        arguments_card(sid, arguments)
-    with right:
         numbers_card(scenario)
+    with right:
         other_side_card(scenario)
+    arguments = load("Loading talking points…", api.list_arguments, sid)
+    manage_arguments(sid, arguments, preparation=True)
+    steps_card(summary)
+    level_card(scenario, summary)
     tries_card(sid, attempts)
 
     with st.container(key=f"danger-{sid}"):
         st.divider()
-        if st.button(
-            "Delete negotiation",
-            icon=":material/delete:",
-            key=f"delete_scenario_{sid}",
-            type="tertiary",
-        ) and delete(api.delete_scenario, sid):
-            open_screen(f"Deleted “{scenario['title']}”.")
+        delete_negotiation_button(scenario, key=f"delete_scenario_{sid}")
 
 
 # --- 4) Practice chat ---
@@ -2749,6 +3091,21 @@ def offer_bar(item: api.Item, values: list[float], height: int) -> str:
     )
 
 
+def offer_improved(item: api.Item, current: float, previous: float) -> bool:
+    return current > previous if item["direction"] == "MORE" else current < previous
+
+
+def offer_status(item: api.Item, offer: api.Offer) -> tuple[str, str]:
+    target = item["target_value"]
+    value = offer["value"]
+    reached = value >= target if item["direction"] == "MORE" else value <= target
+    if reached:
+        return "Target reached", "green"
+    if offer["above_floor"]:
+        return "Within your range", "violet"
+    return "Outside your acceptable range", "orange"
+
+
 def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
     """The compact track at the top: per item its offer and change, a thin bar
     with no text, one legend line, and the full card in an expander."""
@@ -2758,19 +3115,28 @@ def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
         if attempt["rounds"]:
             st.markdown("**Their latest offer**")
             for column, item in zip(st.columns(len(items)), items, strict=True):
-                values = [o["value"] for o in by_item.get(item["id"], [])]
-                if not values:
+                offers = by_item.get(item["id"], [])
+                if not offers:
                     continue
+                values = [o["value"] for o in offers]
                 unit = unit_of(item)
                 line = f"{plain(item['name'])} **{plain(fmt_value(values[-1], unit))}**"
+                movement = None
                 if len(values) > 1:
                     change = values[-1] - values[-2]
                     if change:
-                        line += f" :green[({plain(fmt_change(change, unit))})]"
+                        improved = offer_improved(item, values[-1], values[-2])
+                        movement = "Offer improved" if improved else "Offer got worse"
+                        color = "green" if improved else "orange"
+                        line += f" :{color}[({plain(fmt_change(change, unit))})]"
                     else:
                         line += " :gray[(no move)]"
-                with column:
+                with column, st.container(key=f"offer-term-{item['id']}"):
                     st.markdown(line)
+                    status, color = offer_status(item, offers[-1])
+                    st.badge(status, color=color)
+                    if movement:
+                        st.caption(movement)
                     st.html(offer_bar(item, values, height=18))
         for item in items:
             unit = unit_of(item)
@@ -2798,7 +3164,10 @@ def track_item(item: api.Item, offers: list[api.Offer]) -> tuple[bool, bool] | N
         latest = offers[-1]
         change = values[-1] - values[-2] if len(values) > 1 else 0
         if change:
-            move = f":green[{plain(fmt_change(change, unit))} this round]"
+            color = (
+                "green" if offer_improved(item, values[-1], values[-2]) else "orange"
+            )
+            move = f":{color}[{plain(fmt_change(change, unit))} this round]"
         else:
             move = ":gray[no move yet]"
         value = plain(fmt_value(latest["value"], unit))
@@ -2894,8 +3263,15 @@ def fork_pick_dialog(attempt: api.Attempt, try_number: int) -> None:
         branch(attempt, number, text, try_number)
 
 
-def offer_chips(rnd: api.Round, items: dict, previous: dict[int, float]) -> None:
+def offer_chips(
+    rnd: api.Round,
+    items: dict,
+    previous: dict[int, float],
+    *,
+    show_values: bool = False,
+) -> None:
     """Small chips under their message: the change since their last offer."""
+    moves = set()
     with st.container(horizontal=True):
         for offer in rnd["counterpart_offer"]:
             item = items.get(offer["item_id"])
@@ -2904,25 +3280,67 @@ def offer_chips(rnd: api.Round, items: dict, previous: dict[int, float]) -> None
             before = previous.get(offer["item_id"])
             if before is None:
                 value = fmt_value(offer["value"], unit_of(item))
-                text, color = f"{item['name']} {value}", "gray"
+                text = f"{item['name']} {value}"
+                _, color = offer_status(item, offer)
             elif offer["value"] != before:
                 change = fmt_change(offer["value"] - before, unit_of(item))
-                text, color = f"{item['name']} {change}", "green"
+                text = f"{item['name']} {change}"
+                improved = offer_improved(item, offer["value"], before)
+                moves.add(improved)
+                color = "green" if improved else "orange"
             else:
                 text, color = f"{item['name']}, no move", "gray"
+            if show_values and before is not None:
+                value = fmt_value(offer["value"], unit_of(item))
+                text = f"{item['name']} {value}"
+                if offer["value"] != before:
+                    text += f" ({change})"
             st.badge(plain(text), color=color)
             previous[offer["item_id"]] = offer["value"]
 
+    if rnd["counterpart_offer"]:
+        label, color = {
+            frozenset(): (
+                "Opening offer" if rnd["number"] == 1 else "Offer held",
+                "gray",
+            ),
+            frozenset({True}): ("Offer improved", "green"),
+            frozenset({False}): ("Offer got worse", "orange"),
+            frozenset({True, False}): ("Mixed movement", "violet"),
+        }[frozenset(moves)]
+        st.badge(label, color=color)
 
-def conversation(attempt: api.Attempt, scenario: api.Scenario, try_number: int):
+
+def message_index(attempt: api.Attempt) -> None:
+    if not attempt["rounds"]:
+        return
+    with st.popover("Find a message", icon=":material/search:"):
+        for rnd in attempt["rounds"]:
+            preview = " ".join(rnd["user_message"].split())
+            if len(preview) > 85:
+                preview = preview[:82].rstrip() + "…"
+            st.html(f'<a href="#message-{rnd["id"]}">Go to round {rnd["number"]}</a>')
+            st.caption(plain(preview))
+
+
+def conversation(
+    attempt: api.Attempt,
+    scenario: api.Scenario,
+    try_number: int,
+    arriving_round: int | None = None,
+    *,
+    show_offer_values: bool = False,
+) -> None:
     """Every round, oldest first. Under each of your messages you can branch."""
     items = {item["id"]: item for item in scenario["items"]}
     name = first_upper(scenario["counterpart"])
     them = api.counterpart_avatar(scenario["counterpart"])
     previous: dict[int, float] = {}
+    message_index(attempt)
     for rnd in attempt["rounds"]:
         rid = rnd["id"]
         with st.container(key=f"round-{rid}"):
+            st.html(f'<div id="message-{rid}" class="message-anchor"></div>')
             st.caption(f"Round {rnd['number']}")
         with st.chat_message("user", avatar=USER_AVATAR):
             with st.container(key=f"you-{rid}"):
@@ -2937,12 +3355,14 @@ def conversation(attempt: api.Attempt, scenario: api.Scenario, try_number: int):
                     st.session_state["fork_round_id"] = rid
         with (
             st.chat_message("assistant", avatar=them),
-            st.container(key=f"them-{rid}"),
+            st.container(
+                key=f"them-arriving-{rid}" if rid == arriving_round else f"them-{rid}"
+            ),
         ):
             st.caption(f"**{plain(name)}**")
             reply = rnd["counterpart_message"]
             st.markdown(plain(reply) if reply else "No reply was saved for this round.")
-            offer_chips(rnd, items, previous)
+            offer_chips(rnd, items, previous, show_values=show_offer_values)
 
     open_round = st.session_state.get("fork_round_id")
     for rnd in attempt["rounds"]:
@@ -2960,7 +3380,7 @@ def send(aid: int, text: str) -> None:
     unsent_key = f"unsent_{aid}"
     try:
         with st.spinner("Sending…"):
-            api.send_round(aid, text)
+            reply = api.send_round(aid, text)
     except api.BackendError as error:
         st.session_state[unsent_key] = text
         st.error(plain(str(error)))
@@ -2969,6 +3389,7 @@ def send(aid: int, text: str) -> None:
             st.stop()
         return
     st.session_state.pop(unsent_key, None)
+    st.session_state["arriving_reply"] = (aid, reply["id"])
     st.rerun()  # the new round on screen is the confirmation
 
 
@@ -2994,21 +3415,33 @@ def chat_header(attempt, scenario, try_number: int, live: bool) -> None:
         )
     if live:
         r = on_round(attempt)
-        rounds.markdown(f"**Round {r}**")
-        if r < 8:
-            rounds.caption("End whenever you're ready")
-        else:
-            left = attempt["max_rounds"] - attempt["rounds_used"]
-            if left > 0:  # at 10 rounds the page says so in place of the input
-                rounds.caption(plural(left, "1 round left", f"{left} rounds left"))
+        left = attempt["max_rounds"] - attempt["rounds_used"]
+        clock = "round-clock-late" if left <= 3 else "round-clock"
+        with rounds, st.container(key=clock):
+            st.markdown(f"**Round {r}**")
+            if r < 8:
+                st.caption("End whenever you're ready")
+            elif left > 0:
+                st.caption(plural(left, "1 round left", f"{left} rounds left"))
+            segments = '<span class="played"></span>' * attempt["rounds_used"]
+            segments += "<span></span>" * left
+            st.html(
+                f'<div class="round-meter" role="img" '
+                f'aria-label="{attempt["rounds_used"]} of {attempt["max_rounds"]} '
+                f'rounds used">{segments}</div>'
+            )
 
 
 def on_the_table(attempt: api.Attempt) -> None:
     """One slim bar right above the input: done talking, walk away or accept."""
     aid = attempt["id"]
     latest = attempt["rounds"][-1]["counterpart_offer"] if attempt["rounds"] else []
+    if any(not offer["above_floor"] for offer in latest):
+        st.warning("Some terms fall short of your walk-away point.")
     with st.container(key="on-the-table", horizontal=True, vertical_alignment="center"):
-        st.caption("Done talking?" if latest else "Nothing on the table yet.")
+        st.caption(
+            "Decide on this offer" if latest else "Waiting for their first offer"
+        )
         if st.button("Walk away", key=f"walk_{aid}"):
             close_try(aid, "NO_DEAL", "You walked away.")
         # Nothing to accept before their first offer.
@@ -3027,6 +3460,45 @@ def queue_message(key: str, messages) -> None:
         st.session_state[key] = None
 
 
+def requested_terms(scenario: api.Scenario) -> str:
+    return ", ".join(
+        f"{item['name']} of {fmt_value(item['target_value'], unit_of(item))}"
+        for item in scenario["items"]
+    )
+
+
+def draft_suggestion(attempt: api.Attempt, scenario: api.Scenario) -> None:
+    rounds = attempt["rounds"]
+    terms = requested_terms(scenario)
+    latest = rounds[-1]["counterpart_offer"] if rounds else []
+    if not latest:
+        heading = "Not sure how to start?"
+        hint = "Say what you want. You can add one short reason."
+        message = f"Could we agree on {terms}?"
+    else:
+        heading = "Not sure what to say next?"
+        if any(not offer["above_floor"] for offer in latest):
+            hint = "If the offer falls short of your limit, ask if they can improve it."
+            message = f"Thanks for the offer. Could we get closer to {terms}?"
+        else:
+            hint = "Check the details before you agree."
+            message = "Can we go over the terms once more before I decide?"
+
+    with st.container(border=True, key="box-chat-help"):
+        st.subheader(heading)
+        st.markdown(hint)
+        with st.container(key="quote-draft-suggestion"):
+            st.markdown(plain(message))
+        st.button(
+            "Use this draft",
+            icon=":material/edit_note:",
+            key=f"use_draft_{attempt['id']}",
+            on_click=st.session_state.update,
+            kwargs={f"reply_{attempt['id']}": message},
+        )
+        st.caption("You can change the draft before you send it.")
+
+
 def quick_replies(
     attempt: api.Attempt, scenario: api.Scenario, arguments: list[api.Argument]
 ) -> None:
@@ -3034,12 +3506,8 @@ def quick_replies(
     aid, used = attempt["id"], attempt["rounds_used"]
     sent = {rnd["user_message"].strip().casefold() for rnd in attempt["rounds"]}
     texts = [a["text"] for a in arguments if a["text"].strip().casefold() not in sent]
-    targets = ", ".join(
-        f"{item['name']} of {fmt_value(item['target_value'], unit_of(item))}"
-        for item in scenario["items"]
-    )
     tactics = {
-        "Ask for my target": f"Could we agree on {targets}?",
+        "Ask for my target": f"Could we agree on {requested_terms(scenario)}?",
         **TACTICS,
     }
     tactics = {
@@ -3060,12 +3528,13 @@ def quick_replies(
         if tactics:
             key = f"tactic_{aid}_{used}"
             st.pills(
-                "Send a suggested reply" if used else "Start with a suggested message",
+                "Send a suggested reply" if used else "Send a suggested opening",
                 list(tactics),
                 key=key,
                 on_change=queue_message,
                 args=(key, tactics),
             )
+        manage_arguments(scenario["id"], arguments)
 
 
 def setup_tip(attempt: api.Attempt) -> None:
@@ -3079,26 +3548,61 @@ def setup_tip(attempt: api.Attempt) -> None:
         st.markdown(SETUP_TIP)
 
 
+PRACTICE_ART = "/app/static/illustrations/practice-entry.webp"
+
+
+def practice_intro(attempt: api.Attempt, scenario: api.Scenario) -> None:
+    aid = attempt["id"]
+    with st.container(border=True, key="box-practice-intro"):
+        copy, art = st.columns([1, 1], gap="large", vertical_alignment="center")
+        with copy:
+            st.caption(plain(scenario["title"]))
+            st.title("Before you start")
+            st.markdown(PRACTICE_NOTE)
+            st.caption(PRACTICE_REPLAY_EXAMPLE)
+            if st.button(
+                "Enter practice chat",
+                icon=":material/arrow_forward:",
+                key=f"enter_practice_{aid}",
+                type="primary",
+                width="stretch",
+            ):
+                st.session_state["practice_entered"] = aid
+                st.session_state["practice_reveal"] = aid
+                st.rerun()
+            if st.button("Back to the room", key=f"intro_back_{aid}", type="tertiary"):
+                open_screen(scenario=scenario["id"])
+        with art:
+            st.html(f'<img class="practice-art" src="{PRACTICE_ART}" alt="">')
+
+
 def chat_screen(attempt, scenario, arguments, try_number: int) -> None:
     """Chat first: the messages fill the page, the input is pinned below."""
     aid = attempt["id"]
+    if st.session_state.pop("practice_reveal", None) == aid:
+        st.html('<div class="practice-transition" aria-hidden="true"></div>')
     chat_header(attempt, scenario, try_number, live=True)
-    with st.container(key="practice-note"):
-        if attempt["rounds"]:
-            st.caption(PRACTICE_NOTE)
-        else:
-            st.info(
-                "Send your first message below to start the negotiation.",
-                icon=":material/forum:",
-            )
+    if not attempt["rounds"]:
+        st.info(
+            "Send your first message below to start the negotiation.",
+            icon=":material/forum:",
+        )
+        draft_suggestion(attempt, scenario)
     track_strip(attempt, scenario)
     setup_tip(attempt)
-    conversation(attempt, scenario, try_number)
+    arriving = st.session_state.pop("arriving_reply", None)
+    round_id = arriving[1] if arriving and arriving[0] == aid else None
+    conversation(attempt, scenario, try_number, arriving_round=round_id)
 
     full = attempt["rounds_used"] >= attempt["max_rounds"]
     if full:
         st.info(TEN_ROUNDS)
     else:
+        if attempt["rounds"]:
+            with st.expander(
+                "Help writing your next reply", icon=":material/edit_note:"
+            ):
+                draft_suggestion(attempt, scenario)
         quick_replies(attempt, scenario, arguments)
     on_the_table(attempt)
     if full:
@@ -3192,23 +3696,30 @@ def revealed_card(rows, parent_rows, parent_number) -> None:
 
 
 def outcome_table(rows: list[api.OutcomeRow]) -> None:
-    widths = [2.2, 1.2, 1.2, 1.2, 2.4]
+    if not rows:
+        return
     with st.container(border=True, key="box-table"):
-        titles = ("Item", "You wanted", "You got", "Their line", "Result")
-        for col, title in zip(st.columns(widths), titles, strict=True):
-            col.caption(title)
-        for row in rows:
+        st.subheader("Terms at a glance")
+        for index, row in enumerate(rows):
+            if index:
+                st.divider()
             unit = unit_of(row)
-            agreed = "—" if row["agreed"] is None else fmt_value(row["agreed"], unit)
-            cols = st.columns(widths)
-            cols[0].markdown(plain(row["name"]))
-            cols[1].markdown(plain(fmt_value(row["target_value"], unit)))
-            cols[2].markdown(f"**{plain(agreed)}**")
-            cols[3].markdown(plain(fmt_value(row["hidden_limit"], unit)))
-            words = verdict_words(row)
-            if row["verdict"] in ("REACHED_TARGET", "MAXED_OUT"):
-                words = f":green[{words}]"
-            cols[4].markdown(words)
+            agreed = (
+                "No agreement"
+                if row["agreed"] is None
+                else fmt_value(row["agreed"], unit)
+            )
+            st.markdown(f"**{plain(row['name'])}**")
+            with st.container(horizontal=True, key=f"result-terms-{index}"):
+                for label, value in (
+                    ("Your target", fmt_value(row["target_value"], unit)),
+                    ("Agreed", agreed),
+                    ("Their best possible offer", fmt_value(row["hidden_limit"], unit)),
+                ):
+                    with st.container(width="content"):
+                        st.caption(label)
+                        st.markdown(plain(value))
+            st.markdown(verdict_words(row))
 
 
 def tree_order(attempts: list[api.Attempt]) -> list[tuple[api.Attempt, int]]:
@@ -3253,6 +3764,7 @@ def try_card(attempt, numbers, by_id, outcomes, here: int | None) -> None:
         head, button = st.columns([4.4, 1.3], vertical_alignment="center")
         with head:
             st.markdown(try_title(attempt, numbers[aid], aid == here))
+            st.caption(f"Started {fmt_meeting(attempt['created_at'])}")
             parent = by_id.get(attempt["parent_attempt_id"])
             if parent is not None:
                 at_round = attempt["forked_at_round"]
@@ -3270,9 +3782,12 @@ def try_card(attempt, numbers, by_id, outcomes, here: int | None) -> None:
                 st.markdown(
                     f"{plain(row['name'])} {plain(agreed)} · {verdict_words(row)}"
                 )
-        label = "Continue" if attempt["status"] == "ACTIVE" else "Open"
+        active = attempt["status"] == "ACTIVE"
+        label = "Continue" if active else "View summary"
         if button.button(label, key=f"open_attempt_{aid}"):
             open_screen(attempt=aid)
+        if button.button("Read conversation", key=f"read_attempt_{aid}"):
+            open_screen(attempt=aid, view="chat")
 
 
 def tries_tree(attempts: list[api.Attempt], here: int | None) -> None:
@@ -3307,13 +3822,15 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
     if parent is not None and parent["status"] != "ACTIVE":
         parent_rows = load("Loading the outcome…", api.get_outcome, parent["id"])
 
-    if st.button(
-        "Back to the conversation",
-        icon=":material/arrow_back:",
-        key=f"back_chat_{aid}",
-        type="tertiary",
-    ):
-        open_screen(attempt=aid, view="chat")
+    with st.container(horizontal=True):
+        if st.button(
+            "Back to the conversation",
+            icon=":material/arrow_back:",
+            key=f"back_chat_{aid}",
+            type="tertiary",
+        ):
+            open_screen(attempt=aid, view="chat")
+        history_button(scenario["id"], f"summary_history_{aid}")
     used = attempt["rounds_used"]
     rounds = plural(used, "1 round", f"{used} rounds")
     status = "Deal" if attempt["status"] == "DEAL" else "No deal"
@@ -3325,6 +3842,26 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
     else:
         st.title("No deal this time.")
     st.markdown(outcome_sentence(rows, attempt["status"]))
+
+    with st.container(border=True, key="box-reflection"):
+        st.subheader("What to take into your next conversation")
+        if attempt["status"] == "NO_DEAL":
+            st.markdown(
+                "Ending a conversation is an option when the terms don’t work for you."
+            )
+        elif rows and all(row["above_floor"] for row in rows):
+            st.markdown("Every agreed term met the boundary you set before practising.")
+        elif any(row["above_floor"] is False for row in rows):
+            st.markdown("Review which agreed terms fell short of your boundaries.")
+        if attempt["rounds"]:
+            st.caption(
+                "Review the moment the first offer appeared. What question could "
+                "you ask to learn which terms are flexible?"
+            )
+        else:
+            st.caption(
+                "Next time, try opening with one clear request and a reason for it."
+            )
 
     parent_number = numbers.get(parent["id"]) if parent else None
     revealed_card(rows, parent_rows, parent_number)
@@ -3354,11 +3891,32 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
 
 
 def read_only_chat(attempt, scenario, try_number: int) -> None:
+    aid = attempt["id"]
     chat_header(attempt, scenario, try_number, live=False)
-    if st.button("See the outcome", key=f"to_outcome_{attempt['id']}", type="primary"):
-        open_screen(attempt=attempt["id"])
-    track_strip(attempt, scenario)
-    conversation(attempt, scenario, try_number)
+    active = attempt["status"] == "ACTIVE"
+    with st.container(horizontal=True):
+        label = "Continue practice" if active else "View summary"
+        if st.button(label, key=f"to_outcome_{aid}", type="primary"):
+            open_screen(attempt=aid)
+        history_button(scenario["id"], f"chat_history_{aid}")
+    with st.container(border=True, key=f"box-attempt-summary-{aid}"):
+        st.subheader("Attempt summary")
+        used = attempt["rounds_used"]
+        rounds = plural(used, "1 round", f"{used} rounds")
+        if active:
+            st.markdown(f"In progress · {rounds} saved")
+        else:
+            rows = load("Loading the outcome…", api.get_outcome, aid)
+            status = "Deal" if attempt["status"] == "DEAL" else "No deal"
+            st.markdown(f"{status} · {rounds}")
+            st.markdown(outcome_sentence(rows, attempt["status"]))
+    if attempt["rounds"]:
+        track_strip(attempt, scenario)
+    st.subheader("Conversation history")
+    if not attempt["rounds"]:
+        st.info("There are no saved messages for this attempt yet.")
+        return
+    conversation(attempt, scenario, try_number, show_offer_values=True)
 
 
 def attempt_screen(aid: int, view: str | None) -> None:
@@ -3369,12 +3927,17 @@ def attempt_screen(aid: int, view: str | None) -> None:
     siblings = load(spinner, api.list_attempts, sid)
     numbers = try_numbers(siblings)
     try_number = numbers.get(aid, len(numbers) + 1)
+    if view == "chat":
+        read_only_chat(attempt, scenario, try_number)
+        return
     if attempt["status"] == "ACTIVE":
+        if st.session_state.get("practice_entered") != aid:
+            practice_intro(attempt, scenario)
+            return
         arguments = load(spinner, api.list_arguments, sid)
         chat_screen(attempt, scenario, arguments, try_number)
-    elif view == "chat":
-        read_only_chat(attempt, scenario, try_number)
     else:
+        st.session_state.pop("practice_entered", None)
         outcome_screen(attempt, scenario, siblings, try_number)
 
 
@@ -3384,24 +3947,28 @@ def tries_screen(sid: int) -> None:
     if st.button("← The room", key=f"back_room_{sid}", type="tertiary"):
         open_screen(scenario=sid)
     st.title(plain(scenario["title"]))
+    st.header("Practice history")
+    st.caption("Review each attempt’s saved conversation and result.")
     tries_tree(attempts, here=None)
 
 
 # --- the page ---
 
-st.set_page_config(page_title="socratic-mind", layout="wide")
-st.html(CSS)  # a static string, never user text
+st.set_page_config(
+    page_title=BRAND_NAME,
+    page_icon="app/static/branding/favicon.svg",
+    layout="wide",
+)
+if appearance_theme() == "dark":
+    dark_css = CSS
+    for light, dark in DARK_COLORS.items():
+        dark_css = dark_css.replace(light, dark)
+    st.html(dark_css + DARK_WIDGETS)
+else:
+    st.html(CSS)
+with st.container(key="mobile-brand"):
+    brand_logo(compact=True)
 TZ = st.context.timezone  # the viewer's time zone; None means UTC
-
-
-def user_avatar(profile: api.Profile):
-    """The profile's picture: a preset, an uploaded picture, or the initial
-    when the choice can't be shown."""
-    if profile["avatar"] in api.AVATAR_PRESETS:
-        return api.preset_url(profile["avatar"])
-    image_id = api.image_id_of(profile["avatar"])
-    image = picture_bytes(image_id) if image_id is not None else None
-    return image or api.default_avatar(profile["display_name"])
 
 
 def query_id(name: str) -> int | None:
@@ -3411,6 +3978,8 @@ def query_id(name: str) -> int | None:
 
 scenario_id = query_id("scenario")
 attempt_id = query_id("attempt")
+if attempt_id is None:
+    st.session_state.pop("practice_entered", None)
 view = st.query_params.get("view")
 is_new = st.query_params.get("new") == "1"
 
@@ -3434,8 +4003,7 @@ elif scenario_id is not None:
 else:
     screen = "overview"
 profile = load("Loading your negotiations…", api.get_profile)
-pictures = load("Loading your negotiations…", api.list_profile_images)
-USER_AVATAR = user_avatar(profile)
+USER_AVATAR = PROFILE_AVATARS[selected_avatar(profile)][1]
 if is_new and "setup" in st.session_state:
     # Keep the set-up before the sidebar reads the draft, so both agree.
     prepare_setup(st.session_state["setup"])
@@ -3449,7 +4017,6 @@ sidebar(
     screen,
     scenario_id,
     profile,
-    pictures,
     saved_draft,
 )
 
@@ -3467,4 +4034,17 @@ elif scenario_id is not None:
 elif is_new:
     setup_screen(saved_draft)
 else:
-    overview(all_scenarios, all_summaries)
+    overview(all_scenarios, all_summaries, saved_draft, profile)
+
+
+if st.session_state.pop("scroll_to_top", False):
+    # Reset the main scroller only after an in-app navigation has rendered.
+    st.html(
+        "<script>requestAnimationFrame(() => "
+        'document.getElementById("stMain")?.scrollTo({top: 0, behavior: "instant"}));'
+        "</script>",
+        unsafe_allow_javascript=True,
+    )
+
+if pending := st.session_state.get("negotiation_to_delete"):
+    confirm_negotiation_deletion(*pending)

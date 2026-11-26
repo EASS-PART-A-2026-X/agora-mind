@@ -2,11 +2,11 @@
 
 It runs only against the e2e stack, which has a throwaway database and its own
 ports, so test data never reaches your negotiations. From the repo root:
-    docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d
+    docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d
 then from frontend/:
     uv run pytest e2e --base-url http://localhost:8601
 and afterwards, from the repo root:
-    docker compose -p socratic-e2e down -v
+    docker compose -p agora-e2e down -v
 
 Every run still uses its own title and deletes what it created, so several
 runs against one e2e stack don't see each other's data. Labels and messages
@@ -39,7 +39,7 @@ def only_the_e2e_stack(base_url: str | None) -> None:
         pytest.fail(
             f"The browser test runs only against the e2e stack on port {E2E_PORT} "
             f"(got --base-url {base_url!r}). Start it with: docker compose -p "
-            "socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d",
+            "agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d",
             pytrace=False,
         )
 
@@ -77,23 +77,34 @@ def choose(page: Page, option: str, next_question: str) -> None:
     expect(text(page, next_question)).to_be_visible()
 
 
-def add_argument(page: Page, words: str, lead: bool) -> None:
+def add_argument(page: Page, words: str) -> None:
     """Add one argument, then wait for its own row: a notice from the last
     save can still be on screen while the page reruns."""
-    button(page, "Add argument").click()
+    button(page, "New argument").click()
     form = page.get_by_test_id("stForm").filter(has=page.get_by_label("Your argument"))
     expect(form.get_by_label("Your argument")).to_be_visible()
-    expect(button(page, "Add argument")).to_be_disabled()
+    expect(button(page, "New argument")).to_have_count(0)
     form.get_by_label("Your argument").fill(words)
-    if lead:
-        form.get_by_role("radio", name="Main point", exact=True).click()
-    form.get_by_role("button", name="Save", exact=True).click()
+    form.get_by_role("button", name="Add argument", exact=True).click()
     expect(text(page, words)).to_be_visible()
-    expect(form.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+    expect(form.get_by_role("button", name="Add argument", exact=True)).to_have_count(0)
+    expect(button(page, "New argument")).to_be_visible()
 
 
 def open_try(page: Page, number: int) -> None:
     page.get_by_role("button", name=re.compile(rf"^Try {number} · ")).click()
+
+
+def enter_practice(page: Page) -> None:
+    intro = page.locator(".st-key-box-practice-intro")
+    expect(intro.get_by_role("heading", name="Before you start")).to_be_visible()
+    art = intro.locator(".practice-art")
+    expect(art).to_be_visible()
+    expect(art).to_have_js_property("complete", True)
+    assert art.evaluate("image => image.naturalWidth > 0")
+    expect(page.get_by_test_id("stChatInput")).to_have_count(0)
+    intro.get_by_role("button", name="Enter practice chat").click()
+    expect(intro).to_have_count(0)
 
 
 def test_negotiation_round_trip(page: Page) -> None:
@@ -101,7 +112,7 @@ def test_negotiation_round_trip(page: Page) -> None:
     hard = f"{title} (Hard)"
     page.goto("/")
     sidebar = page.get_by_test_id("stSidebar")
-    expect(sidebar.get_by_text("socratic-mind")).to_be_visible()
+    expect(sidebar.get_by_text("Agora Mind")).to_be_visible()
 
     # 1. Set up the negotiation through the chat, with a floor. Every answer
     # is kept as a draft, which the sidebar shows.
@@ -155,11 +166,12 @@ def test_negotiation_round_trip(page: Page) -> None:
             "conversation.",
         )
     ).to_be_visible()
+    enter_practice(page)
     expect(text(page, f"Try 1 · with {COUNTERPART} · Medium")).to_be_visible()
     expect(
         text(
             page,
-            "Tip: add your main points in the room, and they'll show up here as "
+            "Tip: use Manage saved arguments to turn your own points into "
             "quick replies.",
         )
     ).to_be_visible()
@@ -171,16 +183,43 @@ def test_negotiation_round_trip(page: Page) -> None:
     expect(text(page, "The negotiation room")).to_be_visible()
     steps = page.locator(".st-key-room-steps")
     for words, why in (
-        ("Set a date for the real talk", "A date turns practice into a plan."),
-        ("Write your arguments", "Two or three points you want them to hear."),
-        ("Practise once", "Say it out loud once before it counts."),
-        ("Close a deal above your floor", "Proof you can get what you need."),
+        ("Set a date", "Pick a date for the real conversation."),
+        ("Add talking points", "Save something you want to say in practice."),
+        ("Send a practice message", "Try an opening and see their reply."),
+        ("Reach a deal you can accept", "Finish with terms that meet your limits."),
     ):
         expect(steps.get_by_text(words)).to_be_visible()
         expect(steps.get_by_text(why, exact=True)).to_be_visible()
     expect(steps.get_by_text("0 of 4 ready")).to_be_visible()
     expect(text(page, "Practice level")).to_be_visible()
     expect(text(page, "Locked so your tries stay comparable.")).to_be_visible()
+    button(page, "Edit").click()
+    editor = page.get_by_role("dialog", name="Edit negotiation")
+    expect(editor.get_by_label("Target", exact=True)).to_be_disabled()
+    expect(editor.get_by_text("Practice settings", exact=True)).to_be_visible()
+    expect(editor.get_by_text("How do they negotiate?", exact=True)).to_have_count(0)
+    expect(editor.get_by_text("Other side, date and notes", exact=True)).to_be_visible()
+    editor.get_by_role("button", name="Make an editable copy").click()
+    copy_title = f"{title} (Medium)"
+    copy_form = editor.get_by_test_id("stForm").filter(
+        has=page.locator(f'input[aria-label="Title"][value="{copy_title}"]')
+    )
+    expect(copy_form.get_by_label("Title", exact=True)).to_have_value(copy_title)
+    target = copy_form.get_by_label("Target", exact=True)
+    expect(target).to_be_enabled()
+    target.fill("1600")
+    copy_form.get_by_role("button", name="Save changes").click()
+    expect(editor).to_have_count(0)
+    numbers = page.locator('[class*="st-key-box-numbers-"]')
+    expect(numbers.get_by_text("1,600", exact=True)).to_be_visible()
+
+    button(page, "Delete negotiation").click()
+    page.get_by_role("dialog").get_by_role(
+        "button", name="Delete permanently", exact=True
+    ).click()
+    expect(text(page, f"Deleted “{title} (Medium)”.")).to_be_visible()
+    sidebar.get_by_role("button", name=title, exact=True).click()
+    expect(numbers.get_by_text("1,500", exact=True)).to_be_visible()
     button(page, "Practise at another level").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("radio", name="Hard", exact=True).click()
@@ -189,20 +228,40 @@ def test_negotiation_round_trip(page: Page) -> None:
     expect(page.get_by_role("heading", name=hard)).to_be_visible()
     expect(pill(page, "Hard")).to_be_checked()  # no tries yet: still changeable
 
-    # 4. Two arguments in the copy's room: a main point and a backup point.
-    add_argument(page, LEAD, lead=True)
-    add_argument(page, BACKUP, lead=False)
-    expect(text(page, LEAD)).to_be_visible()
-    expect(text(page, BACKUP)).to_be_visible()
-    expect(steps.get_by_text("1 of 4 ready")).to_be_visible()  # arguments: done
-
-    # 5. Practise: one argument pill, one typed message.
-    button(page, "Start practice chat").click()
+    # 4. Start in the new room and add two arguments from inside practice.
+    expect(text(page, "Your arguments")).to_have_count(0)
+    start = button(page, "Start practice chat")
+    band = page.locator(".st-key-room-practice").bounding_box()
+    action = start.bounding_box()
+    assert band and action
+    assert action["height"] >= 56
+    assert abs(band["x"] + band["width"] / 2 - action["x"] - action["width"] / 2) < 4
+    start.click()
+    enter_practice(page)
     expect(text(page, f"Try 1 · with {COUNTERPART} · Hard")).to_be_visible()
     expect(
         text(page, "Send your first message below to start the negotiation.")
     ).to_be_visible()
+    button(page, "Appearance").click()
+    pill(page, "Dark").click()
+    expect(page.locator(".stApp")).to_have_css("background-color", "rgb(37, 33, 57)")
+    button(page, "Appearance").click()
+    draft = button(page, "Use this draft")
+    expect(draft).to_be_visible()
+    assert draft.bounding_box()["height"] >= 44
+    draft.click()
+    composer = page.get_by_placeholder(f"Your reply to {COUNTERPART}…")
+    expect(composer).to_have_value("Could we agree on Day rate of 1,500?")
+    surface = page.get_by_test_id("stChatInput").locator(":scope > div").first
+    expect(surface).to_have_css("background-color", "rgb(42, 36, 57)")
+    expect(composer).to_have_css("color", "rgb(245, 239, 252)")
+    expect(page.get_by_role("img", name="0 of 10 rounds used")).to_be_visible()
     expect(pill(page, "Ask for my target")).to_be_visible()
+    page.get_by_text("Manage saved arguments", exact=True).click()
+    add_argument(page, LEAD)
+    add_argument(page, BACKUP)
+
+    # 5. Practise with a saved argument and a typed message.
     pill(page, LEAD).click()
     expect(text(page, "Round 2")).to_be_visible()
     reply = page.get_by_placeholder(f"Your reply to {COUNTERPART}…")
@@ -213,8 +272,9 @@ def test_negotiation_round_trip(page: Page) -> None:
 
     # 6. Reload: the conversation comes from the backend, not the browser.
     page.reload()
-    expect(text(page, LEAD)).to_have_count(1)
+    enter_practice(page)
     expect(pill(page, LEAD)).to_have_count(0)
+    expect(text(page, LEAD).first).to_be_visible()
     expect(text(page, TYPED)).to_be_visible()
     expect(
         text(
@@ -230,15 +290,25 @@ def test_negotiation_round_trip(page: Page) -> None:
     dialog.get_by_label("Your new answer for round 1").fill(BRANCHED)
     dialog.get_by_role("button", name="Branch from here", exact=True).click()
     expect(text(page, "New try branched from Try 1 at round 1.")).to_be_visible()
+    enter_practice(page)
     expect(text(page, f"Try 2 · with {COUNTERPART} · Hard")).to_be_visible()
 
     # 8. Accept in the first try and see where their line was.
     button(page, "← The room").click()
     open_try(page, 1)
+    enter_practice(page)
     expect(text(page, f"Try 1 · with {COUNTERPART} · Hard")).to_be_visible()
     button(page, "Accept this offer").click()
     expect(text(page, "You accepted the offer.")).to_be_visible()
     expect(text(page, "Revealed: where their line was")).to_be_visible()
+    button(page, "Back to the conversation").click()
+    button(page, "Find a message").click()
+    link = page.get_by_role("link", name="Go to round 2")
+    expect(link).to_be_visible()
+    anchor = link.get_attribute("href")
+    link.click()
+    expect(page).to_have_url(re.compile(re.escape(anchor) + "$"))
+    expect(page.locator(anchor)).to_be_in_viewport()
 
     # 9. Back to the copy's room by clicking its whole card on the Overview:
     # both tries are there, and practising and the deal count as steps.
@@ -248,21 +318,27 @@ def test_negotiation_round_trip(page: Page) -> None:
     card.press("Enter")
     expect(text(page, "The negotiation room")).to_be_visible()
     expect(steps.get_by_text("2 of 4 ready")).to_be_visible()
+    completed = steps.locator('[class*="st-key-step-done-"]')
+    expect(completed).to_have_count(2)
+    expect(completed.first.get_by_text("Done", exact=True)).to_be_visible()
     expect(text(page, "Locked so your tries stay comparable.")).to_be_visible()
     expect(page.get_by_role("button", name=re.compile(r"^Try 1 · "))).to_be_visible()
     expect(button(page, "Try 2 · in progress, round 2")).to_be_visible()
 
-    # 10. Clean up the copy: close and delete Try 2, delete Try 1, delete it.
-    open_try(page, 2)
-    button(page, "Walk away").click()
-    expect(text(page, "You walked away.")).to_be_visible()
-    button(page, "Delete this try").click()
-    expect(text(page, "Deleted Try 2.")).to_be_visible()
-    open_try(page, 1)
-    expect(text(page, "Revealed: where their line was")).to_be_visible()
-    button(page, "Delete this try").click()
-    expect(text(page, "Deleted Try 1.")).to_be_visible()
-    button(page, "Delete negotiation").click()
+    # 10. Delete the copy from Overview, including both tries and their branch.
+    sidebar.get_by_role("button", name="Overview").click()
+    copy_card = page.locator('.st-key-next-up, [class*="st-key-card-"]').filter(
+        has=button(page, f"Open {hard}")
+    )
+    remove = copy_card.get_by_role("button", name="Delete negotiation", exact=True)
+    remove.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text(hard, exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(dialog).to_have_count(0)
+    expect(remove).to_be_visible()
+    remove.click()
+    dialog.get_by_role("button", name="Delete permanently", exact=True).click()
     expect(text(page, f"Deleted “{hard}”.")).to_be_visible()
     expect(sidebar.get_by_role("button", name=hard, exact=True)).to_have_count(0)
 
@@ -271,21 +347,45 @@ def test_negotiation_round_trip(page: Page) -> None:
     sidebar.get_by_role("button", name=title, exact=True).click()
     expect(text(page, "The negotiation room")).to_be_visible()
     button(page, "Try 1 · in progress, round 1").click()
+    enter_practice(page)
     button(page, "Walk away").click()
     expect(text(page, "You walked away.")).to_be_visible()
     button(page, "Delete this try").click()
     expect(text(page, "Deleted Try 1.")).to_be_visible()
     button(page, "Delete negotiation").click()
+    page.get_by_role("dialog").get_by_role(
+        "button", name="Delete permanently", exact=True
+    ).click()
     expect(text(page, f"Deleted “{title}”.")).to_be_visible()
     expect(sidebar.get_by_role("button", name=title, exact=True)).to_have_count(0)
+
+    sidebar.get_by_role("button", name="New negotiation").click()
+    expect(page.get_by_role("heading", name="New negotiation")).to_be_visible()
+    button(page, "Discard").click()
+    page.get_by_role("dialog", name="Discard this set-up?").get_by_role(
+        "button", name="Discard", exact=True
+    ).click()
+    notice = page.get_by_test_id("stAlertContainer").filter(
+        has_text="Set-up discarded."
+    )
+    expect(notice).to_have_css("background-color", "rgb(36, 69, 53)")
+    expect(notice.get_by_text("Set-up discarded.")).to_have_css(
+        "color", "rgb(245, 239, 252)"
+    )
 
 
 def test_profile_picture_upload_and_confirmation(page: Page) -> None:
     page.set_viewport_size({"width": 800, "height": 800})
     page.goto("/")
-    profile = page.locator(".st-key-profile_menu").get_by_role("button")
-    profile.click()
+    profile = page.locator(".st-key-profile_menu").get_by_test_id("stPopoverButton")
+    expect(profile).to_be_visible()
+    bounds = profile.bounding_box()
+    chevron = {"x": bounds["width"] - 18, "y": bounds["height"] / 2}
     grid = page.locator(".st-key-profile-tiles")
+    for visible in (True, False, True):
+        profile.click(position=chevron)
+        expect(profile).to_have_attribute("aria-expanded", str(visible).lower())
+    expect(grid).to_have_css("border-top-width", "1px")
     upload = grid.get_by_test_id("stFileUploaderDropzone").locator("button")
     expect(upload).to_be_visible()
     assert upload.evaluate("""button => {
@@ -313,3 +413,85 @@ def test_profile_picture_upload_and_confirmation(page: Page) -> None:
     remove.click()
     dialog.get_by_role("button", name="Remove picture", exact=True).click()
     expect(text(page, "Your picture was removed.")).to_be_visible()
+
+
+def test_appearance_changes_home_and_survives_navigation(page: Page) -> None:
+    page.goto("/")
+    hero = page.locator(".st-key-overview-header")
+    app = page.locator(".stApp")
+    expect(hero).to_have_css("background-image", re.compile(r"court\.webp"))
+    appearance = button(page, "Appearance")
+    appearance.click()
+    pill(page, "Dark").click()
+    expect(app).to_have_css("background-color", "rgb(37, 33, 57)")
+    expect(hero).to_have_css("background-image", re.compile(r"cafe\.webp"))
+    expect(app).to_have_css("background-image", re.compile("radial-gradient"))
+    brand = page.locator(".st-key-logo").get_by_text("Agora Mind", exact=True)
+    expect(brand).to_have_css("color", "rgb(245, 239, 252)")
+
+    modes = page.get_by_role("radiogroup", name="Color mode")
+    expect(modes.get_by_role("radio")).to_have_count(2)
+    expect(page.get_by_text("Home background", exact=True)).to_have_count(0)
+    pill(page, "Light").click()
+    expect(app).to_have_css("background-color", "rgb(244, 232, 216)")
+    page.get_by_test_id("stSidebar").get_by_role(
+        "button", name="Annual salary review"
+    ).click()
+    expect(page).to_have_url(re.compile(r"theme=light"))
+    button(page, "Overview").click()
+    page.reload()
+    expect(hero).to_have_css("background-image", re.compile(r"court\.webp"))
+
+
+def test_mobile_dark_editor_keeps_terms_readable_and_save_visible(page: Page) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/?theme=dark")
+    rail = button(page, "Expand sidebar")
+    expect(rail).to_be_visible()
+    expect(rail).to_have_css("position", "fixed")
+    assert rail.bounding_box()["width"] >= 44
+    rail.click()
+    collapse = button(page, "Collapse sidebar")
+    expect(collapse).to_be_visible()
+    collapse.click()
+    expect(rail).to_be_visible()
+    card = button(page, "Open Website redesign quote")
+    card.focus()
+    card.press("Enter")
+
+    start = button(page, "Start practice chat")
+    expect(start).to_be_in_viewport()
+    assert start.bounding_box()["height"] >= 44
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    button(page, "Edit").click()
+    editor = page.get_by_role("dialog", name="Edit negotiation")
+    heading = editor.get_by_role("heading", name="Practice settings")
+    expect(heading).to_be_visible()
+    contrast = heading.evaluate(r"""
+        el => {
+            const luminance = color => {
+                const rgb = color.match(/\d+/g).slice(0, 3).map(x => Number(x) / 255)
+                    .map(x => x < 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+                return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+            };
+            const fg = getComputedStyle(el).color;
+            const bg = getComputedStyle(el.closest('[role="dialog"]')).backgroundColor;
+            const [low, high] = [luminance(fg), luminance(bg)].sort((a, b) => a - b);
+            return (high + 0.05) / (low + 0.05);
+        }
+    """)
+    assert contrast >= 4.5
+    expect(editor.get_by_role("tab", name="1. Hourly rate")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    editor.get_by_role("tab", name="2. Payment terms").click()
+    panel = editor.get_by_role("tabpanel", name="2. Payment terms")
+    expect(panel.get_by_label("Target", exact=True)).to_have_value("30.00")
+    expect(editor.get_by_role("tabpanel", name="1. Hourly rate")).to_be_hidden()
+    panel.get_by_label("Target", exact=True).scroll_into_view_if_needed()
+    save = editor.get_by_role("button", name="Save changes")
+    expect(save).to_be_in_viewport()
+    save.click()
+    expect(editor).to_have_count(0)
+    expect(start).to_be_visible()
+    expect(page.get_by_text("Nothing to change yet.")).to_have_count(0)

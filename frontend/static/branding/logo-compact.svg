@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 228 48" role="img" aria-labelledby="title">
+  <title id="title">Agora Mind</title>
+  <style>
+    .wordmark { fill: #30283E }
+    .symbol { fill: #6853A3 }
+    @media (prefers-color-scheme: dark) {
+      .wordmark { fill: #F8F5EF }
+      .symbol { fill: #B8A5EB }
+    }
+  </style>
+  <path class="symbol" d="M4 15 23 5l19 10v4H4zm5 8h6v12H9zm11 0h6v12h-6zm11 0h6v12h-6zM5 41c11-6 25-6 36 0v2c-11-3-25-3-36 0z"/>
+  <text class="wordmark" x="51" y="34" font-family="Georgia,serif" font-size="29" font-weight="700">Agora Mind</text>
+</svg>

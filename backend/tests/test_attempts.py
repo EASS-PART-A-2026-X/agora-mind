@@ -870,6 +870,48 @@ def test_hidden_limit_only_in_outcome_after_close(client: TestClient, scen) -> N
 # --- delete ---
 
 
+def test_delete_scenario_including_attempts_removes_its_fork_tree(
+    client: TestClient, scen, attempt
+) -> None:
+    sid, aid = scen["id"], attempt["id"]
+    add_rounds(client, aid, 2)
+    child = client.post(
+        f"/attempts/{aid}/fork", json={"from_round": 2, "user_message": "Alternative"}
+    )
+    assert child.status_code == 201
+    cid = child.json()["id"]
+    grandchild = client.post(
+        f"/attempts/{cid}/fork",
+        json={"from_round": 1, "user_message": "Another opening"},
+    )
+    assert grandchild.status_code == 201
+    close(client, aid, DEAL)
+    saved = client.post(
+        f"/scenarios/{sid}/arguments",
+        json={"text": "I have data.", "priority": "BACKUP"},
+    )
+    assert saved.status_code == 201
+
+    other = client.post("/scenarios", json=scenario_body()).json()
+    keep = new_attempt(client, other["id"])
+    add_rounds(client, keep["id"], 1)
+    before = client.get(f"/attempts/{keep['id']}").json()
+
+    removed = client.delete(f"/scenarios/{sid}", params={"include_attempts": "true"})
+    assert removed.status_code == 204
+    assert client.get(f"/scenarios/{sid}").status_code == 404
+    assert client.delete(f"/arguments/{saved.json()['id']}").status_code == 404
+    for attempt_id in (aid, cid, grandchild.json()["id"]):
+        assert client.get(f"/attempts/{attempt_id}").status_code == 404
+    assert client.get(f"/attempts/{keep['id']}").json() == before
+
+    with Session(client.app.state.engine) as db:
+        kept_round = before["rounds"][0]["id"]
+        assert {row.id for row in db.exec(select(Round))} == {kept_round}
+        assert {row.round_id for row in db.exec(select(RoundOffer))} == {kept_round}
+        assert not db.exec(select(AgreedValue)).first()
+
+
 def test_delete_attempt_removes_rounds_and_offers(client: TestClient, attempt) -> None:
     add_rounds(client, attempt["id"], 3)
     round_ids = [

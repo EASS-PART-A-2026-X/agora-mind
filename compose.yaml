@@ -1,5 +1,8 @@
 # Both services on one machine: docker compose up --build -d
 # The AI service joins in EX3. No secrets here.
+# Keep the existing project namespace so renaming the checkout preserves data.
+name: socratic-mind
+
 services:
   backend:
     build: ./backend

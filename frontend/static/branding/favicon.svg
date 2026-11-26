@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">Agora Mind</title>
+  <rect width="32" height="32" rx="7" fill="#30283E"/>
+  <path fill="#F8F5EF" d="M5 11 16 5l11 6v2H5zm4 5h3v7H9zm5.5 0h3v7h-3zm5.5 0h3v7h-3z"/>
+  <path fill="#E8C18B" d="M6 26c7-4 13-4 20 0v1c-7-2-13-2-20 0z"/>
+</svg>
