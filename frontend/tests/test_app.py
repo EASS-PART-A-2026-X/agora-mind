@@ -9,7 +9,6 @@ with a flag in st.session_state; the tests rely on that.
 import base64
 import json
 import re
-from pathlib import Path
 
 import httpx
 import pytest
@@ -35,7 +34,10 @@ from conftest import (
 )
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64  # the right first bytes, not an image
-REAL_PNG = (Path(__file__).parent.parent / "static/avatars/preset-2.png").read_bytes()
+REAL_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNwL48HAAIm"
+    "AR5HVCqSAAAAAElFTkSuQmCC"
+)
 
 
 def body(route) -> dict:
@@ -320,11 +322,14 @@ def test_edit_locks_kind_difficulty_and_items_once_tries_exist(backend, tries):
     assert at.selectbox(key="edit_difficulty_4").disabled is locked
     assert at.text_input(key="edit_item_1_name_4").disabled is locked
     assert at.text_input(key="edit_title_4").disabled is False  # always editable
-    assert has_text(
-        at,
-        "The negotiation type, difficulty and numbers are locked because past tries "
-        "used those settings. Make an editable copy to change them.",
-    ) is locked
+    assert (
+        has_text(
+            at,
+            "The negotiation type, difficulty and numbers are locked because past "
+            "tries used those settings. Make an editable copy to change them.",
+        )
+        is locked
+    )
     assert any(b.key == "edit_copy_4" for b in at.button) is locked
 
 
@@ -1091,19 +1096,23 @@ def svg_text(avatar: str) -> str:
     return base64.b64decode(avatar.split(",", 1)[1]).decode()
 
 
+AVATAR_1 = "/app/static/avatars/avatar-man.webp"
+AVATAR_2 = "/app/static/avatars/avatar-woman.webp"
+
+
 def test_setup_avatars_are_the_coach_and_the_profile_choice(backend) -> None:
-    backend.profile = {**backend.profile, "avatar": "preset-3"}
+    backend.profile = {**backend.profile, "avatar": "preset-2"}
     at = run_app(new=1)
     say(at, "Rent renewal")
     assert set(avatars(at, "assistant")) == {"/app/static/avatars/coach.png"}
-    assert avatars(at, "user") == ["/app/static/avatars/preset-3.png"]
+    assert avatars(at, "user") == [AVATAR_2]
 
 
 def test_practice_avatars_are_yours_and_their_initials(chat) -> None:
-    chat.profile = {**chat.profile, "avatar": "preset-6"}
+    chat.profile = {**chat.profile, "avatar": "preset-1"}
     at = run_app(attempt=12)
     assert not at.exception
-    assert avatars(at, "user") == ["/app/static/avatars/preset-6.png"] * 2
+    assert avatars(at, "user") == [AVATAR_1] * 2
     them = avatars(at, "assistant")
     assert len(them) == 2
     drawn = svg_text(them[0])
@@ -1111,87 +1120,80 @@ def test_practice_avatars_are_yours_and_their_initials(chat) -> None:
     assert "#F6E3D6" in drawn  # peach
 
 
-def test_an_uploaded_picture_is_the_avatar(backend) -> None:
+def test_a_legacy_uploaded_avatar_falls_back_without_fetching_it(backend) -> None:
     backend.profile = {**backend.profile, "avatar": "image:3"}
     backend.images = {3: REAL_PNG}
     at = run_app(new=1)
     say(at, "Rent renewal")
-    [mine] = avatars(at, "user")
-    assert not mine.startswith(("/app/static", "data:image/svg"))
-    assert backend.get_image.call_count >= 1
+    assert avatars(at, "user") == [AVATAR_1]
+    assert backend.get_image.call_count == 0
+    assert backend.list_images.call_count == 0
 
 
-@pytest.mark.parametrize("image", [None, PNG])  # gone (404), or not readable
-def test_without_a_picture_the_avatar_is_the_initial(backend, image) -> None:
-    backend.profile = {**backend.profile, "display_name": "roni", "avatar": "image:3"}
+@pytest.mark.parametrize("image", [None, PNG])  # gone (404), or unreadable
+def test_unavailable_legacy_images_use_the_built_in_default(
+    backend, mock, image
+) -> None:
+    backend.profile = {**backend.profile, "display_name": "Roni", "avatar": "image:3"}
     backend.images = {} if image is None else {3: image}
+    patch = mock.patch("/profile").respond(200, json=backend.profile)
     at = run_app(new=1)
     say(at, "Rent renewal")
-    drawn = svg_text(avatars(at, "user")[0])
-    assert ">R</text>" in drawn
-    assert "#EDE8F5" in drawn  # lavender
-
-
-PRESET_NAMES = [
-    "Circle", "Triangle", "Square", "Diamond", "Half moon", "Arch", "Three dots",
-    "Plus",
-]  # fmt: skip
+    assert avatars(at, "user") == [AVATAR_1]
+    assert at.button(key="profile_pick_preset-1").proto.type == "primary"
+    assert patch.call_count == 0
 
 
 def tiles(at) -> list:
     return [b for b in at.button if (b.key or "").startswith("profile_pick_")]
 
 
-def test_the_tiles_are_the_presets_then_the_uploads(backend) -> None:
+def test_the_picker_offers_two_neutrally_named_avatars(backend) -> None:
     backend.images = {3: REAL_PNG, 7: REAL_PNG}
     at = run_app()
-    labels = [b.label for b in tiles(at)]
-    assert labels[:8] == [
-        f"![{name}](/app/static/avatars/preset-{n}.png)"
-        for n, name in enumerate(PRESET_NAMES, 1)
+    assert [(b.key, b.label) for b in tiles(at)] == [
+        ("profile_pick_preset-1", f"![Avatar 1 (selected)]({AVATAR_1})"),
+        ("profile_pick_preset-2", f"![Avatar 2]({AVATAR_2})"),
     ]
-    assert labels[8].startswith("![Your picture 1](data:image/png;base64,")
-    assert labels[9].startswith("![Your picture 2](data:image/png;base64,")
-    assert len(labels) == 10
-    assert [b.key for b in tiles(at)][8:] == [
-        "profile_pick_image-3",
-        "profile_pick_image-7",
+    assert [b.key for b in tiles(at) if b.proto.type == "primary"] == [
+        "profile_pick_preset-1"
     ]
-    # The chosen one is marked, and said in words.
-    chosen = [b.key for b in tiles(at) if b.proto.type == "primary"]
-    assert chosen == ["profile_pick_preset-1"]
-    assert has_text(at, "Picture: Circle")
-    # Each upload has its ×; no Save button, no separate uploader area.
-    removes = [b for b in at.button if (b.key or "").startswith("profile_remove_")]
-    assert [shown(b.label) for b in removes] == [
-        "Remove your picture 1",
-        "Remove your picture 2",
-    ]
+    assert not has_text(at, "Selected avatar:")
+    assert not [b for b in at.button if (b.key or "").startswith("profile_remove_")]
     assert not [b for b in at.button if shown(b.label) == "Save"]
-    assert [u.key for u in at.get("file_uploader")] == ["profile_upload_0"]
+    assert not at.get("file_uploader")
 
 
 def test_clicking_a_tile_saves_it_at_once(backend, mock) -> None:
-    patch = mock.patch("/profile").respond(
-        200, json={**backend.profile, "avatar": "preset-3"}
-    )
+    def save_avatar(request: httpx.Request) -> httpx.Response:
+        backend.profile.update(json.loads(request.content))
+        return httpx.Response(200, json=backend.profile)
+
+    patch = mock.patch("/profile").mock(side_effect=save_avatar)
     at = run_app()
-    at.button(key="profile_pick_preset-1").click().run()  # already the one
+    at.button(key="profile_pick_preset-1").click().run()  # already selected
     assert patch.call_count == 0
-    at.button(key="profile_pick_preset-3").click().run()
+    at.button(key="profile_pick_preset-2").click().run()
     assert not at.exception
-    assert body(patch) == {"avatar": "preset-3"}
-    assert not has_text(at, "Picture saved.")
+    assert body(patch) == {"avatar": "preset-2"}
+    assert at.button(key="profile_pick_preset-2").proto.type == "primary"
+    assert (
+        at.button(key="profile_pick_preset-2").label
+        == f"![Avatar 2 (selected)]({AVATAR_2})"
+    )
 
 
-def test_clicking_an_uploaded_tile_chooses_it(backend, mock) -> None:
+def test_selecting_the_default_replaces_a_legacy_upload_choice(backend, mock) -> None:
+    backend.profile = {**backend.profile, "avatar": "image:3"}
     backend.images = {3: REAL_PNG}
     patch = mock.patch("/profile").respond(
-        200, json={**backend.profile, "avatar": "image:3"}
+        200, json={**backend.profile, "avatar": "preset-1"}
     )
     at = run_app()
-    at.button(key="profile_pick_image-3").click().run()
-    assert body(patch) == {"avatar": "image:3"}
+    at.button(key="profile_pick_preset-1").click().run()
+    assert body(patch) == {"avatar": "preset-1"}
+    assert backend.delete_image.call_count == 0
+    assert backend.images == {3: REAL_PNG}
 
 
 def test_the_display_name_saves_on_enter_and_only_when_changed(backend, mock) -> None:
@@ -1222,44 +1224,31 @@ def test_an_empty_display_name_is_said_in_words(backend, mock) -> None:
     assert has_text(at, "Display name: String should have at least 1 character.")
 
 
-def test_removing_a_picture_requires_confirmation(backend) -> None:
-    backend.profile = {**backend.profile, "avatar": "image:3"}
+def test_selecting_an_avatar_keeps_old_uploaded_files(backend, mock) -> None:
     backend.images = {3: REAL_PNG}
-    at = run_app()
-    at.button(key="profile_remove_3").click().run()
-    assert not at.exception
-    assert backend.delete_image.call_count == 0
-    next(b for b in at.button if b.label == "Keep picture").click().run()
-    assert backend.delete_image.call_count == 0
-    at.button(key="profile_remove_3").click().run()
-    next(b for b in at.button if b.label == "Remove picture").click().run()
-    assert backend.delete_image.call_count == 1
-    assert has_text(at, "Your picture was removed.")
-    assert not [b for b in tiles(at) if b.key == "profile_pick_image-3"]
-
-
-def test_a_chosen_file_is_uploaded_and_chosen_at_once(backend, mock) -> None:
-    def added(request: httpx.Request) -> httpx.Response:
-        backend.images[5] = REAL_PNG
-        return httpx.Response(201, json={"id": 5, "created_at": "x"})
-
-    post = mock.post("/profile/images").mock(side_effect=added)
-    patch = mock.patch("/profile").mock(
-        side_effect=lambda request: httpx.Response(
-            200, json={**backend.profile, **json.loads(request.content)}
-        )
+    image_upload = mock.post("/profile/images").respond(500)
+    patch = mock.patch("/profile").respond(
+        200, json={**backend.profile, "avatar": "preset-2"}
     )
     at = run_app()
-    at.get("file_uploader")[0].set_value(("me.png", REAL_PNG, "image/png")).run()
+    at.button(key="profile_pick_preset-2").click().run()
     assert not at.exception
-    assert post.call_count == 1
-    assert b'filename="me.png"' in post.calls.last.request.content
-    assert body(patch) == {"avatar": "image:5"}
-    assert has_text(at, "Picture added.")
-    # A fresh uploader, so the same file is never sent twice.
-    assert [u.key for u in at.get("file_uploader")] == ["profile_upload_1"]
+    assert body(patch) == {"avatar": "preset-2"}
+    assert backend.delete_image.call_count == 0
+    assert image_upload.call_count == 0
+    assert backend.images == {3: REAL_PNG}
+
+
+def test_avatar_selection_is_not_sent_again_on_rerun(backend, mock) -> None:
+    patch = mock.patch("/profile").respond(
+        200, json={**backend.profile, "avatar": "preset-2"}
+    )
+    at = run_app()
+    at.button(key="profile_pick_preset-2").click().run()
+    assert not at.exception
+    assert body(patch) == {"avatar": "preset-2"}
     at.run()
-    assert post.call_count == 1
+    assert patch.call_count == 1
 
 
 @pytest.mark.parametrize(
@@ -1269,34 +1258,28 @@ def test_a_chosen_file_is_uploaded_and_chosen_at_once(backend, mock) -> None:
             422,
             [
                 {
-                    "loc": ["body", "file"],
-                    "msg": "That image is larger than 300 KB. Pick a smaller one.",
-                    "type": "avatar_too_large",
+                    "loc": ["body", "avatar"],
+                    "msg": "Choose a valid avatar.",
+                    "type": "value_error",
                 }
             ],
-            "Add a picture: That image is larger than 300 KB. Pick a smaller one.",
+            "Choose a valid avatar.",
         ),
-        (
-            409,
-            "A profile can have at most 12 pictures",
-            "You can keep at most 12 pictures. Remove one to add another.",
-        ),
+        (409, "This avatar could not be saved.", "This avatar could not be saved."),
     ],
 )
-def test_a_refused_upload_is_said_in_a_sentence(
+def test_a_refused_avatar_selection_keeps_the_previous_choice(
     backend, mock, status, detail, sentence
 ) -> None:
-    post = mock.post("/profile/images").respond(status, json={"detail": detail})
-    patch = mock.patch("/profile").respond(200, json=backend.profile)
+    patch = mock.patch("/profile").respond(status, json={"detail": detail})
     at = run_app()
-    at.get("file_uploader")[0].set_value(
-        ("big.png", PNG + b"\x00" * 400_000, "image/png")
-    ).run()
+    at.button(key="profile_pick_preset-2").click().run()
     assert not at.exception
-    assert post.call_count == 1
-    assert patch.call_count == 0  # nothing to choose
+    assert patch.call_count == 1
+    assert body(patch) == {"avatar": "preset-2"}
     assert has_text(at, sentence)
-    assert not has_text(at, "Picture added.")
+    assert at.button(key="profile_pick_preset-1").proto.type == "primary"
+    assert at.button(key="profile_pick_preset-2").proto.type == "tertiary"
 
 
 # --- R6: examples ---
@@ -1906,7 +1889,7 @@ def popover_labels(at) -> list[str]:
 def test_the_profile_row_shows_the_avatar_and_name(backend) -> None:
     backend.profile = {**backend.profile, "display_name": "Roni", "avatar": "preset-2"}
     at = run_app()
-    assert "![](/app/static/avatars/preset-2.png) Roni" in popover_labels(at)
+    assert f"![]({AVATAR_2}) Roni" in popover_labels(at)
     assert not has_text(at, "Your profile")
 
 
@@ -2243,7 +2226,10 @@ def test_latest_offer_uses_each_items_direction_and_target(backend) -> None:
     at = run_app(attempt=12)
     assert not at.exception
     for label in (
-        "Within your range", "Target reached", "Offer improved", "Offer got worse"
+        "Within your range",
+        "Target reached",
+        "Offer improved",
+        "Offer got worse",
     ):
         assert has_text(at, label)
     assert has_text(at, "Mixed movement")

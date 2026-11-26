@@ -15,7 +15,6 @@ are the UI contract in CLAUDE.md. Waiting is done by web-first expect() only: no
 
 import re
 import uuid
-from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
@@ -374,73 +373,89 @@ def test_negotiation_round_trip(page: Page) -> None:
     )
 
 
-def test_profile_picture_upload_and_confirmation(page: Page) -> None:
+def test_profile_avatar_selection_and_persistence(page: Page) -> None:
     page.set_viewport_size({"width": 800, "height": 800})
     page.goto("/")
     profile = page.locator(".st-key-profile_menu").get_by_test_id("stPopoverButton")
     expect(profile).to_be_visible()
     bounds = profile.bounding_box()
+    assert bounds is not None
     chevron = {"x": bounds["width"] - 18, "y": bounds["height"] / 2}
     grid = page.locator(".st-key-profile-tiles")
     for visible in (True, False, True):
         profile.click(position=chevron)
         expect(profile).to_have_attribute("aria-expanded", str(visible).lower())
     expect(grid).to_have_css("border-top-width", "1px")
-    upload = grid.get_by_test_id("stFileUploaderDropzone").locator("button")
-    expect(upload).to_be_visible()
-    assert upload.evaluate("""button => {
-        const plus = getComputedStyle(button, '::after');
-        return plus.position === 'absolute' && plus.top === '0px'
-            && plus.left === '0px' && plus.marginLeft === plus.marginRight
-            && Math.abs(button.clientWidth - button.clientHeight) <= 1;
-    }""")
     assert grid.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    expect(grid.get_by_role("button")).to_have_count(2)
+    expect(
+        grid.get_by_role("button", name="Avatar 1 (selected)", exact=True)
+    ).to_be_visible()
+    expect(grid.get_by_role("button", name="Avatar 2", exact=True)).to_be_visible()
+    expect(page.get_by_test_id("stFileUploader")).to_have_count(0)
+    expect(page.get_by_text("Selected avatar:", exact=False)).to_have_count(0)
 
-    picture = Path(__file__).resolve().parents[1] / "static/avatars/preset-1.png"
-    grid.locator('input[type="file"]').set_input_files(picture)
-    expect(text(page, "Picture added.")).to_be_visible()
-    if not grid.is_visible():
-        profile.click()
-    remove = grid.get_by_role("button", name=re.compile(r"^Remove your picture ")).last
-    expect(remove).to_be_visible()
-    remove.click()
-    dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Keep picture").click()
-    expect(dialog).to_have_count(0)
-    if not grid.is_visible():
-        profile.click()
-    expect(remove).to_be_visible()
-    remove.click()
-    dialog.get_by_role("button", name="Remove picture", exact=True).click()
-    expect(text(page, "Your picture was removed.")).to_be_visible()
+    grid.get_by_role("button", name="Avatar 2", exact=True).click()
+    expect(profile.locator("img")).to_have_attribute(
+        "src", "/app/static/avatars/avatar-woman.webp"
+    )
+    page.reload()
+    expect(profile.locator("img")).to_have_attribute(
+        "src", "/app/static/avatars/avatar-woman.webp"
+    )
+    profile.click()
+    expect(
+        grid.get_by_role("button", name="Avatar 2 (selected)", exact=True)
+    ).to_be_visible()
+    grid.get_by_role("button", name="Avatar 1", exact=True).click()
+    expect(profile.locator("img")).to_have_attribute(
+        "src", "/app/static/avatars/avatar-man.webp"
+    )
 
 
 def test_appearance_changes_home_and_survives_navigation(page: Page) -> None:
     page.goto("/")
     hero = page.locator(".st-key-overview-header")
     app = page.locator(".stApp")
-    expect(hero).to_have_css("background-image", re.compile(r"court\.webp"))
+    brand = page.locator(".st-key-logo")
+    art = page.locator(".scenario-art")
+    expect(page).to_have_title("Agora Mind")
+    expect(hero).to_have_css("background-image", re.compile(r"olive-hills\.webp"))
+    expect(art).to_have_attribute("src", re.compile(r"practice-desk\.webp$"))
+    expect(app).to_have_css("background-color", "rgb(248, 245, 239)")
+
     appearance = button(page, "Appearance")
     appearance.click()
-    pill(page, "Dark").click()
-    expect(app).to_have_css("background-color", "rgb(37, 33, 57)")
-    expect(hero).to_have_css("background-image", re.compile(r"cafe\.webp"))
-    expect(app).to_have_css("background-image", re.compile("radial-gradient"))
-    brand = page.locator(".st-key-logo").get_by_text("Agora Mind", exact=True)
-    expect(brand).to_have_css("color", "rgb(245, 239, 252)")
-
     modes = page.get_by_role("radiogroup", name="Color mode")
     expect(modes.get_by_role("radio")).to_have_count(2)
+    pill(page, "Dark").click()
+    expect(app).to_have_css("background-color", "rgb(37, 33, 57)")
+    expect(hero).to_have_css("background-image", re.compile(r"moonlit-sanctuary\.webp"))
+    expect(art).to_have_attribute("src", re.compile(r"practice-desk-rain\.webp$"))
+    expect(brand.locator("img")).to_have_attribute(
+        "src", re.compile(r"mark-dark\.svg$")
+    )
+    expect(brand.get_by_text("Agora Mind", exact=True)).to_have_css(
+        "color", "rgb(245, 239, 252)"
+    )
     expect(page.get_by_text("Home background", exact=True)).to_have_count(0)
-    pill(page, "Light").click()
-    expect(app).to_have_css("background-color", "rgb(244, 232, 216)")
-    page.get_by_test_id("stSidebar").get_by_role(
-        "button", name="Annual salary review"
-    ).click()
-    expect(page).to_have_url(re.compile(r"theme=light"))
+
+    sidebar = page.get_by_test_id("stSidebar")
+    page.keyboard.press("Escape")
+    sidebar.get_by_role("button", name="Annual salary review", exact=True).click()
+    expect(page).to_have_url(re.compile(r"theme=dark"))
+    expect(button(page, "Start practice chat")).to_be_visible()
     button(page, "Overview").click()
+    expect(page).to_have_url(re.compile(r"/\?theme=dark$"))
+    expect(hero).to_be_visible()
     page.reload()
-    expect(hero).to_have_css("background-image", re.compile(r"court\.webp"))
+    expect(hero).to_have_css("background-image", re.compile(r"moonlit-sanctuary\.webp"))
+
+    appearance.click()
+    pill(page, "Light").click()
+    expect(app).to_have_css("background-color", "rgb(248, 245, 239)")
+    expect(brand.locator("img")).to_have_attribute("src", re.compile(r"/mark\.svg$"))
+    expect(hero).to_have_css("background-image", re.compile(r"olive-hills\.webp"))
 
 
 def test_mobile_dark_editor_keeps_terms_readable_and_save_visible(page: Page) -> None:

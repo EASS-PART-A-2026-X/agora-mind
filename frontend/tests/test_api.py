@@ -605,8 +605,9 @@ def test_create_scenario_leaves_out_difficulty_unless_given(mock) -> None:
 
 
 def test_image_uri() -> None:
-    assert api.image_uri("/app/static/avatars/preset-1.png") == (
-        "/app/static/avatars/preset-1.png"
+    assert (
+        api.image_uri("/app/static/avatars/coach.png")
+        == "/app/static/avatars/coach.png"
     )
     assert api.image_uri(b"\x89PNG\r\n\x1a\nxx").startswith("data:image/png;base64,")
     assert api.image_uri(b"\xff\xd8\xffxx").startswith("data:image/jpeg;base64,")

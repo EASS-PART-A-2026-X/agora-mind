@@ -782,22 +782,8 @@ def fit_draft(state: dict[str, Any], trim: str = "history") -> dict | None:
 
 STATIC = "/app/static/avatars"  # served by Streamlit's static file serving
 COACH_AVATAR = f"{STATIC}/coach.png"
-AVATAR_PRESETS = {
-    "preset-1": "Circle",
-    "preset-2": "Triangle",
-    "preset-3": "Square",
-    "preset-4": "Diamond",
-    "preset-5": "Half moon",
-    "preset-6": "Arch",
-    "preset-7": "Three dots",
-    "preset-8": "Plus",
-}
 LAVENDER, PEACH, INK = "#EDE8F5", "#F6E3D6", "#2A2540"
 LEADING_WORDS = frozenset({"the", "my", "a", "an", "our", "your"})
-
-
-def preset_url(preset: str) -> str:
-    return f"{STATIC}/{preset}.png"
 
 
 def initials(text: str, letters: int = 2) -> str:

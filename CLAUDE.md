@@ -432,11 +432,10 @@ Design rules
   the numbers; item names, titles and messages are shown outside them with
   normal Streamlit elements, after `plain()`. A monogram is a keyed container
   holding `plain()` of the counterpart's first character, styled by CSS.
-- The one exception is a chat avatar with initials (the counterpart's, or the
-  user's default): a small SVG built by `api.py` from at most two letters,
+- The one exception is a chat avatar with the counterpart's initials: a small SVG built by `api.py` from at most two letters,
   XML-escaped, on a fixed color. It is an image passed to
   `st.chat_message(avatar=...)`, never HTML in the page.
-- No external images. Bundled images live in `frontend/static/avatars/`.
+- No external images. Bundled images live in `frontend/static/`.
 - Bars are display-only and must not look like sliders: a thin rail, thin
   vertical ticks (now and target solid, your floor dashed, their line in
   green, earlier offers as short muted ticks, a fork's parent as a muted
@@ -534,52 +533,20 @@ Verdict words: `REACHED_TARGET` ":material/flag: Reached your target",
   plus a small gray "Example" badge for an example. Title and line start at the
   same left edge, 2px apart. The open scenario's entry has the lavender-row
   background (`type="primary"` on its button, styled).
-- Footer: one full-width row, like a chat app's account row: a popover (key
-  `profile_menu`, `GET /profile`, `GET /profile/images`) whose button shows
-  your avatar (32px, an image in the label) and your display name, with the
-  popover's own chevron; there is no separate "Your profile" button and no
-  Save button. In the popover:
-  - text input "Display name" (key `profile_name`); it is saved on Enter or
-    when it loses focus (closing the popover): `PATCH /profile` with exactly
-    `{"display_name": …}`, only when it changed; notice "Profile saved.";
-  - "Picture", a grid of tiles (container key `profile-tiles`), each a tile
-    container (key `tile-<option>`) holding one button (key
-    `profile_pick_<option>`, its label the image, so its accessible name is
-    the alt text): the 8 presets (alt text the preset's name: "Circle",
-    "Triangle", "Square", "Diamond", "Half moon", "Arch", "Three dots",
-    "Plus"; option `preset-<n>`), then every uploaded picture by id (alt text
-    "Your picture <n>", n = 1, 2, … in that order; option `image-<id>`), then
-    a "+" tile: `st.file_uploader` "Add a picture" (key
-    `profile_upload_<n>`, a fresh n after each upload, PNG or JPEG) styled as
-    that tile. The chosen tile is `type="primary"` (a purple ring), and a
-    caption under the grid says it in words: "Picture: <alt text>".
-  - Clicking a tile saves at once: `PATCH /profile` with exactly `{"avatar":
-    "preset-<n>" | "image:<id>"}`; notice "Picture saved." Clicking the chosen
-    one sends nothing.
-  - Each uploaded tile has a small × (key `profile_remove_<image id>`, label
-    "Remove your picture <n>" as its accessible name, the label visually
-    hidden): `DELETE /profile/images/{id}`; notice "Your picture was
-    removed."
-  - Choosing a file uploads it at once: `POST /profile/images` (the backend
-    checks the size, at most 300 KB, and the type), then `PATCH /profile`
-    `{"avatar": "image:<new id>"}`; notice "Picture added." A 422: the
-    sentence from `api.describe_422` ("Add a picture: That image is larger
-    than 300 KB. Pick a smaller one."); a 409: "You can keep at most 12
-    pictures. Remove one to add another."
-  Under the row the caption "Practice counterpart: scripted replies. It
-  doesn't read your message yet."
+- Profile row: a popover (key `profile_menu`, `GET /profile`) shows the
+  avatar and display name. The display name saves on Enter or blur with
+  `PATCH /profile` and `{"display_name": …}` when it changes.
+- The "Avatar" picker (key `profile-tiles`) offers "Avatar 1" and "Avatar 2"
+  with keys `profile_pick_preset-1` and `profile_pick_preset-2`. The current
+  choice has a purple ring and "(selected)" in its accessible name.
+  Selecting a different avatar sends `PATCH /profile` with `{"avatar": …}`.
+  Avatar 1 is the visual fallback for older profile choices.
 
-**Avatars** (every chat message, 40px, always through
-`st.chat_message(avatar=...)`):
+**Avatars** (every chat message, through `st.chat_message(avatar=...)`):
 
-- coach: `/app/static/avatars/coach.png` (the purple rounded square with "s");
-  the same images at 32px in the sidebar's profile row; an uploaded image or
-  an initials SVG goes into Markdown labels as a `data:` URI built by `api.py`;
-- you: the profile's choice: a preset `/app/static/avatars/preset-<n>.png`, or
-  `"image:<id>"`: the bytes of `GET /profile/images/{id}` (each picture is
-  read once per session; a picture never changes). Default, when the choice
-  can't be shown (no profile, or a picture that is gone or can't be read):
-  the first letter of `display_name` on lavender (an `api.py` SVG);
+- coach: `/app/static/avatars/coach.png`;
+- you: the selected built-in portrait (`avatar-man.webp` or
+  `avatar-woman.webp` in `/app/static/avatars/`), also shown in the sidebar;
 - the counterpart: a peach circle with the counterpart's initials (an `api.py`
   SVG): the first letter of the first two words, leaving out a leading "the",
   "my", "a", "an", "our" or "your" ("the client" → "C", "Dana Levi" → "DL").
