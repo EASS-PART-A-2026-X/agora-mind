@@ -12,6 +12,7 @@ enableStaticServing = true  # serves static/ at app/static/ (the fonts)
 # Warm cream surfaces with plum text, violet actions and rust warnings.
 [theme]
 base = "light"
+baseFontSize = 17
 backgroundColor = "#F4E8D8"           # cream
 secondaryBackgroundColor = "#FAEFDF"  # surface: inputs, cards
 textColor = "#2A2540"                 # ink

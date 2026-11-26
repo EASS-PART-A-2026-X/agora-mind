@@ -68,9 +68,7 @@ def test_sidebar_shows_ready_steps_from_the_summary(backend) -> None:
     at = run_app()
     assert not at.exception
     assert has_text(at, "no date · 3 of 4 ready")
-    assert has_text(
-        at, "Practice mode: offers change on a preset schedule."
-    )
+    assert not has_text(at, "Practice mode: offers change on a preset schedule.")
 
 
 # --- the set-up chat ---
@@ -246,20 +244,21 @@ def test_room_steps_come_from_summary_steps(backend) -> None:
     at = run_app(scenario=4)
     assert not at.exception
     for words in (
-        "Set a date for the real talk",
-        "Write your arguments",
-        "Practise once",
-        "Close a deal above your floor",
+        "Set a date",
+        "Add talking points",
+        "Send a practice message",
+        "Reach a deal you can accept",
     ):
         assert has_text(at, words)
     # The first not-done step (no date yet) carries "Now".
     now = index_of(at, "Now")
-    assert now < index_of(at, "Set a date for the real talk")
+    assert now < index_of(at, "Set a date")
     assert has_text(at, "1 of 4 ready")
 
 
 def test_arguments_empty_state(backend) -> None:
-    at = run_app(scenario=4)
+    backend.attempts = [attempt(12, [])]
+    at = run_app(attempt=12)
     assert not at.exception
     assert has_text(
         at,
@@ -267,19 +266,19 @@ def test_arguments_empty_state(backend) -> None:
     )
 
 
-def test_add_argument_posts_exactly_text_and_priority(backend, mock) -> None:
+def test_add_argument_saves_without_asking_for_priority(backend, mock) -> None:
     post = mock.post("/scenarios/4/arguments").respond(
-        201, json=argument(31, "I have data.", "LEAD")
+        201, json=argument(31, "I have data.", "BACKUP")
     )
-    at = run_app(scenario=4)
+    backend.attempts = [attempt(12, [])]
+    at = run_app(attempt=12)
     at.button(key="add_argument_4").click().run()
     at.text_area(key="new_argument_text_4").set_value("I have data.")
-    at.button_group(key="new_argument_priority_4").set_value("LEAD")
-    button_labelled(at, "Save", "new_argument_4").click().run()
+    button_labelled(at, "Add argument", "new_argument_4").click().run()
 
     assert not at.exception
-    assert body(post) == {"text": "I have data.", "priority": "LEAD"}
-    assert has_text(at, "Argument added.")
+    assert body(post) == {"text": "I have data.", "priority": "BACKUP"}
+    assert has_text(at, "Argument added to your practice replies.")
 
 
 def test_edit_argument_patches_only_what_changed(backend, mock) -> None:
@@ -287,7 +286,8 @@ def test_edit_argument_patches_only_what_changed(backend, mock) -> None:
     patch = mock.patch("/arguments/31").respond(
         200, json=argument(31, "New text", "BACKUP")
     )
-    at = run_app(scenario=4)
+    backend.attempts = [attempt(12, [])]
+    at = run_app(attempt=12)
     at.text_area(key="edit_argument_text_31").set_value("New text")
     button_labelled(at, "Save", "edit_argument_31").click().run()
 
@@ -299,7 +299,8 @@ def test_edit_argument_patches_only_what_changed(backend, mock) -> None:
 def test_delete_argument(backend, mock) -> None:
     backend.arguments[4] = [argument(31, "Gone soon")]
     delete = mock.delete("/arguments/31").respond(204)
-    at = run_app(scenario=4)
+    backend.attempts = [attempt(12, [])]
+    at = run_app(attempt=12)
     at.button(key="delete_argument_31").click().run()
 
     assert not at.exception
@@ -319,20 +320,44 @@ def test_edit_locks_kind_difficulty_and_items_once_tries_exist(backend, tries):
     assert at.selectbox(key="edit_difficulty_4").disabled is locked
     assert at.text_input(key="edit_item_1_name_4").disabled is locked
     assert at.text_input(key="edit_title_4").disabled is False  # always editable
-    assert has_text(at, "Locked once you've practised") is locked
+    assert has_text(
+        at,
+        "The negotiation type, difficulty and numbers are locked because past tries "
+        "used those settings. Make an editable copy to change them.",
+    ) is locked
+    assert any(b.key == "edit_copy_4" for b in at.button) is locked
+
+
+def test_editable_copy_opens_the_editor_with_unlocked_terms(backend, mock) -> None:
+    backend.summaries[4] = summary(tries=1)
+    copy = {**SCENARIO, "id": 8, "title": "Salary review (Medium)"}
+    route = mock.post("/scenarios/4/copy").mock(
+        side_effect=lambda request: (
+            backend.scenarios.insert(0, copy) or httpx.Response(201, json=copy)
+        )
+    )
+    at = run_app(scenario=4)
+    at.button(key="edit_4").click().run()
+    at.button(key="edit_copy_4").click().run()
+    assert not at.exception
+    assert body(route) == {"difficulty": "MEDIUM"}
+    assert at.query_params["scenario"] == "8"
+    assert not at.selectbox(key="edit_kind_8").disabled
+    assert not at.selectbox(key="edit_difficulty_8").disabled
+    assert not at.number_input(key="edit_item_1_target_value_8").disabled
 
 
 def test_edit_sends_only_the_changed_fields(backend, mock) -> None:
     backend.summaries[4] = summary(tries=1)
     patch = mock.patch("/scenarios/4").respond(
-        200, json={**SCENARIO, "counterpart_role": "Director"}
+        200, json={**SCENARIO, "counterpart": "Director"}
     )
     at = run_app(scenario=4)
     at.button(key="edit_4").click().run()
-    at.text_input(key="edit_role_4").set_value("Director")
+    at.text_input(key="edit_counterpart_4").set_value("Director")
     button_labelled(at, "Save changes").click().run()
     assert not at.exception
-    assert body(patch) == {"counterpart_role": "Director"}
+    assert body(patch) == {"counterpart": "Director"}
 
 
 # --- the practice chat ---
@@ -721,7 +746,7 @@ def test_before_the_first_round_only_walk_away_is_offered(backend) -> None:
     backend.attempts = [attempt(12, [])]
     at = run_app(attempt=12)
     assert not at.exception
-    assert has_text(at, "Nothing on the table yet.")
+    assert has_text(at, "Waiting for their first offer")
     assert at.button(key="walk_12").label == "Walk away"
     assert not [b for b in at.button if b.key == "accept_12"]
 
@@ -756,10 +781,10 @@ def test_clicking_a_card_opens_its_room(backend, sid) -> None:
 # --- R5: the steps and their why lines ---
 
 STEP_WORDS = [
-    ("Set a date for the real talk", "A date turns practice into a plan."),
-    ("Write your arguments", "Two or three points you want them to hear."),
-    ("Practise once", "Say it out loud once before it counts."),
-    ("Close a deal above your floor", "Proof you can get what you need."),
+    ("Set a date", "Pick a date for the real conversation."),
+    ("Add talking points", "Save something you want to say in practice."),
+    ("Send a practice message", "Try an opening and see their reply."),
+    ("Reach a deal you can accept", "Finish with terms that meet your limits."),
 ]
 
 
@@ -823,7 +848,7 @@ def test_bars_have_ticks_and_at_most_one_small_dot(backend) -> None:
 def test_your_numbers_says_how_to_change_them(backend) -> None:
     at = run_app(scenario=4)
     assert index_of(at, "Your numbers") < index_of(
-        at, "To change these, use Edit (before your first try)."
+        at, "Use Edit to change your numbers or make a copy."
     )
 
 
@@ -1156,7 +1181,7 @@ def test_clicking_a_tile_saves_it_at_once(backend, mock) -> None:
     at.button(key="profile_pick_preset-3").click().run()
     assert not at.exception
     assert body(patch) == {"avatar": "preset-3"}
-    assert has_text(at, "Picture saved.")
+    assert not has_text(at, "Picture saved.")
 
 
 def test_clicking_an_uploaded_tile_chooses_it(backend, mock) -> None:
@@ -1307,7 +1332,8 @@ def test_the_room_header_says_example(backend) -> None:
 
 def next_up_title(at, titles: list[str]) -> str:
     """The first scenario title shown after "Next up" (the sidebar comes first)."""
-    after = texts(at)[index_of(at, "Next up") :]
+    heading = "Next up" if has_text(at, "Next up") else "Try an example"
+    after = texts(at)[index_of(at, heading) :]
     return next(t for t in after if t in titles)
 
 
@@ -1319,7 +1345,7 @@ def test_next_up_never_picks_an_example_when_a_user_scenario_exists(backend):
     assert next_up_title(at, ["Annual salary review", "Salary review"]) == (
         "Salary review"
     )
-    assert has_text(at, "Pick up where you left off.")
+    assert has_text(at, "Open a negotiation below to practise, or start a new one.")
 
 
 def test_next_up_uses_an_example_when_there_is_nothing_else(backend) -> None:
@@ -1788,9 +1814,9 @@ def test_practice_level_pills_before_the_first_try(backend, mock) -> None:
     assert [shown(o) for o in pills.options] == ["Easy", "Medium", "Hard"]
     assert pills.value == "MEDIUM"
     for line in (
-        "Easy: they can give a lot, and give it fast.",
-        "Medium: they can give some, step by step.",
-        "Hard: they can give little, and make you work for it.",
+        "Easy: Offers improve quickly, and your target can be within reach.",
+        "Medium: Offers move in smaller steps and usually stop short of your target.",
+        "Hard: Offers improve more slowly and usually stop farther from your target.",
     ):
         assert has_text(at, line)
     pills.set_value("HARD").run()
@@ -1803,7 +1829,10 @@ def test_practice_level_is_locked_after_a_try(backend) -> None:
     backend.summaries[4] = summary(tries=1)
     at = run_app(scenario=4)
     assert not [g for g in at.button_group if g.key == "level_4"]
-    assert has_text(at, "Medium: they can give some, step by step.")
+    assert has_text(
+        at,
+        "Medium: Offers move in smaller steps and usually stop short of your target.",
+    )
     assert has_text(at, "Locked so your tries stay comparable.")
     assert at.button(key="other_level_4").label == "Practise at another level"
 
@@ -1820,7 +1849,10 @@ def test_practise_at_another_level_copies_and_opens_the_copy(backend, mock) -> N
     at.button(key="other_level_4").click().run()
     levels = at.button_group(key="copy_level_4")
     assert [shown(o) for o in levels.options] == ["Easy", "Hard"]  # the others
-    assert has_text(at, "Hard: they can give little, and make you work for it.")
+    assert has_text(
+        at,
+        "Hard: Offers improve more slowly and usually stop farther from your target.",
+    )
     assert has_text(at, "A copy with the same numbers and arguments, and no tries yet.")
     at.button(key="copy_submit_4").click().run()
     assert has_text(at, "Pick a level first.")
@@ -1834,21 +1866,25 @@ def test_practise_at_another_level_copies_and_opens_the_copy(backend, mock) -> N
 
 
 NOTE = (
-    "Like a real conversation, what you say stays said. Want to try another "
-    "way? Branch from any of your messages afterwards."
+    "Sent messages stay in this chat. To redo a round, choose "
+    "Try a different answer here below your message."
 )
 
 
-def test_the_practice_note_before_and_after_the_first_message(backend) -> None:
+def test_practice_intro_appears_on_entry_and_returns_after_leaving(backend) -> None:
     backend.attempts = [attempt(12, [])]
-    at = run_app(attempt=12)
-    assert [i.value for i in at.info] == [
-        "Send your first message below to start the negotiation."
-    ]
-    backend.attempts = [attempt(12, [round_(201, 12, 1, "Hello.")])]
-    at = run_app(attempt=12)
-    assert not [i for i in at.info if i.value == NOTE]
-    assert NOTE in [c.value for c in at.caption]
+    at = run_app(attempt=12, enter_practice=False)
+    assert has_text(at, NOTE)
+    assert not at.chat_input
+    at.button(key="enter_practice_12").click().run()
+    assert has_text(at, "Send your first message below to start the negotiation.")
+    assert not has_text(at, NOTE)
+    assert at.chat_input(key="reply_12")
+    at.button(key="back_12").click().run()
+    assert not [b for b in at.button if b.key == "add_argument_4"]
+    at.button(key="try_chip_12").click().run()
+    assert has_text(at, NOTE)
+    assert not at.chat_input
 
 
 # --- R7: the sidebar entries and the profile row ---
@@ -2022,12 +2058,10 @@ def test_create_starts_a_try_and_opens_the_chat_with_the_tip(backend, mock) -> N
         "Created “Rent renewal”. New try started. Your first message opens the "
         "conversation.",
     )
-    tip = (
-        "Tip: add your main points in the room, and they'll show up here as quick "
-        "replies."
-    )
+    at.button(key=f"enter_practice_{new_id}").click().run()
+    tip = "Tip: use Manage saved arguments to turn your own points into quick replies."
     assert has_text(at, tip)
-    assert index_of(at, tip) < index_of(at, "Nothing on the table yet.")
+    assert index_of(at, tip) < index_of(at, "Waiting for their first offer")
     # A try started from the room has no tip.
     assert not has_text(run_app(attempt=new_id), tip)
 
@@ -2101,25 +2135,20 @@ def finish_item_before_more(at) -> None:
 # --- R8: argument words, newest first, the chat-first practice screen ---
 
 
-def test_argument_priorities_are_main_and_backup_points(backend) -> None:
+def test_arguments_have_a_visible_edit_action_and_cancelable_draft(backend) -> None:
     backend.arguments[4] = [
         argument(31, "I have data.", "LEAD", 1),
         argument(32, "I trained two people.", "BACKUP", 2),
     ]
-    at = run_app(scenario=4)
-    badges = [shown(m.value) for m in at.main.markdown if "-badge[" in m.value]
-    assert ":green-badge[Main point]" in badges
-    assert ":violet-badge[Backup point]" in badges
+    backend.attempts = [attempt(12, [])]
+    at = run_app(attempt=12)
+    assert popover_labels(at).count("Edit argument") == 2
+    assert not has_text(at, "Main point")
+    assert not has_text(at, "Backup point")
     at.button(key="add_argument_4").click().run()
-    priority = at.button_group(key="new_argument_priority_4")
-    assert [shown(o) for o in priority.options] == ["Main point", "Backup point"]
-    assert priority.value == "BACKUP"
-    assert has_text(
-        at, "Main points appear first in practice. Keep backup points for later."
-    )
-    assert at.button(key="add_argument_4").proto.disabled
+    assert not [b for b in at.button if b.key == "add_argument_4"]
     at.text_area(key="new_argument_text_4").set_value("Draft").run()
-    next(b for b in at.button if b.label == "Discard draft").click().run()
+    button_labelled(at, "Cancel", "new_argument_4").click().run()
     assert not at.button(key="add_argument_4").proto.disabled
     at.button(key="add_argument_4").click().run()
     assert at.text_area(key="new_argument_text_4").value == ""
@@ -2144,14 +2173,13 @@ def test_the_track_strip_shows_offer_and_change_then_the_legend(chat) -> None:
     assert "Monthly salary 18,380 (+380)" in strip
     assert "Vacation days 12 days (no move)" in strip
     assert "● their offer ┆ your floor ▏target" in captions(at)
-    [details] = at.expander
-    assert details.label == "Show the track"
+    assert any(details.label == "Show the track" for details in at.expander)
     # The strip, then the conversation, then quick replies and the slim bar.
     order = [
         index_of(at, "Monthly salary 18,380"),
         index_of(at, "Reply 2."),
         index_of(at, "Send a suggested reply"),
-        index_of(at, "Done talking?"),
+        index_of(at, "Decide on this offer"),
     ]
     assert order == sorted(order), texts(at)
 
@@ -2218,4 +2246,5 @@ def test_latest_offer_uses_each_items_direction_and_target(backend) -> None:
         "Within your range", "Target reached", "Offer improved", "Offer got worse"
     ):
         assert has_text(at, label)
+    assert has_text(at, "Mixed movement")
     assert any("2 of 10 rounds used" in value for value in htmls(at))

@@ -500,9 +500,12 @@ def update_scenario(scenario_id: int, changes: dict[str, Any]) -> Scenario:
     )
 
 
-def delete_scenario(scenario_id: int) -> None:
-    _request(  # 204, no body to parse
-        "DELETE", f"/scenarios/{scenario_id}", conflict=SCENARIO_LOCKED_DELETE
+def delete_scenario(scenario_id: int, include_attempts: bool = False) -> None:
+    _request(
+        "DELETE",
+        f"/scenarios/{scenario_id}",
+        params={"include_attempts": "true"} if include_attempts else None,
+        conflict=SCENARIO_LOCKED_DELETE,
     )
 
 

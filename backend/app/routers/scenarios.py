@@ -5,17 +5,21 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic_core import PydanticCustomError
+from sqlalchemy import delete
 from sqlmodel import Session, col, select
 
 from app.db import DbSession
 from app.limits import generate_limit
 from app.models import (
     LOCKED_BY_ATTEMPTS,
+    AgreedValue,
     Argument,
     Attempt,
     Difficulty,
     ItemCreate,
     ItemPublic,
+    Round,
+    RoundOffer,
     Scenario,
     ScenarioCopy,
     ScenarioCreate,
@@ -287,9 +291,20 @@ def copy_scenario(
 
 
 @router.delete("/{scenario_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_scenario(scenario_id: int, db: DbSession) -> None:
+def delete_scenario(
+    scenario_id: int, db: DbSession, include_attempts: bool = False
+) -> None:
     scenario = get_scenario_or_404(db, scenario_id)
-    reject_if_attempted(db, scenario_id, "deleted")
+    if include_attempts:
+        attempt_ids = select(Attempt.id).where(Attempt.scenario_id == scenario_id)
+        round_ids = select(Round.id).where(col(Round.attempt_id).in_(attempt_ids))
+        db.exec(delete(RoundOffer).where(col(RoundOffer.round_id).in_(round_ids)))
+        db.exec(delete(AgreedValue).where(col(AgreedValue.attempt_id).in_(attempt_ids)))
+        db.exec(delete(Round).where(col(Round.attempt_id).in_(attempt_ids)))
+        # One statement removes the whole tree, including its parent references.
+        db.exec(delete(Attempt).where(col(Attempt.scenario_id) == scenario_id))
+    else:
+        reject_if_attempted(db, scenario_id, "deleted")
     for item in _items_of(db, [scenario_id]):
         db.delete(item)
     for argument in db.exec(

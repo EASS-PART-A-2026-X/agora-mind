@@ -9,7 +9,7 @@ Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation 
 >
 > **The product in three steps:** prepare (your goal, your floor, your arguments, the other side), practise in a chat against the counterpart, and see the outcome, with where their line really was. The last state of the earlier Socratic app is tagged `socratic-final`.
 
-To rehearse an existing negotiation, open it from the sidebar and select **Start practice chat**. Type an opening message or select **Ask for my target** to send a request using your saved target values. The chat shows your starting values, targets and their latest offer. Suggested replies already sent in the current conversation disappear from the list.
+To rehearse an existing negotiation, open it from the sidebar and select **Start practice chat**. The practice introduction shows how to redo a round in a separate chat and find the original in your history. Choose **Enter practice chat**, then type an opening message or select **Ask for my target** to send a request using your saved target values. The chat shows your starting values, targets and their latest offer. **Use this draft** puts an example in the message box so you can edit it before sending. Each reply indicates whether the offer improved, held, worsened, or moved in both directions across terms. Use **Find a message** to jump to a past round. Suggested replies already sent in the current conversation disappear from the list.
 
 ## Contents
 
@@ -18,6 +18,7 @@ To rehearse an existing negotiation, open it from the sidebar and select **Start
 - [Why this frontend](#why-this-frontend)
 - [Run with Docker Compose](#run-with-docker-compose)
 - [Run locally](#run-locally)
+- [Latest test results](#latest-test-results)
 - [Test the backend](#test-the-backend)
 - [Test the frontend](#test-the-frontend)
 - [Manual checks](#manual-checks)
@@ -98,12 +99,23 @@ On its first start the backend creates `backend/data/app.db` and adds 3 example 
 
 The frontend finds the backend through the environment variable **`BACKEND_URL`**, default `http://localhost:8000`, so the local setup needs nothing. To point it elsewhere: `BACKEND_URL=http://127.0.0.1:9000 uv run streamlit run streamlit_app.py`.
 
+## Latest test results
+
+Codex ran these checks on 26 November 2026. The Chromium tests used the isolated Docker Compose stack on port 8601.
+
+| Suite | Result | What it covers |
+|---|---:|---|
+| Backend pytest | 624 passed | API validation, scripted offers, rounds and forks, persistence, and deletion of a negotiation with its practice history. |
+| Frontend pytest | 210 passed | Set-up and practice flows, saved arguments and profile controls, API requests, validation and error messages. |
+| Playwright with Chromium | 4 passed | Full negotiation flow, profile picture controls, light and dark mode, and the editor at phone width. |
+| Ruff lint | Passed in both services | Python lint checks for the backend and frontend. |
+
 ## Test the backend
 
 From `backend/`:
 
 ```bash
-uv run pytest                 # 623 tests
+uv run pytest                 # 624 tests
 uv run ruff check .           # lint
 uv run ruff format --check .  # formatting
 ```
@@ -115,25 +127,25 @@ The tests don't need the server running. Most use their own in-memory SQLite dat
 From `frontend/`:
 
 ```bash
-uv run pytest                 # 208 tests; no backend needed
+uv run pytest                 # 210 tests; no backend needed
 uv run ruff check .           # lint
 uv run ruff format --check .  # formatting
 grep -nE "httpx|sqlmodel|sqlite|st\.connection" streamlit_app.py   # prints nothing
 ```
 
-- `tests/test_app.py` (131 tests) runs the page in-process with Streamlit's `AppTest`, against a fake backend made with `respx`. It drives the set-up chat (questions in order, a re-ask on a non-number, "18k" read as 18,000, the exact scenario JSON with `walk_away_value`, a 422 said in words that sends you back to the question), adds, edits and deletes arguments, checks that the room's steps and the locked Edit fields follow the backend's summary, that arguments become pills in the chat and send their text, the exact bodies of a round, a fork, accept and walk away, "+N this round" and "no move yet", "rounds left" from round 8, the reveal's hollow dot only for a fork whose parent is closed, a lost reply, the unsent text shown back, that no item name is ever inside the bars' HTML, and the tries tree (order, "from Try P, round R", "You tried instead:", and `/outcome` called only for closed tries), bar labels (equal values share one label, close ones go on another line, no row holds two labels closer than 22%), and that "Accept this offer" only appears once there is an offer. Since R5 and R6 it also covers the whole-card click, the steps with their why lines, that bars carry no ring or handle and at most one 10px dot, "Other…" kinds and units with earlier labels as pills, "Did you mean", the `/items/check` re-ask, avatars from the profile, the profile save and upload errors, the "Example" pill, that "Next up" skips examples, and Undo in the set-up chat. Since R8: the draft kept after every answer (and "Continue your draft or start over?", the sidebar's "Draft: …", Undo back to none, a set-up too long to keep), Discard, "Create and start practising" with the coach's tip, the item suggestions by kind, "Other" then the label (and Undo back through both), "Main point" / "Backup point", the practice level and its copy at another level, the picture tiles (saved on click, ×, the "+" upload, its 422 and 409), the compact track strip and the chat-first order, and that no bar holds any text (its words are a legend row; a custom unit's label never reaches HTML).
+- `tests/test_app.py` (133 tests) runs the page in-process with Streamlit's `AppTest`, against a fake backend made with `respx`. It drives the set-up chat (questions in order, a re-ask on a non-number, "18k" read as 18,000, the exact scenario JSON with `walk_away_value`, a 422 said in words that sends you back to the question), adds, edits and deletes arguments, checks that the room's steps and the locked Edit fields follow the backend's summary, that arguments become pills in the chat and send their text, the exact bodies of a round, a fork, accept and walk away, "+N this round" and "no move yet", "rounds left" from round 8, the reveal's hollow dot only for a fork whose parent is closed, a lost reply, the unsent text shown back, that no item name is ever inside the bars' HTML, and the tries tree (order, "from Try P, round R", "You tried instead:", and `/outcome` called only for closed tries), bar labels (equal values share one label, close ones go on another line, no row holds two labels closer than 22%), and that "Accept this offer" only appears once there is an offer. Since R5 and R6 it also covers the whole-card click, the steps with their why lines, that bars carry no ring or handle and at most one 10px dot, "Other…" kinds and units with earlier labels as pills, "Did you mean", the `/items/check` re-ask, avatars from the profile, the profile save and upload errors, the "Example" pill, that "Next up" skips examples, and Undo in the set-up chat. Since R8: the draft kept after every answer (and "Continue your draft or start over?", the sidebar's "Draft: …", Undo back to none, a set-up too long to keep), Discard, "Create and start practising" with the coach's tip, the item suggestions by kind, "Other" then the label (and Undo back through both), the practice level and its copy at another level, the picture tiles (saved on click, ×, the "+" upload, its 422 and 409), the compact track strip and the chat-first order, and that no bar holds any text (its words are a legend row; a custom unit's label never reaches HTML).
 - `tests/test_api.py` (76 tests) checks `api.py` alone: exact bodies, the timeout on every call, reading lists page by page, every error sentence, the argument, label, item-check, profile, picture, draft and copy calls, `fit_draft`, `closest_label`, initials, and the date helpers.
 - `tests/test_boundary.py` (1 test) checks that `streamlit_app.py` imports only `api`, `streamlit` and `string`.
 
-The first Chromium test runs a full negotiation flow with a unique title each run: set up a negotiation through the chat (with a floor, a pencil change, and the sidebar's "Draft: …" entry), "Create and start practising" (the first try opens with the coach's tip), check the readiness steps in the room, copy the negotiation at Hard with "Practise at another level", add a main point and a backup point, select "Start practice chat", send an argument pill and a typed message, reload and check that the sent argument is gone from the suggestions, branch from round 1, accept in the first try and see "Revealed: where their line was", open the copy's room again by its card on the Overview and see both tries, then delete everything it created (both negotiations and their tries).
+The first Chromium test runs a full negotiation flow with a unique title each run: set up a negotiation through the chat (with a floor, a pencil change, and the sidebar's "Draft: …" entry), "Create and start practising" (the first try opens with the coach's tip), check the readiness steps in the room, copy the negotiation at Hard with "Practise at another level", select "Start practice chat", enter through the illustrated notice, add two arguments inside the chat, send an argument pill and a typed message, reload and check that the sent argument is gone from the suggestions, branch from round 1, accept in the first try and see "Revealed: where their line was", open the copy's room again by its card on the Overview and see both tries, then delete everything it created (both negotiations and their tries).
 
-The second Chromium test checks the centered upload icon, picture upload, and both canceling and confirming picture removal.
+The full-flow test also checks that the draft-discard message is readable in dark mode. The second test clicks the profile chevron directly and checks the picture picker, upload and removal confirmation. The third checks that color mode changes the home banner and survives navigation and reload. The fourth checks the collapsed sidebar, editor contrast, term tabs, and that **Save changes** stays visible while scrolling and closes the editor even when nothing changed.
 
 **The browser tests use an isolated stack.** [`compose.e2e.yaml`](compose.e2e.yaml) gives the backend a throwaway database (an in-memory `tmpfs` at `/app/data`) and other host ports (backend 8100, frontend 8601), and the project name `socratic-e2e` keeps its containers and network apart from the default `socratic-mind` project, so both can run at once. The tests refuse to start unless `--base-url` points at port 8601.
 
 ```bash
 docker compose -p socratic-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait   # repo root
-uv run pytest e2e --base-url http://localhost:8601                                        # frontend/: 2 tests
+uv run pytest e2e --base-url http://localhost:8601                                        # frontend/: 4 tests
 docker compose -p socratic-e2e down -v                                                    # repo root: removes it all
 ```
 
@@ -274,7 +286,7 @@ Base URL: `http://127.0.0.1:8000`. Requests and responses are JSON.
 | GET | `/scenarios?offset=&limit=` | List scenarios, newest first (`offset` ≥ 0, default 0; `limit` 1–100, default 50) | 200 |
 | GET | `/scenarios/{id}` | Get one scenario with its items | 200 |
 | PATCH | `/scenarios/{id}` | Change some fields; `items` replaces the whole list | 200 |
-| DELETE | `/scenarios/{id}` | Delete a scenario, its items and its arguments | 204 |
+| DELETE | `/scenarios/{id}` | Delete a scenario, its items and its arguments. Add `?include_attempts=true` to also delete its practice history | 204 |
 | GET | `/scenarios/{id}/summary` | Preparation progress and the best agreed value per item, computed by the backend | 200 |
 | POST | `/scenarios/{id}/copy` | The same negotiation (fields, items, arguments) at another `difficulty`, with new hidden limits and no tries; titled "<title> (<Level>)" | 201 |
 | POST | `/scenarios/{id}/arguments` | Add an argument (at most 10 per scenario) | 201 |
@@ -419,8 +431,8 @@ Every resource the backend stores, what creates, reads, changes and deletes it, 
 
 | Resource | Create | Read | Update | Delete | Where in the UI |
 |---|---|---|---|---|---|
-| Scenarios (negotiations) | `POST /scenarios`, `POST /scenarios/{id}/copy` | `GET /scenarios`, `GET /scenarios/{id}`, `GET /scenarios/{id}/summary` | `PATCH /scenarios/{id}` | `DELETE /scenarios/{id}` | Created by "Create and start practising" at the end of New negotiation, or as a copy by "Practise at another level" in the room. Listed in the sidebar and on the Overview (newest first); one is read in the room. Changed in the room's Edit dialog and by the Practice level pills (before the first try). Deleted by "Delete negotiation" at the bottom of the room. |
-| Arguments | `POST /scenarios/{id}/arguments` | `GET /scenarios/{id}/arguments` | `PATCH /arguments/{id}` | `DELETE /arguments/{id}` | In "Your arguments", "Add argument" stays disabled until you save or select "Discard draft". The ⋯ menu edits or deletes saved arguments. Main points appear before backup points in chat suggestions. |
+| Scenarios (negotiations) | `POST /scenarios`, `POST /scenarios/{id}/copy` | `GET /scenarios`, `GET /scenarios/{id}`, `GET /scenarios/{id}/summary` | `PATCH /scenarios/{id}` | `DELETE /scenarios/{id}` | Created by "Create and start practising" at the end of New negotiation, or as a copy by "Practise at another level" in the room. Listed in the sidebar and on the Overview (newest first); one is read in the room. Edit the details in the room. After practice starts, use "Make an editable copy" in the Edit dialog to change the type, difficulty or numbers in a new negotiation. Use "Delete negotiation" on an Overview card or in the room, then confirm to remove the negotiation and its practice history. |
+| Arguments | `POST /scenarios/{id}/arguments` | `GET /scenarios/{id}/arguments` | `PATCH /arguments/{id}` | `DELETE /arguments/{id}` | Open "Manage saved arguments" in the practice chat, select "New argument", and choose "Add argument" or "Cancel". Use "Edit argument" to edit or delete a saved point. Saved arguments appear as chat suggestions. Messages already sent stay in the conversation. |
 | Tries (attempts, with their rounds) | `POST /scenarios/{id}/attempts`, `POST /attempts/{id}/fork`, `POST /attempts/{id}/rounds` (a round) | `GET /attempts?scenario_id=`, `GET /attempts/{id}`, `GET /attempts/{id}/outcome` | `POST /attempts/{id}/close` (the status) | `DELETE /attempts/{id}` | Started by "Start practice chat" (room), "Practise now" (Overview), "Practise again" (outcome) and "Create and start practising"; branched by "Try a different answer here". Each message you send adds a round. Closed by "Walk away" or "Accept this offer" in the bar above the input. Read in the room's "Your tries", the practice chat, the outcome and the tries tree. Deleted by "Delete this try" on the outcome. Rounds are never changed or deleted on their own. |
 | Profile | created on first read | `GET /profile` | `PATCH /profile` | — (one row) | The account row at the bottom of the sidebar: the display name saves on Enter or when you leave the field; clicking a picture tile saves it as your avatar. |
 | Profile pictures | `POST /profile/images` | `GET /profile/images`, `GET /profile/images/{id}` | — (a picture never changes; upload another) | `DELETE /profile/images/{id}` | In the same popover, the centered "+" tile uploads and selects a picture. The × opens a confirmation with "Keep picture" and "Remove picture". Your chat avatar uses the selected picture. |
@@ -448,7 +460,7 @@ Every resource the backend stores, what creates, reads, changes and deletes it, 
 | `null` in a PATCH body (leave a field out to keep it unchanged) | **422** | `PATCH /scenarios/1` with `{"title": null}`. The one exception is `meeting_at`, where `null` clears it. |
 | `from_round` below 1 or above the parent's number of rounds | **422** | Fork from round 4 of a 3-round attempt |
 | An `agreed` field in the close body, with either outcome (even `[]`) | **422** | A `DEAL` takes the counterpart's offer; you don't send values |
-| A PATCH of `kind`, `difficulty` or `items`, or a DELETE, on a scenario that has attempts | **409** | Delete its attempts first. Past attempts must keep meaning the same thing. Title, context, meeting time, counterpart, role and traits can change at any time. |
+| A PATCH of `kind`, `difficulty` or `items`, or a DELETE without `include_attempts=true`, on a scenario that has attempts | **409** | Past attempts keep the parameters they were practised with. Title, context, meeting time, counterpart, role and traits can change at any time. Confirmed deletion in the UI opts in to deleting the practice history. |
 | An 11th argument | **409** | `"A negotiation can have at most 10 arguments"` |
 | An 11th round | **409** | `max_rounds` is 10; close the attempt or fork from an earlier round |
 | A round on a closed attempt, or closing an attempt twice | **409** | |
@@ -620,6 +632,8 @@ TODO(Roni): what Claude chat did in EX2 (for example: wrote the work orders, dre
 
 **What I re-ran myself:** TODO(Roni): the commands you ran before committing, with their results.
 
-**Negotiation usability fixes (2026-11-21).** Codex reviewed the course requirements, investigated the screenshot reports, and updated profile controls, argument drafts, practice suggestions and scripted replies. It ran the backend and frontend pytest suites, Ruff, and the Playwright flows against the isolated Compose stack.
+### Codex-assisted EX2 review and fixes
+
+I also used OpenAI Codex to review the course requirements and fix issues I reported with screenshots and feedback. I asked for clearer controls, a simpler editor, and a more obvious way to start and follow a practice chat. Codex updated the profile and sidebar controls, light and dark mode, the editor and its save behavior, and the practice flow, including instructions, argument drafts, suggested replies, and scripted replies. It extended the automated checks for those flows and ran the suites listed in [Latest test results](#latest-test-results).
 
 **Earlier work:** the AI-use notes for the Socratic app, submitted as EX1 and EX2, are in the README at tag [`socratic-final`](https://github.com/EASS-PART-A-2026-X/socratic-mind/blob/socratic-final/README.md#ai-use-note).

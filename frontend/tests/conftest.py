@@ -362,11 +362,13 @@ def backend(mock: respx.MockRouter) -> FakeBackend:
 # --- driving the page ---
 
 
-def run_app(**query: Any) -> AppTest:
+def run_app(*, enter_practice: bool = True, **query: Any) -> AppTest:
     """Run the page, opened on `query` (new=1, scenario=<id> or attempt=<id>)."""
     at = AppTest.from_file(APP, default_timeout=30)  # a cold run can take > 3 s
     for key, value in query.items():
         at.query_params[key] = str(value)
+    if enter_practice and "attempt" in query:
+        at.session_state["practice_entered"] = int(query["attempt"])
     return at.run()
 
 
