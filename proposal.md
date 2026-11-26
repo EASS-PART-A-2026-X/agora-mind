@@ -3,8 +3,7 @@
 **Project name:** Agora Mind
 **Tagline:** Confidence starts with a conversation
 
-Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation training.
-<!-- TODO: add "with the instructor's approval" only after the approval is confirmed. -->
+Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation training. The current EX1 and EX2 build uses a scripted counterpart. The independent AI service and deployment sections describe planned work.
 
 ## 1. What is the purpose?
 
@@ -100,8 +99,7 @@ These answer product questions without content: do people finish attempts, how m
 
 ## 8. Free deployment
 
-The three services are deployed as containers on a free hosting tier. Only the frontend gets a public URL; the AI service stays internal, and the backend keeps its SQLite file on a persistent volume.
-<!-- TODO: name the host and its free-tier limits once chosen; don't state them before they are checked. -->
+The EX3 deployment plan uses three containers on a hosting tier to be selected. The frontend will have a public URL, the AI service will stay on the internal network, and the backend will keep SQLite on a persistent volume.
 
 ## 9. Per-user ownership before public deployment
 

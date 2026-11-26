@@ -350,6 +350,13 @@ def test_negotiation_round_trip(page: Page) -> None:
     button(page, "Walk away").click()
     expect(text(page, "You walked away.")).to_be_visible()
     button(page, "Delete this try").click()
+    deletion = page.get_by_role("dialog", name="Delete this try?")
+    expect(deletion).to_be_visible()
+    deletion.get_by_role("button", name="Cancel", exact=True).click()
+    expect(deletion).to_have_count(0)
+    expect(page.get_by_role("heading", name="No deal this time.")).to_be_visible()
+    button(page, "Delete this try").click()
+    deletion.get_by_role("button", name="Delete permanently", exact=True).click()
     expect(text(page, "Deleted Try 1.")).to_be_visible()
     button(page, "Delete negotiation").click()
     page.get_by_role("dialog").get_by_role(

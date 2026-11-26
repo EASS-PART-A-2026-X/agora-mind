@@ -304,6 +304,11 @@ def test_delete_argument(backend, mock) -> None:
     backend.attempts = [attempt(12, [])]
     at = run_app(attempt=12)
     at.button(key="delete_argument_31").click().run()
+    assert delete.call_count == 0
+    at.button(key="cancel_delete_argument").click().run()
+    assert delete.call_count == 0
+    at.button(key="delete_argument_31").click().run()
+    at.button(key="confirm_delete_argument").click().run()
 
     assert not at.exception
     assert delete.call_count == 1
@@ -576,6 +581,64 @@ def test_outcome_headline_sentence_and_tree(backend) -> None:
     assert has_text(at, "Got all they could give")
     assert has_text(at, "Left 740 on the table")
     assert has_text(at, "you're here")
+
+
+@pytest.fixture
+def deleting_try(backend):
+    backend.attempts = [closed(11, 19200.0)]
+    backend.outcomes[11] = outcome_for(19200.0)
+    return backend
+
+
+def test_cancelling_attempt_deletion_keeps_it(deleting_try, mock) -> None:
+    route = mock.delete("/attempts/11").respond(204)
+    at = run_app(attempt=11)
+    at.button(key="delete_attempt_11").click().run()
+    assert route.call_count == 0
+    assert has_text(
+        at, "including its conversation and outcome. This cannot be undone."
+    )
+    at.button(key="cancel_delete_attempt").click().run()
+    assert not at.exception
+    assert route.call_count == 0
+    assert at.query_params["attempt"] == "11"
+    assert has_text(at, "You closed at 19,200.")
+    assert not any(b.key == "confirm_delete_attempt" for b in at.button)
+
+
+def test_confirming_attempt_deletion_returns_to_its_room(deleting_try, mock) -> None:
+    def remove(_: httpx.Request) -> httpx.Response:
+        deleting_try.attempts.clear()
+        return httpx.Response(204)
+
+    route = mock.delete("/attempts/11").mock(side_effect=remove)
+    at = run_app(attempt=11)
+    at.button(key="delete_attempt_11").click().run()
+    assert route.call_count == 0
+    at.button(key="confirm_delete_attempt").click().run()
+    assert not at.exception
+    assert route.call_count == 1
+    assert route.calls.last.request.content == b""
+    assert at.query_params["scenario"] == "4"
+    assert "attempt" not in at.query_params
+    assert has_text(at, "Deleted Try 1.")
+
+
+def test_attempt_deletion_conflict_keeps_the_outcome_and_shows_error(
+    deleting_try, mock
+) -> None:
+    route = mock.delete("/attempts/11").respond(409, json={"detail": "Try has forks."})
+    at = run_app(attempt=11)
+    at.button(key="delete_attempt_11").click().run()
+    at.button(key="confirm_delete_attempt").click().run()
+    assert not at.exception
+    assert route.call_count == 1
+    assert at.query_params["attempt"] == "11"
+    assert has_text(at, "Delete the tries branched from this one first.")
+    assert not has_text(at, "Deleted Try 1.")
+    at.button(key="cancel_delete_attempt").click().run()
+    assert route.call_count == 1
+    assert has_text(at, "You closed at 19,200.")
 
 
 # --- no user or backend text inside the bars' HTML ---
@@ -1582,6 +1645,7 @@ def test_saved_labels_are_offered_after_a_reload(backend) -> None:
     # set-up was kept as a draft; starting over still offers the label.
     again = run_app(new=1)
     pick(again, "setup_resume", "Start over")
+    again.button(key="setup_discard_yes").click().run()
     to_kind(again)
     kinds = [shown(o) for o in again.button_group(key="setup_kind_1").options]
     assert "Flat share" in kinds
@@ -1964,6 +2028,12 @@ def test_start_over_deletes_the_draft(backend) -> None:
     make_draft(backend)
     at = run_app(new=1)
     pick(at, "setup_resume", "Start over")
+    assert backend.delete_draft.call_count == 0
+    at.button(key="setup_discard_no").click().run()
+    assert backend.delete_draft.call_count == 0
+    assert backend.draft is not None
+    pick(at, "setup_resume", "Start over")
+    at.button(key="setup_discard_yes").click().run()
     assert backend.delete_draft.call_count == 1
     assert backend.draft is None
     assert has_text(at, "Your draft was deleted.")
@@ -2097,6 +2167,7 @@ def test_other_kinds_get_no_suggestions_and_used_names_are_left_out(backend):
     # A purchase whose first item is "Price": the second offers the rest.
     at = run_app(new=1)
     pick(at, "setup_resume", "Start over")
+    at.button(key="setup_discard_yes").click().run()
     to_kind(at)
     pick(at, "setup_kind_1", "PURCHASE")
     pick(at, "setup_item_name_1", "Price")

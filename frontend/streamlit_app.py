@@ -451,6 +451,12 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   background: #FFFDFA; padding: 0.55rem 0;
 }
 .st-key-quick-replies [role="radio"] { min-height: 44px; }
+[data-testid="stDialog"] [class*="st-key-confirm_delete_"] button[kind="primary"] {
+  background: #A3333D; border-color: #A3333D; color: #FFFFFF;
+}
+[data-testid="stDialog"] [class*="st-key-confirm_delete_"] button:hover {
+  background: #852731; border-color: #852731;
+}
 [data-testid="stMainBlockContainer"] button:focus-visible,
 [data-testid="stDialog"] button:focus-visible {
   outline: 3px solid #6853A3; outline-offset: 3px;
@@ -921,7 +927,12 @@ def confirm_negotiation_deletion(sid: int, title: str) -> None:
     if keep.button("Cancel", width="stretch"):
         clear_negotiation_deletion()
         st.rerun()
-    if remove.button("Delete permanently", type="primary", width="stretch"):
+    if remove.button(
+        "Delete permanently",
+        key="confirm_delete_scenario",
+        type="primary",
+        width="stretch",
+    ):
         if delete(api.delete_scenario, sid, True):
             clear_negotiation_deletion()
             open_screen(f"Deleted “{title}”.")
@@ -2329,21 +2340,32 @@ def prepare_setup(state: dict) -> None:
 
 
 def close_discard() -> None:
-    st.session_state["discard_open"] = False
+    st.session_state.pop("discard_open", None)
+
+
+def confirm_start_over() -> None:
+    if st.session_state.get("setup_resume") == "Start over":
+        st.session_state.pop("setup_resume", None)
+        st.session_state["discard_open"] = "restart"
 
 
 @st.dialog("Discard this set-up?", on_dismiss=close_discard)
-def discard_dialog() -> None:
-    st.markdown("Your answers will be lost.")
+def discard_dialog(*, restart: bool = False) -> None:
+    st.markdown("Your answers will be lost. This cannot be undone.")
     with st.container(horizontal=True):
-        if st.button("Discard", key="setup_discard_yes", type="primary"):
-            if delete(api.delete_draft):
-                close_discard()
-                drop_setup()
-                open_screen("Set-up discarded.")
         if st.button("Keep going", key="setup_discard_no"):
             close_discard()
             st.rerun()
+        if st.button("Discard", key="setup_discard_yes", type="primary") and delete(
+            api.delete_draft
+        ):
+            close_discard()
+            drop_setup()
+            if restart:
+                st.session_state["setup"] = new_setup()
+                st.session_state["notice"] = "Your draft was deleted."
+                st.rerun()
+            open_screen("Set-up discarded.")
 
 
 def setup_header() -> None:
@@ -2355,7 +2377,7 @@ def setup_header() -> None:
     ):
         st.session_state["discard_open"] = True
     if st.session_state.get("discard_open"):
-        discard_dialog()
+        discard_dialog(restart=st.session_state["discard_open"] == "restart")
     st.divider()
 
 
@@ -2369,15 +2391,11 @@ def resume_screen(draft: dict) -> None:
         ["Continue", "Start over"],
         label_visibility="collapsed",
         key="setup_resume",
+        on_change=confirm_start_over,
     )
     st.chat_input("Pick one of the options above", key="setup_input", disabled=True)
     if picked == "Continue":
         st.session_state["setup"] = restore_setup(draft)
-        st.rerun()
-    if picked == "Start over" and delete(api.delete_draft):
-        st.session_state["setup"] = new_setup()
-        st.session_state["draft_saved"] = None
-        st.session_state["notice"] = "Your draft was deleted."
         st.rerun()
 
 
@@ -2769,6 +2787,28 @@ def new_argument_form(sid: int) -> None:
             st.rerun()
 
 
+def clear_argument_deletion() -> None:
+    st.session_state.pop("argument_to_delete", None)
+
+
+@st.dialog("Delete talking point?", on_dismiss=clear_argument_deletion)
+def confirm_argument_deletion(argument: api.Argument) -> None:
+    st.write("This permanently deletes the saved talking point. This cannot be undone.")
+    st.markdown(plain(argument["text"]))
+    cancel, remove = st.columns(2)
+    if cancel.button("Cancel", key="cancel_delete_argument", width="stretch"):
+        clear_argument_deletion()
+        st.rerun()
+    if remove.button(
+        "Delete permanently",
+        key="confirm_delete_argument",
+        type="primary",
+        width="stretch",
+    ) and delete(api.delete_argument, argument["id"]):
+        clear_argument_deletion()
+        refresh_arguments("Argument deleted.")
+
+
 def argument_row(argument: api.Argument) -> None:
     aid = argument["id"]
     with st.container(key=f"arg-{aid}"):
@@ -2792,8 +2832,9 @@ def argument_row(argument: api.Argument) -> None:
             if st.button(
                 "Delete", icon=":material/delete:", key=f"delete_argument_{aid}"
             ):
-                if delete(api.delete_argument, aid):
-                    refresh_arguments("Argument deleted.")
+                st.session_state["argument_to_delete"] = aid
+        if st.session_state.get("argument_to_delete") == aid:
+            confirm_argument_deletion(argument)
 
 
 def manage_arguments(
@@ -3813,6 +3854,30 @@ def tries_tree(attempts: list[api.Attempt], here: int | None) -> None:
             try_card(attempt, numbers, by_id, outcomes, here)
 
 
+def clear_attempt_deletion() -> None:
+    st.session_state.pop("attempt_to_delete", None)
+
+
+@st.dialog("Delete this try?", on_dismiss=clear_attempt_deletion)
+def confirm_attempt_deletion(aid: int, sid: int, try_number: int) -> None:
+    st.write(
+        f"This permanently deletes Try {try_number}, including its conversation "
+        "and outcome. This cannot be undone."
+    )
+    cancel, remove = st.columns(2)
+    if cancel.button("Cancel", key="cancel_delete_attempt", width="stretch"):
+        clear_attempt_deletion()
+        st.rerun()
+    if remove.button(
+        "Delete permanently",
+        key="confirm_delete_attempt",
+        type="primary",
+        width="stretch",
+    ) and delete(api.delete_attempt, aid):
+        clear_attempt_deletion()
+        open_screen(f"Deleted Try {try_number}.", scenario=sid)
+
+
 def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
     aid = attempt["id"]
     rows = load("Loading the outcome…", api.get_outcome, aid)
@@ -3886,8 +3951,10 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
         icon=":material/delete:",
         key=f"delete_attempt_{aid}",
         type="tertiary",
-    ) and delete(api.delete_attempt, aid):
-        open_screen(f"Deleted Try {try_number}.", scenario=scenario["id"])
+    ):
+        st.session_state["attempt_to_delete"] = aid
+    if st.session_state.get("attempt_to_delete") == aid:
+        confirm_attempt_deletion(aid, scenario["id"], try_number)
 
 
 def read_only_chat(attempt, scenario, try_number: int) -> None:

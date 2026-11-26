@@ -607,7 +607,7 @@ apart as Streamlit's default (CSS on `stChatMessage`).
 The header: title "New negotiation", the caption "A few questions, then you
 practise.", and a tertiary button "Discard" (key `setup_discard`,
 `:material/delete:`) that opens a small dialog `st.dialog("Discard this
-set-up?")` with "Your answers will be lost." and the buttons "Discard" (key
+set-up?")` with "Your answers will be lost. This cannot be undone." and the buttons "Discard" (key
 `setup_discard_yes`, primary: `DELETE /draft`, a 404 is fine, the set-up is
 dropped, notice "Set-up discarded.", then Overview) and "Keep going" (key
 `setup_discard_no`, closes the dialog). The dialog stays open through a
@@ -630,8 +630,8 @@ the backend as the draft:
   copy. Then, when `GET /draft` has a draft, the coach asks "Continue your
   draft or start over?" with pills "Continue" / "Start over" (key
   `setup_resume`; the chat input is disabled). "Continue" goes on where it
-  was, with its Undo history; "Start over" sends `DELETE /draft`, notice
-  "Your draft was deleted.", and Q1. A draft that isn't a set-up (no
+  was, with its Undo history. "Start over" opens the discard confirmation.
+  Confirming sends `DELETE /draft`, shows "Your draft was deleted.", and returns to Q1. A draft that isn't a set-up (no
   `answers` or `log`) is treated as none. The sidebar's "Draft: …" entry
   continues without asking. "Overview" drops the session's copy; the draft
   stays.
@@ -817,7 +817,8 @@ closed try only.
     "Edit" (an inline form, key `edit_argument_<argument id>`: text area "Your
     argument", the priority pills, "Save"; `PATCH /arguments/{id}`; notice
     "Argument saved.") and "Delete" (key `delete_argument_<argument id>`;
-    `DELETE /arguments/{id}`; notice "Argument deleted.").
+    opens "Delete talking point?". Confirming sends `DELETE /arguments/{id}`
+    and shows "Argument deleted.").
     Empty state: "No arguments yet. Write the two or three things you most want
     them to hear."
   - Right, "Your numbers" with the caption "To change these, use Edit (before
@@ -975,9 +976,10 @@ closed try in the tree.
   - a button "Open" (closed) or "Continue" (ACTIVE), key
     `open_attempt_<attempt id>`.
   No "best try" badge and no ordering by result.
-- Button "Delete this try" (key `delete_attempt_<attempt id>`): `DELETE
-  /attempts/{id}`; notice "Deleted Try N.", then the room. 409: "Delete the
-  tries branched from this one first."
+- "Delete this try" (key `delete_attempt_<attempt id>`) opens a dialog
+  describing what will be deleted. "Cancel" closes it. "Delete permanently"
+  sends `DELETE /attempts/{id}`, shows "Deleted Try N.", and returns to the room.
+  A 409 stays in the dialog with "Delete the tries branched from this one first."
 
 **States and errors** (every screen)
 
