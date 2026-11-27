@@ -358,10 +358,18 @@ def test_negotiation_round_trip(page: Page) -> None:
     button(page, "Delete this try").click()
     deletion.get_by_role("button", name="Delete permanently", exact=True).click()
     expect(text(page, "Deleted Try 1.")).to_be_visible()
-    button(page, "Delete negotiation").click()
-    page.get_by_role("dialog").get_by_role(
-        "button", name="Delete permanently", exact=True
-    ).click()
+    entry = sidebar.locator('[class*="st-key-nav-entry-"]').filter(
+        has=button(page, title)
+    )
+    remove_from_sidebar = entry.get_by_role("button", name="Delete", exact=True)
+    remove_from_sidebar.click()
+    sidebar_dialog = page.get_by_role("dialog", name="Delete negotiation?")
+    expect(sidebar_dialog.get_by_text(title, exact=True)).to_be_visible()
+    sidebar_dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(sidebar_dialog).to_have_count(0)
+    expect(entry).to_be_visible()
+    remove_from_sidebar.click()
+    sidebar_dialog.get_by_role("button", name="Delete permanently", exact=True).click()
     expect(text(page, f"Deleted “{title}”.")).to_be_visible()
     expect(sidebar.get_by_role("button", name=title, exact=True)).to_have_count(0)
 
@@ -477,12 +485,20 @@ def test_mobile_dark_editor_keeps_terms_readable_and_save_visible(page: Page) ->
     expect(collapse).to_be_visible()
     collapse.click()
     expect(rail).to_be_visible()
+    hero = page.locator(".st-key-overview-header")
+    start_from_home = hero.get_by_role(
+        "button", name=re.compile(r"^Start practising · .+")
+    )
+    expect(start_from_home).to_be_in_viewport()
+    expect(hero.get_by_text("How it works", exact=True)).to_be_in_viewport()
+    expect(hero.get_by_text("1. Choose a scenario", exact=True)).to_be_hidden()
     card = button(page, "Open Website redesign quote")
     card.focus()
     card.press("Enter")
 
     start = button(page, "Start practice chat")
     expect(start).to_be_in_viewport()
+    expect(button(page, "Delete negotiation")).to_be_in_viewport()
     assert start.bounding_box()["height"] >= 44
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     button(page, "Edit").click()

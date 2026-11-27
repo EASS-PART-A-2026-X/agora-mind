@@ -223,7 +223,6 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   border-bottom-left-radius: 12px; height: 2.4rem; width: 40%; margin-left: 45%;
 }
 [class*="st-key-here-"] { border: 1.5px solid #6853A3; border-radius: 18px; }
-[class*="st-key-danger-"] { opacity: 0.85; }
 [data-testid="stChatInput"] {
   box-shadow: 0 6px 24px rgba(42, 37, 64, 0.08); border-radius: 18px;
 }
@@ -284,6 +283,14 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   .st-key-mobile-brand .brand-lockup img { width: 36px; height: 36px; }
 }
 .st-key-home-actions { gap: 0.5rem; }
+.st-key-home-actions button [data-testid="stMarkdownContainer"],
+.st-key-home-actions button p,
+[class*="st-key-nav_scenario_"] button p {
+  white-space: normal; overflow: visible; overflow-wrap: anywhere;
+  text-overflow: clip; -webkit-line-clamp: unset; line-clamp: unset;
+}
+.st-key-home-actions button p { text-align: left; }
+[class*="st-key-delete_nav_"] button { min-height: 44px; }
 [class*="st-key-card-"] {
   position: relative; isolation: isolate;
   border-top: 3px solid #E8C18B;
@@ -311,7 +318,6 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 }
 .scenario-mark-purchase { background: #D9EBDD; color: #234C37; }
 .scenario-mark-freelance { background: #F6E3D6; color: #A04E2A; }
-.st-key-home-mobile-guide { display: none; }
 .st-key-home-progress { background: #FFFDFA; }
 .st-key-home-progress [data-testid="stProgressBar"] > div > div {
   background-color: #47775F;
@@ -324,42 +330,28 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .st-key-home-guide [data-testid="stExpander"] details > summary {
   min-height: 44px;
 }
-.st-key-home-mobile-guide [data-testid="stBaseButton-primary"] {
-  border-radius: 999px; min-height: 52px;
-}
-.st-key-home-mobile-guide [data-testid="stBaseButton-primary"] p {
-  font-size: 1.1rem; font-weight: 600;
-}
 [class*="st-key-home-learning-step-"] {
   background: #FFFDFA; border: 1px solid #E9D6CB;
   border-radius: 16px; padding: 1rem;
 }
 [class*="st-key-home-learning-step-"] p { margin-bottom: 0; }
 @media (max-width: 800px) {
-  .st-key-home-guide, .st-key-home-desktop-start { display: none; }
-  .st-key-home-mobile-guide { display: flex; }
   .st-key-home-dashboard [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
   .st-key-home-dashboard [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
     flex: 1 1 100%; width: 100%;
   }
   .st-key-home-dashboard .scenario-art { display: none; }
-  .st-key-overview-header {
-    position: relative; padding-bottom: 11rem;
-    overflow: hidden;
-  }
-  .st-key-overview-header::after {
-    content: ""; position: absolute; inset: auto 0 0; height: 10rem;
-    background-position: center, right center;
-    background-size: cover; pointer-events: none;
-  }
-  .st-key-home-copy { max-width: 100%; }
+  .st-key-overview-header { gap: 0.75rem; }
+  .st-key-home-copy { max-width: 100%; gap: 0.75rem; }
   .st-key-home-copy h1 {
-    max-width: 17ch;
-    font-size: clamp(2.15rem, 8vw, 3.5rem) !important;
+    font-size: clamp(1.9rem, 7.4vw, 3rem) !important;
   }
-  .st-key-home-copy h1::after {
-    content: ""; display: block; width: 78%; height: 3px;
-    margin: 0.65rem 0 0.25rem; border-radius: 50%; background: #D99E5E;
+  .st-key-home-actions { flex-direction: column; align-items: stretch; }
+  .st-key-home-actions > div, .st-key-home-actions button {
+    width: 100%;
+  }
+  .st-key-home-guide [data-testid="stExpander"] details {
+    background-color: var(--home-surface);
   }
 }
 @media (max-width: 640px) {
@@ -938,9 +930,15 @@ def confirm_negotiation_deletion(sid: int, title: str) -> None:
             open_screen(f"Deleted “{title}”.")
 
 
-def delete_negotiation_button(scenario: api.Scenario, key: str) -> None:
+def delete_negotiation_button(
+    scenario: api.Scenario, key: str, *, sidebar: bool = False
+) -> None:
     if st.button(
-        "Delete negotiation", icon=":material/delete:", key=key, type="tertiary"
+        "Delete" if sidebar else "Delete negotiation",
+        icon=":material/delete:",
+        key=key,
+        type="tertiary",
+        help=f"Delete negotiation: {scenario['title']}" if sidebar else None,
     ):
         st.session_state["negotiation_to_delete"] = (scenario["id"], scenario["title"])
 
@@ -1084,14 +1082,16 @@ def home_background() -> None:
     st.html(
         f"""<style>
         .st-key-overview-header {{
+            --home-surface: {surface};
             background-image: linear-gradient(90deg, {surface} 22%,
                 {surface} 36%, {surface}E8 52%, {surface}00 79%), url("{source}");
         }}
         @media (max-width: 800px) {{
-            .st-key-overview-header {{ background-image: none; }}
-            .st-key-overview-header::after {{
-                background-image: linear-gradient(180deg, {surface}, {surface}00 45%),
+            .st-key-overview-header {{
+                background-image: linear-gradient(145deg, {surface} 25%,
+                    {surface}F2 47%, {surface}CC 66%, {surface}38 100%),
                     url("{source}");
+                background-position: right bottom;
             }}
         }}
         </style>"""
@@ -1137,13 +1137,19 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
         for scenario in scenarios:  # the backend's order: newest first
             sid = scenario["id"]
             with st.container(key=f"nav-entry-{sid}"):
-                if st.button(
-                    plain(scenario["title"]),
-                    key=f"nav_scenario_{sid}",
-                    type="primary" if sid == open_id else "tertiary",
-                    width="stretch",
-                ):
-                    open_screen(scenario=sid)
+                with st.container(horizontal=True, vertical_alignment="center"):
+                    with st.container(width="stretch"):
+                        if st.button(
+                            plain(scenario["title"]),
+                            key=f"nav_scenario_{sid}",
+                            type="primary" if sid == open_id else "tertiary",
+                            width="stretch",
+                        ):
+                            open_screen(scenario=sid)
+                    with st.container(width="content"):
+                        delete_negotiation_button(
+                            scenario, key=f"delete_nav_{sid}", sidebar=True
+                        )
                 ready = summaries[sid]["ready_steps"]
                 line = plain(f"{fmt_day(scenario['meeting_at'])} · {ready} of 4 ready")
                 if scenario.get("is_example"):
@@ -1175,7 +1181,7 @@ SCENARIO_GUIDES = {
 }
 
 
-def home_learning_steps(layout: str) -> None:
+def home_learning_steps() -> None:
     lessons = (
         (
             "target",
@@ -1194,7 +1200,7 @@ def home_learning_steps(layout: str) -> None:
         ),
     )
     for index, (icon, title, description) in enumerate(lessons, 1):
-        with st.container(horizontal=True, key=f"home-learning-step-{layout}-{index}"):
+        with st.container(horizontal=True, key=f"home-learning-step-{index}"):
             mark = ("", " scenario-mark-purchase", " scenario-mark-freelance")
             st.html(
                 f'<span class="scenario-mark{mark[index - 1]}" '
@@ -1206,9 +1212,7 @@ def home_learning_steps(layout: str) -> None:
                 st.markdown(description)
 
 
-def home_start(
-    upcoming: api.Scenario | None, key: str, *, mobile: bool = False
-) -> None:
+def home_start(upcoming: api.Scenario | None) -> None:
     label = (
         plain(f"Start practising · {upcoming['title']}")
         if upcoming is not None
@@ -1217,9 +1221,8 @@ def home_start(
     if st.button(
         label,
         icon=":material/arrow_forward:",
-        key=key,
+        key="overview_practise",
         type="primary",
-        width="stretch" if mobile else "content",
     ):
         if upcoming is not None:
             open_screen(scenario=upcoming["id"])
@@ -1276,8 +1279,7 @@ def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> 
         st.title(BRAND_TAGLINE)
         st.markdown(BRAND_DESCRIPTION)
         with st.container(horizontal=True, key="home-actions"):
-            with st.container(key="home-desktop-start", width="content"):
-                home_start(upcoming, "overview_practise")
+            home_start(upcoming)
             if latest is not None:
                 title = titles[latest["scenario_id"]]
                 if st.button(
@@ -1292,11 +1294,7 @@ def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> 
             st.container(key="home-guide"),
             st.expander("How it works", icon=":material/menu_book:"),
         ):
-            home_learning_steps("desktop")
-
-    with st.container(key="home-mobile-guide"):
-        home_learning_steps("mobile")
-        home_start(upcoming, "overview_practise_mobile", mobile=True)
+            home_learning_steps()
 
     if upcoming is None:
         st.info(NO_SCENARIOS)
@@ -1358,7 +1356,9 @@ def scenario_card(scenario: api.Scenario, summary: api.Summary, featured: bool) 
                     f'scenario-mark-{kind.lower()}">{icon}</span>'
                 )
             st.caption(plain(f"{kind_name(scenario)} · {difficulty}"))
-            st.subheader(plain(scenario["title"]), anchor=False)
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.subheader(plain(scenario["title"]), anchor=False)
+                delete_negotiation_button(scenario, key=f"delete_card_{sid}")
             st.markdown(objective)
             if scenario["meeting_at"]:
                 st.caption(plain(f"Meeting {fmt_day(scenario['meeting_at'])}"))
@@ -1372,7 +1372,6 @@ def scenario_card(scenario: api.Scenario, summary: api.Summary, featured: bool) 
                 type="primary" if featured else "secondary",
             ):
                 open_screen(scenario=sid)
-        delete_negotiation_button(scenario, key=f"delete_card_{sid}")
 
 
 def show_best_result(scenario: api.Scenario, summary: api.Summary) -> None:
@@ -2817,6 +2816,10 @@ def argument_row(argument: api.Argument) -> None:
         with menu_col.popover(
             "Edit argument", icon=":material/edit:", key=f"argument_menu_{aid}"
         ):
+            if st.button(
+                "Delete", icon=":material/delete:", key=f"delete_argument_{aid}"
+            ):
+                st.session_state["argument_to_delete"] = aid
             with st.form(f"edit_argument_{aid}", border=False):
                 text = st.text_area(
                     "Your argument",
@@ -2829,10 +2832,6 @@ def argument_row(argument: api.Argument) -> None:
                         st.info("Nothing to change yet.")
                     elif write(api.update_argument, aid, {"text": text}, hint=hint):
                         refresh_arguments("Argument saved.")
-            if st.button(
-                "Delete", icon=":material/delete:", key=f"delete_argument_{aid}"
-            ):
-                st.session_state["argument_to_delete"] = aid
         if st.session_state.get("argument_to_delete") == aid:
             confirm_argument_deletion(argument)
 
@@ -3061,8 +3060,6 @@ def room_screen(sid: int) -> None:
     with st.container(horizontal=True, vertical_alignment="center"):
         st.title(plain(scenario["title"]))
         example_pill(scenario)
-        if st.button("Edit", icon=":material/edit:", key=f"edit_{sid}"):
-            st.session_state[f"edit_open_{sid}"] = True
     st.caption(
         plain(
             f"Talk with {scenario['counterpart']} · "
@@ -3070,6 +3067,10 @@ def room_screen(sid: int) -> None:
             f"{DIFFICULTY_LABELS[scenario['difficulty']]}"
         )
     )
+    with st.container(horizontal=True, vertical_alignment="center"):
+        if st.button("Edit", icon=":material/edit:", key=f"edit_{sid}"):
+            st.session_state[f"edit_open_{sid}"] = True
+        delete_negotiation_button(scenario, key=f"delete_scenario_{sid}")
     with st.container(key="room-practice", horizontal_alignment="center"):
         if st.button(
             "Start practice chat",
@@ -3093,10 +3094,6 @@ def room_screen(sid: int) -> None:
     steps_card(summary)
     level_card(scenario, summary)
     tries_card(sid, attempts)
-
-    with st.container(key=f"danger-{sid}"):
-        st.divider()
-        delete_negotiation_button(scenario, key=f"delete_scenario_{sid}")
 
 
 # --- 4) Practice chat ---
@@ -3896,6 +3893,13 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
         ):
             open_screen(attempt=aid, view="chat")
         history_button(scenario["id"], f"summary_history_{aid}")
+        if st.button(
+            "Delete this try",
+            icon=":material/delete:",
+            key=f"delete_attempt_{aid}",
+            type="tertiary",
+        ):
+            st.session_state["attempt_to_delete"] = aid
     used = attempt["rounds_used"]
     rounds = plural(used, "1 round", f"{used} rounds")
     status = "Deal" if attempt["status"] == "DEAL" else "No deal"
@@ -3946,13 +3950,6 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
 
     st.divider()
     tries_tree(siblings, here=aid)
-    if st.button(
-        "Delete this try",
-        icon=":material/delete:",
-        key=f"delete_attempt_{aid}",
-        type="tertiary",
-    ):
-        st.session_state["attempt_to_delete"] = aid
     if st.session_state.get("attempt_to_delete") == aid:
         confirm_attempt_deletion(aid, scenario["id"], try_number)
 
