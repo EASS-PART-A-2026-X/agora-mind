@@ -2,13 +2,15 @@
 
 Course project (EASS): negotiation training with a FastAPI backend and a
 Streamlit frontend. The earlier Socratic critical-thinking app is preserved at
-the `socratic-final` tag. The AI service is planned for EX3.
+the `socratic-final` tag. EX3 adds a third service, `ai-service/` (FastAPI +
+Pydantic AI): it writes the counterpart's words and the coach feedback, and the
+backend keeps every rule and all the data.
 
 ## How to work here
 
 - One task per prompt. If a task seems to need files outside the ones the
   prompt lists, stop and ask.
-- Do not edit `backend/` unless the prompt says so.
+- Do not edit `backend/` or `ai-service/` unless the prompt says so.
 - Never edit a test to make it pass. If a test looks wrong, say so and stop.
 - Do not `git commit` or `git push`. I commit after I have checked the work.
 - Test data never reaches real data. Anything that creates, edits or deletes
@@ -27,6 +29,12 @@ the `socratic-final` tag. The AI service is planned for EX3.
   this file wins.
   - Lecture 4 (frontend): https://eass-part-a-2026-x.github.io/lecture-notes/lectures/04-browser-frontend.html
   - Lecture 5 (states and tests): https://eass-part-a-2026-x.github.io/lecture-notes/lectures/05-frontend-reliability-testing.html
+  - Lecture 6 (Pydantic AI agents): https://eass-part-a-2026-x.github.io/lecture-notes/lectures/06-pydantic-ai-agents.html
+  - Lecture 7 (third-service contracts): https://eass-part-a-2026-x.github.io/lecture-notes/lectures/07-third-service-contracts.html
+  - Lecture 8 (Docker Compose): https://eass-part-a-2026-x.github.io/lecture-notes/lectures/08-docker-compose.html
+  - Lecture 9 (failures, evals, costs): https://eass-part-a-2026-x.github.io/lecture-notes/lectures/09-failures-evals-costs.html
+  - Lecture 10 (CI, security, release): https://eass-part-a-2026-x.github.io/lecture-notes/lectures/10-ci-security-release.html
+  - Submission evidence guide: https://eass-part-a-2026-x.github.io/lecture-notes/guides/submission-evidence.html
 
 ## Commands
 
@@ -36,19 +44,26 @@ the `socratic-final` tag. The AI service is planned for EX3.
 | Backend tests | `backend/` | `uv run pytest` |
 | Frontend | `frontend/` | `uv run streamlit run streamlit_app.py` |
 | Frontend tests | `frontend/` | `uv run pytest` |
+| AI service | `ai-service/` | `uv run fastapi dev --port 8001` |
+| AI service tests | `ai-service/` | `uv run pytest` |
+| Evals | `ai-service/` | `uv run python -m evals.run_evals reply` (or `feedback`) |
 | E2E stack up | repo root | `docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait` |
 | Browser test | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` (refuses any other port) |
 | E2E stack down | repo root | `docker compose -p agora-e2e down -v` |
 | Lint | each service | `uv run ruff check . && uv run ruff format --check .` |
 
 The backend listens on http://localhost:8000 (docs at `/docs`), the frontend on
-http://localhost:8501. The default Compose project keeps its legacy name
+http://localhost:8501, the AI service on http://localhost:8001 when run on its
+own (in Compose it publishes no port). The default Compose project keeps its legacy name
 `socratic-mind` so existing installations continue to use their saved data.
 
 ## Backend contract
 
 Checked against `backend/app` on 21 Nov 2026 (after task R8). JSON in and out,
-except the picture upload (multipart) and the picture bytes.
+except the picture upload (multipart) and the picture bytes. The EX3 parts
+(`reply_source`, the AI call in rounds and forks, the feedback endpoints,
+`AI_SERVICE_URL`) are the target for the EX3 work orders in
+`docs/ex3-work-orders.md`.
 
 | Method | Path | Success | Other answers |
 |---|---|---|---|
@@ -71,7 +86,9 @@ except the picture upload (multipart) and the picture bytes.
 | POST | `/attempts/{id}/fork` | 201, the new attempt | 404, 422 |
 | POST | `/attempts/{id}/close` | 200, the attempt | 404, 409, 422 |
 | GET | `/attempts/{id}/outcome` | 200, list of outcome rows | 404, 409 while `ACTIVE` |
-| DELETE | `/attempts/{id}` | 204, no body | 404, 409 if another attempt was forked from it |
+| POST | `/attempts/{id}/feedback` | 201, the feedback (replaces an earlier one) | 404, 409, 502, 503 |
+| GET | `/attempts/{id}/feedback` | 200, the feedback | 404 |
+| DELETE | `/attempts/{id}` | 204, no body (its feedback goes too) | 404, 409 if another attempt was forked from it |
 | POST | `/items/check` | 200 `{"ok": true}` | 422 |
 | GET | `/labels` | 200 `{"kind_labels": [...], "unit_labels": [...]}` | |
 | POST | `/labels` | 201 the saved label, or 200 with the existing one (same kind, same text ignoring case) | 422 |
@@ -178,31 +195,37 @@ never recomputes it.
 **Round** as returned: `id`, `attempt_id`, `number` (1..10), `user_message`,
 `counterpart_message`, `counterpart_offer` (a list of
 `{item_id, value, above_floor}`, one per item, ordered by item `position`),
+`reply_source` (`"ai"` or `"scripted"`: who wrote `counterpart_message`),
 `created_at`.
 
 - Create body: exactly `user_message` (1 to 2000). The server sets `number` to
   the existing rounds + 1, and in the same transaction stores the counterpart's
-  reply and its offer for every item.
-- Until EX3 the reply comes from the scripted counterpart
-  (`backend/app/counterpart.py`), which ignores the message text. For each
+  reply, its offer for every item and `reply_source`.
+- The offers come from the scripted counterpart (`scripted_offer` in
+  `backend/app/counterpart.py`), which ignores the message text. For each
   item, round 1 offers `start_value`; each round moves an equal step toward the
   hidden limit and reaches it exactly at round 4 (`EASY`), 6 (`MEDIUM`) or 8
   (`HARD`), then stays there. Offers are on the unit's step grid (10 for
   `CURRENCY`, 0.5 for `DAYS`, `HOURS`, `PERCENT`, 1 for `COUNT` and `CUSTOM`), rounded
   toward the start, never past the limit, never worse than the round before.
-  When every offer is final the reply ends with "This is as far as I can go."
+- The words come from the AI service's `POST /reply` (see "Calling the AI
+  service" below), with `scripted_message` as the fallback. Either way, when
+  every offer is final the reply ends with "This is as far as I can go."
   Replies are 1–2 English sentences and never say "limit", "hidden", "maximum"
-  or "ceiling".
+  or "ceiling" (an AI reply may repeat one that is part of an item name or a
+  unit in the offers, such as "Credit limit").
 - Rounds saved before offers existed (an older database) have
-  `counterpart_message` `null` and an empty `counterpart_offer`.
+  `counterpart_message` `null` and an empty `counterpart_offer`. Rounds saved
+  before `reply_source` existed have `"scripted"`.
 
 **Fork** body: `from_round` and `user_message`. `from_round` must be from 1 to
 the parent's number of rounds (422 otherwise, `loc == ["body", "from_round"]`).
 The new attempt is `ACTIVE`, on the same scenario, with `parent_attempt_id` and
 `forked_at_round` set. It copies rounds 1..`from_round`-1 with both messages and
-their offers, then adds round `from_round` with the new message and a fresh
-scripted reply and offer. The parent may be `ACTIVE` or closed and is never
-changed.
+their offers, then adds round `from_round` with the new message, a fresh reply
+(AI or scripted, as for a round) and a scripted offer. Each copied round keeps
+its `reply_source`; the new round gets its own. The parent may be `ACTIVE` or
+closed and is never changed.
 
 **Close** body: exactly `outcome` (`DEAL` or `NO_DEAL`). Any other field,
 including `agreed` (even `[]`), is a 422 (`loc == ["body", "agreed"]`).
@@ -226,6 +249,52 @@ including `agreed` (even `[]`), is a 422 (`loc == ["body", "agreed"]`).
 `MAXED_OUT`, `null` for `NO_DEAL`), `target_was_reachable`.
 
 `hidden_limit` appears in no response except `/outcome` after close.
+
+**Feedback** (table `attempt_feedback`, one per attempt) as returned:
+`attempt_id`, `rounds` (one `{number, tactic, note}` per round of the try, in
+order), `strengths` (1–3 strings), `missed` (0–3 strings), `next_try`, `model`
+(from the `/feedback` response), `created_at`.
+
+- `POST /attempts/{id}/feedback` takes no body. 201 with the feedback, which
+  replaces an earlier one. 404 `"Attempt 3 not found"`; 409 `"Attempt 3 is
+  still ACTIVE; close it to get feedback"`; 409 `"Attempt 3 has no rounds to
+  review"`.
+- AI failures: refused, DNS, timeout, or an AI 500, 503, 504 or 429 → 503
+  `"AI service unavailable"`; an AI 502, any other AI 4xx, or a 200 that
+  breaks the contract (including round numbers that don't match the try's) →
+  502 `"AI service returned invalid output"`. Nothing is stored on a failure.
+  With `AI_SERVICE_URL` empty: 503 at once, with no call.
+- `GET /attempts/{id}/feedback`: 200, or 404 `"There is no feedback for
+  attempt 3 yet"` (also 404 `"Attempt 3 not found"`).
+- The request sent to the AI service is built from the attempt: items with
+  formatted numbers (now, floor, target, agreed, the verdict), the arguments
+  (`main` = `LEAD`), and the rounds with their messages and formatted offers
+  (`""` for an older round's missing message or offers). Never `hidden_limit`,
+  `gap_to_limit` or anything derived from them.
+- Deleting an attempt deletes its feedback.
+
+**Calling the AI service** (rounds, forks, feedback)
+
+- Backend env `AI_SERVICE_URL`, default empty: no AI calls, scripted replies
+  only (so tests never reach a local ai-service), and feedback answers 503.
+  Compose sets `http://ai-service:8001`; `.env.example` shows
+  `http://localhost:8001` for a run without Docker.
+- `POST /attempts/{id}/rounds` and `/fork`: the backend computes the offers,
+  then calls `/reply` (see "Timeouts"), then writes the round, its offers and
+  `reply_source` in one transaction. Before the call the request ends its
+  session's work (commit or close) and keeps only plain values, not ORM
+  objects; the write uses a new transaction. So no transaction or connection
+  is held during the call. If a round with that number was written meanwhile
+  (the unique constraint), 409 with exactly `"Attempt 3 changed while you
+  were waiting. Reload the page."` In the write transaction the backend also
+  checks again that the attempt exists and is still `ACTIVE` (the existing
+  404 and 409 sentences), since it may have been closed or deleted during the
+  call.
+- Refused, timeout, 5xx, 429 or a broken body from `/reply` → the scripted
+  reply, never an error to the user.
+- The backend keeps its own copy of the AI service's response models and
+  validates every body; `backend/tests/ai_openapi.json` is a snapshot of the
+  AI service's schema that a contract test compares with those copies.
 
 **Labels** (`GET /labels`): `kind_labels` and `unit_labels`: the saved labels
 plus the non-empty labels used by scenarios, distinct ignoring case (a saved
@@ -283,6 +352,22 @@ compact separators) may be at most 20 KB (20,480 bytes), otherwise a 422 at
 KB."). The backend stores it as sent and never reads it. `GET /draft` and
 `DELETE /draft` answer 404 `"There is no draft"` when there is none.
 
+**Analytics** (PostHog; off unless `POSTHOG_API_KEY` is set and not empty;
+`POSTHOG_HOST` empty means `https://eu.i.posthog.com`)
+
+- Every request may carry the header `X-Analytics-Id`: the frontend's
+  anonymous per-session id. 32 hex characters become the distinct id; anything
+  else (or none) is `"anonymous"`. Never a name, an email or the profile row.
+- Events, captured once the outcome is known (after the commit, for writes):
+  `scenario_created` `{kind, item_count, difficulty}`, `attempt_started`,
+  `round_sent` `{round_number, reply_source}`, `attempt_closed` `{outcome,
+  rounds_used, verdicts}`, `attempt_forked`, `scenario_copied`,
+  `feedback_requested` `{result: "ok" | "unavailable" | "invalid"}`. A
+  request that fails earlier (404, 409, 422) sends nothing.
+- Never user text: no titles, messages, arguments, names or labels; only ids,
+  enums and counts. A failure is swallowed, the SDK sends from a background
+  queue, and the queue is flushed on shutdown.
+
 **Times**: ISO date-time in UTC, ending with `Z`.
 
 **Shape of errors**
@@ -304,6 +389,12 @@ KB."). The backend stores it as sent and never reads it. `GET /draft` and
   - `"The counterpart would not agree to these terms."`
   - `"Attempt 3 is still ACTIVE; close it to see the outcome"`
   - `"Attempt 3 has forks; delete them first"`
+  - `"Attempt 3 changed while you were waiting. Reload the page."`
+  - `"Attempt 3 is still ACTIVE; close it to get feedback"`,
+    `"Attempt 3 has no rounds to review"`
+  - `"There is no feedback for attempt 3 yet"`
+  - `"AI service unavailable"` (503), `"AI service returned invalid output"`
+    (502)
   - `"Argument 3 not found"`
   - `"Picture 3 not found"`, `"There is no picture 3; upload it first"`
   - `"A profile can have at most 12 pictures"`
@@ -324,6 +415,101 @@ titles once. Each example has a floor strictly between start and target for ever
 `counterpart_role` and two `counterpart_traits`. An example's arguments are
 added only together with it, so a restart never duplicates them.
 
+## AI service contract
+
+`ai-service/` is its own uv project (Python 3.14, FastAPI, Pydantic AI), on
+port 8001 inside Compose and not published. Only the backend calls it. It
+stores nothing. Ruff settings are the same as in `backend/pyproject.toml`.
+
+General
+
+- Models from `AI_MODEL`. Unset, empty or `"offline"`: deterministic offline
+  models (a `FunctionModel` per endpoint, no network, no key), used by the
+  default stack, the e2e stack, CI and the eval baseline. Any other value is a
+  Pydantic AI model name (for example `"google:<model>"`; not
+  `"google-gla:"`, which Lecture 6 says pydantic-ai 2.x rejects with "Unknown
+  model"); its key comes only from the git-ignored `.env`. Tests never call a
+  real model (`models.ALLOW_MODEL_REQUESTS = False`).
+- `GET /health` → 200 `{"status": "ok", "model": "<AI_MODEL in effect, or
+  'offline'>"}`.
+- Request bodies: `extra="forbid"`, `str_strip_whitespace`. They never hold
+  the hidden limit, `gap_to_limit` or anything derived from them.
+- Numbers: a model writes numbers as digits. `numbers_in(text)` reads
+  `19,500` / `19500` / `19.5k` / `12.5` / `7.5%` as the same kind of values
+  (k = ×1,000). An output number is allowed only if `numbers_in()` of the
+  request's text contains it (the endpoints below say which text).
+- Forbidden words: "limit", "hidden", "maximum", "ceiling" (whole words, any
+  case). A forbidden word that also appears in `offers_text` (whole word, any
+  case) is allowed, so an item called "Credit limit" or a unit like "3 ceiling
+  tiles" doesn't make every answer invalid. (The model never sees the hidden
+  limit, so the word alone can't leak it.)
+- Sentences: a sentence ends at ".", "!" or "?" followed by a space or the
+  end of the text, so "4.5 hours" and "7.5%" are not sentence ends.
+- Errors (Lecture 9), `detail` always a plain string, never `str(exc)`: 422
+  bad body; 429 `"AI budget exceeded"` (`UsageLimitExceeded`, or the daily
+  cap below); 502 `"AI returned invalid output"` (`UnexpectedModelBehavior`,
+  after `retries=2`); 504 `"AI model timed out"`; 500 `"AI model
+  misconfigured"` for a provider 401/403, otherwise `"AI provider failed"`
+  (`ModelHTTPError` is checked before `ModelAPIError`).
+- Cost: `UsageLimits` on every run (to start: `/reply` `request_limit=3`,
+  `total_tokens_limit=6_000`; `/feedback` `request_limit=3`,
+  `total_tokens_limit=20_000`; adjust after the first real run and record it
+  in the README). `AI_DAILY_REQUEST_LIMIT` (optional, unset or empty = no
+  cap): an in-memory count of runs per UTC day; over it → 429.
+- Logs: usage counts (requests, tokens) and the status, never user text.
+
+`POST /reply`
+
+- Body: `counterpart` (1–80), `counterpart_role` (0–80),
+  `counterpart_traits` (0–5 strings), `kind_label` (the words, e.g. "Job
+  terms", 1–30), `difficulty`, `round_number` (1–10), `final` (bool: every
+  offer is at its last value), `user_message` (1–2000), `history` (list of
+  `{user, counterpart}`, at most 9), `offers_text` (1–500, e.g. "Salary
+  19,500, Days off 14 days").
+- 200 `{"message": "..."}`: 1 to 2 sentences (the rule above), 1–400
+  characters; no forbidden word (the rule above); every number is in
+  `offers_text`; when `final` is true it ends with "This is as far as I can
+  go."
+- The deadline is 8 s.
+
+`POST /feedback`
+
+- Body: `counterpart` (1–80), `kind_label` (1–30), `difficulty`, `outcome`
+  (`"DEAL"` | `"NO_DEAL"`), `items` (1–6) of `{name, direction ("MORE" |
+  "LESS"), now_text, floor_text, target_text, agreed_text ("" for NO_DEAL),
+  verdict (REACHED_TARGET | MAXED_OUT | LEFT_ON_TABLE | NO_DEAL)}`,
+  `arguments` (0–10) of `{text (1–300), main (bool)}`, `rounds` (1–10) of
+  `{number, user_message, counterpart_message (0–400), offers_text (0–500)}`.
+  A round saved before offers existed sends `""` for `counterpart_message`
+  and `offers_text`.
+- 200: `rounds`: one `{number, tactic, note (1–200)}` per request round, same
+  numbers, same order; `strengths`: 1–3 strings (1–200); `missed`: 0–3
+  strings (1–200); `next_try`: 1–300; `model` (the `AI_MODEL` in effect, or
+  `"offline"`, added by the service, not written by the model). Every number
+  in the model's output appears in the request's text (every string field
+  plus the round numbers) or is a whole number from 0 to 10 (counts like "2
+  of your 3 arguments" or "all 4 rounds").
+- Tactic (what the user's message mainly does): `ANCHOR` (names a number for
+  what they want), `JUSTIFY` (gives a reason or evidence), `QUESTION` (asks
+  about the other side's needs or limits), `TRADE` (offers something in
+  exchange or links two items), `CONCEDE` (moves their own ask toward the
+  other side), `ALTERNATIVE` (mentions another option or walking away),
+  `ACCEPT` (agrees to the offer), `OTHER`.
+- The deadline is 25 s.
+
+## Timeouts
+
+Every layer waits longer than the one inside it.
+
+| Layer | `/reply` (round, fork) | `/feedback` |
+|---|---|---|
+| ai-service deadline (`asyncio.timeout`) | 8 s → 504 | 25 s → 504 |
+| backend client | connect 2, read 10, write 5, pool 2; one retry, only if the connection failed, after 0.5 s; worst case about 14.5 s, then scripted | connect 2, read 30, write 5, pool 2; up to 3 tries for refused/DNS/timeout/503/504, 0.5 s then 1 s; worst case 91.5 s |
+| frontend call | `httpx.Timeout(30.0, connect=2.0)` | `httpx.Timeout(100.0, connect=2.0)` |
+
+Every other frontend call keeps `httpx.Timeout(10.0, connect=2.0)`. The
+frontend never retries on its own.
+
 ## Frontend rules
 
 The frontend is the negotiation UI: Overview, a set-up chat, the room, the
@@ -340,9 +526,19 @@ contract below is the target for the rebuild.
   date and time helpers the page needs (the viewer's "now", days until a
   meeting, turning a picked local date and time into UTC) also live in
   `api.py`, next to the calls.
+- `posthog` is imported only by `api.py`, which still never imports
+  `streamlit`. The page keeps one anonymous id per session in
+  `st.session_state["analytics_id"]` (from `api.new_analytics_id()`), passes
+  it with `api.set_analytics_id(...)` at the top of every run, and calls
+  `api.track_screen(name)` (`overview`, `setup`, `room`, `practice`,
+  `outcome`) only when the screen differs from
+  `st.session_state["last_screen"]`. Off unless `POSTHOG_API_KEY` is set and
+  not empty.
 - Use `httpx`, not `httpx2` and not `requests` (respx only intercepts
-  `httpx`). Every call uses the explicit timeout `httpx.Timeout(10.0,
-  connect=2.0)`.
+  `httpx`). Every call uses an explicit timeout, as in the "Timeouts" table:
+  `httpx.Timeout(30.0, connect=2.0)` for sending a round or a fork,
+  `httpx.Timeout(100.0, connect=2.0)` for `POST /attempts/{id}/feedback`, and
+  `httpx.Timeout(10.0, connect=2.0)` for everything else.
 - The backend address is the environment variable `BACKEND_URL`, default
   `http://localhost:8000`.
 - Send exactly the fields the backend contract lists. The backend rejects
@@ -487,7 +683,8 @@ The open screen lives in `st.query_params`, so a reload keeps it:
 Spinner texts: "Loading your negotiations…" (sidebar, Overview, the set-up's
 labels), "Loading the room…" (room, tries), "Loading the conversation…"
 (practice chat), "Loading the outcome…" (outcome), "Checking…" (`POST
-/items/check`), "Saving…" (writes), "Sending…" (a message).
+/items/check`), "Saving…" (writes), "Sending…" (a message), "Writing your
+feedback…" (`POST /attempts/{id}/feedback`).
 Lists are read page by page (`limit=100`) until a page comes back short.
 
 Labels: kind `JOB_TERMS` "Job terms", `PURCHASE` "Purchase", `FREELANCE`
@@ -541,6 +738,8 @@ Verdict words: `REACHED_TARGET` ":material/flag: Reached your target",
   choice has a purple ring and "(selected)" in its accessible name.
   Selecting a different avatar sends `PATCH /profile` with `{"avatar": …}`.
   Avatar 1 is the visual fallback for older profile choices.
+- When analytics is on, the sidebar's last line is the caption "Anonymous
+  usage analytics: counts only, never what you type."
 
 **Avatars** (every chat message, through `st.chat_message(avatar=...)`):
 
@@ -829,7 +1028,7 @@ closed try only.
     say it).
     Then "The other side": a peach monogram (key `monogram-<id>`), the
     counterpart, the role (if any) and one badge per trait, and the caption "The
-    AI counterpart will play them this way (EX3). The scripted one ignores it."
+    AI counterpart plays them this way when it's online."
 - "Your tries": one chip-like button per try in creation order (key
   `try_chip_<attempt id>`, opens the try): "Try N · <first item agreed> · above
   your floor" / "… · below your floor" for a DEAL (from `/outcome`), "Try N ·
@@ -891,7 +1090,9 @@ bottom. From top to bottom:
     counterpart's name, the `counterpart_message` (null: "No
     reply was saved for this round."), and one small chip per item: round 1
     "<item> <value>"; later rounds "<item> +<change>" / "<item> −<change>" or
-    "<item>, no move".
+    "<item>, no move". When `reply_source` is `"scripted"`, a muted caption
+    under it: "The AI counterpart is offline, so this reply is scripted." A
+    round without `reply_source` shows no caption.
 - Under the conversation, one row of quick replies (container key
   `quick-replies`) that scrolls sideways and never wraps:
   - `st.pills("Your arguments:", …)` with the argument texts in the backend's
@@ -924,8 +1125,8 @@ bottom. From top to bottom:
 **5) Outcome** (`attempt=<id>`, status `DEAL` or `NO_DEAL`) — `GET
 /attempts/{id}`, `GET /attempts/{id}/outcome`, the parent's outcome when the
 try is a fork and its parent is closed, `GET /scenarios/{scenario_id}`,
-`GET /attempts?scenario_id=` (for the tree), and `/outcome` for every other
-closed try in the tree.
+`GET /attempts?scenario_id=` (for the tree), `/outcome` for every other
+closed try in the tree, and `GET /attempts/{id}/feedback` (404: none yet).
 
 - Button "Back to the conversation" (tertiary, key `back_chat_<attempt id>`,
   sets `view=chat`). That read-only view shows the track and the conversation
@@ -954,6 +1155,20 @@ closed try in the tree.
 - A table Item / You wanted / You got / Their line / Result (`st.columns`
   rows): `name`, `target_value`, `agreed` or "—", `hidden_limit`, the verdict
   words with their icon.
+- A "Coach feedback" card (key `feedback-<attempt id>`). With `rounds_used` 0
+  it shows only "There are no rounds to review." and no button (as "Try a
+  different answer" is absent then). Otherwise, with no feedback yet: the
+  caption "Get a round-by-round review of this try." and a button "Get
+  feedback" (key `feedback_get_<attempt id>`, spinner "Writing your
+  feedback…"). With feedback: per round "Round N · <tactic words>" and the
+  note, then "What worked" (strengths), "What you could try" (missed), "Next
+  time" (next_try), and a tertiary button "Write it again" (key
+  `feedback_redo_<attempt id>`). Tactic words: `ANCHOR` "Named a number",
+  `JUSTIFY` "Gave a reason", `QUESTION` "Asked a question", `TRADE` "Offered
+  a trade", `CONCEDE` "Moved toward them", `ALTERNATIVE` "Mentioned another
+  option", `ACCEPT` "Accepted", `OTHER` "Other". Errors: 503 "AI service is
+  unavailable, try again in a minute."; 502 "The coach's answer couldn't be
+  used. Press Get feedback to try again."; 409 the backend's sentence.
 - Buttons "Practise again" (primary, key `again_<attempt id>`: `POST
   /scenarios/{scenario_id}/attempts`, then the new try opens) and "Try a
   different answer" (key `branch_pick_<attempt id>`): a dialog "Try a different

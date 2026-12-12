@@ -30,3 +30,10 @@ data/
 # Playwright output
 test-results/
 .claude/
+
+# Any local env file (keys); only the example is committed
+.env.*
+!.env.example
+
+# Database backups (scripts/backup-db.sh): real data, never committed
+backups/

@@ -64,6 +64,8 @@ ADDED_COLUMNS: list[tuple[str, str, str, str | None]] = [
         "UPDATE scenarios SET is_example = 1 WHERE title IN "
         "('Annual salary review', 'Buying a used car', 'Website redesign quote')",
     ),
+    # Rounds saved before the AI service existed were all scripted.
+    ("rounds", "reply_source", "VARCHAR(8) NOT NULL DEFAULT 'scripted'", None),
 ]
 
 

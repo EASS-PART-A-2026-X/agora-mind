@@ -1,15 +1,47 @@
-# Both services on one machine: docker compose up --build -d
-# The AI service joins in EX3. No secrets here.
+# All three services on one machine: docker compose up --build -d
+# No secrets here: a real model's key goes in the git-ignored .env, and with no
+# .env at all the AI service runs its offline models.
 # Keep the existing project namespace so renaming the checkout preserves data.
 name: socratic-mind
 
 services:
+  ai-service:
+    build: ./ai-service
+    # No ports: only the backend reaches it, on the Compose network.
+    env_file:
+      - path: .env
+        required: false # a clean clone has no .env and still starts
+    environment:
+      AI_MODEL: ${AI_MODEL:-} # empty = the deterministic offline models
+      AI_DAILY_REQUEST_LIMIT: ${AI_DAILY_REQUEST_LIMIT:-} # empty = no cap
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   backend:
     build: ./backend
+    environment:
+      AI_SERVICE_URL: http://ai-service:8001 # the service name on the network
+      # Only these two lines of .env reach the container (empty = analytics off).
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-}
     volumes:
       - backend-data:/app/data  # the SQLite file survives `docker compose down`
     ports:
       - "127.0.0.1:8000:8000"  # this machine only
+    depends_on:
+      ai-service:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -21,16 +53,22 @@ services:
       retries: 3
       start_period: 10s
       start_interval: 1s  # check every second while starting, so the frontend waits less
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   frontend:
     build: ./frontend
     environment:
       BACKEND_URL: http://backend:8000  # the service name on the Compose network
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-}
     depends_on:
       backend:
         condition: service_healthy
     ports:
       - "127.0.0.1:8501:8501"  # this machine only
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
 volumes:
   backend-data:

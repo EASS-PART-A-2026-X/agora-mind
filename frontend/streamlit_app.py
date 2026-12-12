@@ -25,6 +25,9 @@ NO_ARGUMENTS = (
 )
 NEW_TRY = "New try started. Your first message opens the conversation."
 TEN_ROUNDS = "That's 10 rounds. Accept the offer or walk away."
+SCRIPTED_REPLY = "The AI counterpart is offline, so this reply is scripted."
+AI_PLAYS_THEM = "The AI counterpart plays them this way when it's online."
+ANALYTICS_NOTE = "Anonymous usage analytics: counts only, never what you type."
 PRACTICE_NOTE = (
     "Sent messages stay in this chat. To redo a round, choose "
     "**Try a different answer here** below your message."
@@ -1155,6 +1158,8 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
                 if scenario.get("is_example"):
                     line += " :gray-badge[Example]"
                 st.caption(line)
+        if api.analytics_enabled():
+            st.caption(ANALYTICS_NOTE)
 
 
 # --- 1) Overview ---
@@ -2923,6 +2928,13 @@ def other_side_card(scenario: api.Scenario) -> None:
             st.markdown(plain(scenario["counterpart"][:1].upper()))
         with name_col:
             st.markdown(f"**{plain(first_upper(scenario['counterpart']))}**")
+            if scenario["counterpart_role"]:
+                st.caption(plain(scenario["counterpart_role"]))
+        if scenario["counterpart_traits"]:
+            with st.container(key=f"traits-{sid}", horizontal=True, gap="small"):
+                for trait in scenario["counterpart_traits"]:
+                    st.badge(plain(trait), color="gray")
+        st.caption(AI_PLAYS_THEM)
 
 
 def try_chip_label(attempt: api.Attempt, number: int, rows) -> str:
@@ -3401,6 +3413,8 @@ def conversation(
             reply = rnd["counterpart_message"]
             st.markdown(plain(reply) if reply else "No reply was saved for this round.")
             offer_chips(rnd, items, previous, show_values=show_offer_values)
+            if rnd.get("reply_source") == "scripted":
+                st.caption(SCRIPTED_REPLY)
 
     open_round = st.session_state.get("fork_round_id")
     for rnd in attempt["rounds"]:
@@ -3760,6 +3774,59 @@ def outcome_table(rows: list[api.OutcomeRow]) -> None:
             st.markdown(verdict_words(row))
 
 
+TACTIC_WORDS = {
+    "ANCHOR": "Named a number",
+    "JUSTIFY": "Gave a reason",
+    "QUESTION": "Asked a question",
+    "TRADE": "Offered a trade",
+    "CONCEDE": "Moved toward them",
+    "ALTERNATIVE": "Mentioned another option",
+    "ACCEPT": "Accepted",
+    "OTHER": "Other",
+}
+
+
+def ask_for_feedback(aid: int) -> None:
+    """POST feedback; on success the card shows it after the rerun."""
+    try:
+        with st.spinner("Writing your feedback…"):
+            api.request_feedback(aid)
+    except api.BackendUnavailable as error:
+        backend_down(error)
+    except api.BackendError as error:
+        st.error(plain(str(error)))
+        return
+    st.rerun()  # the review in the card is the confirmation
+
+
+def feedback_card(attempt: api.Attempt) -> None:
+    aid = attempt["id"]
+    with st.container(border=True, key=f"feedback-{aid}"):
+        st.subheader("Coach feedback")
+        if attempt["rounds_used"] == 0:
+            st.markdown("There are no rounds to review.")
+            return
+        feedback = load("Loading the outcome…", api.get_feedback, aid)
+        if feedback is None:
+            st.caption("Get a round-by-round review of this try.")
+            if st.button("Get feedback", key=f"feedback_get_{aid}", type="primary"):
+                ask_for_feedback(aid)
+            return
+        for note in feedback["rounds"]:
+            words = TACTIC_WORDS.get(note["tactic"], "Other")
+            st.markdown(f"**Round {note['number']} · {words}**")
+            st.markdown(plain(note["note"]))
+        st.markdown("**What worked**")
+        st.markdown("\n".join(f"- {plain(line)}" for line in feedback["strengths"]))
+        if feedback["missed"]:
+            st.markdown("**What you could try**")
+            st.markdown("\n".join(f"- {plain(line)}" for line in feedback["missed"]))
+        st.markdown("**Next time**")
+        st.markdown(plain(feedback["next_try"]))
+        if st.button("Write it again", key=f"feedback_redo_{aid}", type="tertiary"):
+            ask_for_feedback(aid)
+
+
 def tree_order(attempts: list[api.Attempt]) -> list[tuple[api.Attempt, int]]:
     """Tries with no parent by id, each followed depth-first by its forks."""
     by_id = {a["id"]: a for a in attempts}
@@ -3935,6 +4002,7 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
     parent_number = numbers.get(parent["id"]) if parent else None
     revealed_card(rows, parent_rows, parent_number)
     outcome_table(rows)
+    feedback_card(attempt)
 
     again_col, branch_col, _ = st.columns([1.3, 1.7, 2])
     if again_col.button(
@@ -3991,6 +4059,7 @@ def attempt_screen(aid: int, view: str | None) -> None:
     siblings = load(spinner, api.list_attempts, sid)
     numbers = try_numbers(siblings)
     try_number = numbers.get(aid, len(numbers) + 1)
+    note_screen("practice" if attempt["status"] == "ACTIVE" else "outcome")
     if view == "chat":
         read_only_chat(attempt, scenario, try_number)
         return
@@ -4038,6 +4107,19 @@ TZ = st.context.timezone  # the viewer's time zone; None means UTC
 def query_id(name: str) -> int | None:
     value = st.query_params.get(name)
     return int(value) if value and value.isdigit() else None
+
+
+# One anonymous id per browser session, sent with every backend call.
+if "analytics_id" not in st.session_state:
+    st.session_state["analytics_id"] = api.new_analytics_id()
+api.set_analytics_id(st.session_state["analytics_id"])
+
+
+def note_screen(name: str) -> None:
+    """Count a screen once per visit: a rerun on the same screen sends nothing."""
+    if st.session_state.get("last_screen") != name:
+        st.session_state["last_screen"] = name
+        api.track_screen(name)
 
 
 scenario_id = query_id("scenario")
@@ -4092,12 +4174,16 @@ if alert := st.session_state.pop("alert", None):
 if attempt_id is not None:
     attempt_screen(attempt_id, view)
 elif scenario_id is not None and view == "tries":
+    note_screen("room")
     tries_screen(scenario_id)
 elif scenario_id is not None:
+    note_screen("room")
     room_screen(scenario_id)
 elif is_new:
+    note_screen("setup")
     setup_screen(saved_draft)
 else:
+    note_screen("overview")
     overview(all_scenarios, all_summaries, saved_draft, profile)
 
 

@@ -8,6 +8,7 @@ from pydantic_core import PydanticCustomError
 from sqlalchemy import delete
 from sqlmodel import Session, col, select
 
+from app.analytics import TrackerDep
 from app.db import DbSession
 from app.limits import generate_limit
 from app.models import (
@@ -159,8 +160,17 @@ def _kind_label_after_update(scenario: Scenario, payload: ScenarioUpdate) -> str
 
 
 @router.post("", response_model=ScenarioPublic, status_code=status.HTTP_201_CREATED)
-def create_scenario(payload: ScenarioCreate, db: DbSession, rng: Rng) -> ScenarioPublic:
-    return to_public(db, insert_scenario(db, payload, rng))
+def create_scenario(
+    payload: ScenarioCreate, db: DbSession, rng: Rng, track: TrackerDep
+) -> ScenarioPublic:
+    scenario = insert_scenario(db, payload, rng)  # committed
+    track(
+        "scenario_created",
+        kind=str(scenario.kind),
+        item_count=len(payload.items),
+        difficulty=str(scenario.difficulty),
+    )
+    return to_public(db, scenario)
 
 
 @router.get("", response_model=list[ScenarioPublic])
@@ -248,7 +258,11 @@ def copy_title(title: str, difficulty: Difficulty) -> str:
     status_code=status.HTTP_201_CREATED,
 )
 def copy_scenario(
-    scenario_id: int, payload: ScenarioCopy, db: DbSession, rng: Rng
+    scenario_id: int,
+    payload: ScenarioCopy,
+    db: DbSession,
+    rng: Rng,
+    track: TrackerDep,
 ) -> ScenarioPublic:
     """The same negotiation at another level: fields, items and arguments are
     copied, the hidden limits are drawn again for the new level, and it has no
@@ -287,6 +301,7 @@ def copy_scenario(
     )
     db.commit()
     db.refresh(copy)
+    track("scenario_copied")
     return to_public(db, copy)
 
 

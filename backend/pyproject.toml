@@ -5,8 +5,11 @@ description = "Agora Mind backend: negotiation training API (scenarios, attempts
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
+    "httpx>=0.29.0",
+    "posthog>=6",
     "python-multipart>=0.0.20",
     "sqlmodel>=0.0.22",
+    "tenacity>=9.2.1",
     "uvicorn[standard]>=0.30",
 ]
 

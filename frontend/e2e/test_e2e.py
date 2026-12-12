@@ -278,8 +278,7 @@ def test_negotiation_round_trip(page: Page) -> None:
     expect(
         text(
             page,
-            "My starting offer is Day rate 1,100. "
-            "What change are you proposing, and why?",
+            "My starting offer is Day rate 1,100. What would make this work for you?",
         )
     ).to_be_visible()
 
@@ -386,6 +385,40 @@ def test_negotiation_round_trip(page: Page) -> None:
     expect(notice.get_by_text("Set-up discarded.")).to_have_css(
         "color", "rgb(245, 239, 252)"
     )
+
+
+def test_coach_feedback_on_a_closed_try(page: Page) -> None:
+    """EX3: one round, walk away, and the offline coach reviews it. The try is
+    deleted afterwards, so the example is left as it was."""
+    page.goto("/")
+    sidebar = page.get_by_test_id("stSidebar")
+    sidebar.get_by_role("button", name="Buying a used car", exact=True).click()
+    button(page, "Start practice chat").click()
+    enter_practice(page)
+    composer = page.get_by_test_id("stChatInput").locator("textarea")
+    composer.fill("What price range do you have in mind?")
+    composer.press("Enter")
+    expect(text(page, "Round 2")).to_be_visible()
+
+    button(page, "Walk away").click()
+    expect(text(page, "You walked away.")).to_be_visible()
+    card = page.locator('[class*="st-key-feedback-"]')
+    expect(card.get_by_text("Coach feedback", exact=True)).to_be_visible()
+    card.get_by_role("button", name="Get feedback", exact=True).click()
+    expect(card.get_by_text(re.compile(r"^Round 1 · "))).to_be_visible()
+    # The offline coach's rules: a message ending in "?" with no number.
+    expect(card.get_by_text("Round 1 · Asked a question", exact=True)).to_be_visible()
+    expect(card.get_by_text("What worked", exact=True)).to_be_visible()
+    expect(button(page, "Write it again")).to_be_visible()
+
+    # While the page reruns, the previous run's button can still be on screen.
+    remove = button(page, "Delete this try")
+    expect(remove).to_have_count(1)
+    remove.click()
+    page.get_by_role("dialog", name="Delete this try?").get_by_role(
+        "button", name="Delete permanently", exact=True
+    ).click()
+    expect(page.get_by_text(re.compile(r"^Deleted Try \d+\.$"))).to_be_visible()
 
 
 def test_profile_avatar_selection_and_persistence(page: Page) -> None:

@@ -200,6 +200,7 @@ class FakeBackend:
         self.profile: dict = dict(PROFILE)
         self.images: dict[int, bytes] = {}  # uploaded pictures by id
         self.draft: dict | None = None  # the set-up's state, as last PUT
+        self.feedback: dict[int, dict] = {}  # coach feedback by attempt id
 
         self.health = mock.get("/health").respond(200, json={"status": "ok"})
         self.list_scenarios = mock.get("/scenarios").mock(side_effect=self._scenarios)
@@ -219,6 +220,9 @@ class FakeBackend:
         self.get_outcome = mock.get(
             path__regex=r"^/attempts/(?P<aid>\d+)/outcome$"
         ).mock(side_effect=self._outcome)
+        self.get_feedback = mock.get(
+            path__regex=r"^/attempts/(?P<aid>\d+)/feedback$"
+        ).mock(side_effect=self._feedback)
         self.get_labels = mock.get("/labels").mock(
             side_effect=lambda request: httpx.Response(200, json=self.labels)
         )
@@ -338,6 +342,12 @@ class FakeBackend:
             return httpx.Response(200, json=self.outcomes[int(aid)])
         detail = f"Attempt {aid} is still ACTIVE; close it to see the outcome"
         return httpx.Response(409, json={"detail": detail})
+
+    def _feedback(self, request: httpx.Request, aid: str) -> httpx.Response:
+        if int(aid) in self.feedback:
+            return httpx.Response(200, json=self.feedback[int(aid)])
+        detail = f"There is no feedback for attempt {aid} yet"
+        return httpx.Response(404, json={"detail": detail})
 
     def outcome_calls(self) -> list[int]:
         return [

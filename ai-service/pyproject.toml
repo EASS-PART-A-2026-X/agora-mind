@@ -1,0 +1,33 @@
+[project]
+name = "agora-mind-ai-service"
+version = "0.1.0"
+description = "Agora Mind AI service: the counterpart's words and the coach feedback (Pydantic AI)"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi[standard]>=0.165.1",
+    "pydantic-ai-slim[anthropic,google,openai]>=2.57,<3",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.0",
+    "pydantic-evals>=2.57,<3",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.fastapi]
+entrypoint = "app.main:app"
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

@@ -1,0 +1,59 @@
+# Agora Mind AI service
+
+The third service. It writes the counterpart's words for each practice round
+(`POST /reply`) and the coach feedback on a closed try (`POST /feedback`). Only the
+backend calls it; it stores nothing. The backend decides every offer and keeps
+the hidden limits, so they never reach a model. The full contract is in the
+repository's `CLAUDE.md` ("AI service contract").
+
+## Run
+
+```bash
+cd ai-service
+uv sync
+uv run fastapi dev --port 8001     # http://localhost:8001/docs
+```
+
+With `AI_MODEL` unset, empty or `offline`, the service uses deterministic
+offline models: no key, no network, no cost. To try a real model, put the
+settings in the git-ignored `.env` at the repository root and pass it in:
+
+```bash
+# ../.env
+AI_MODEL=google:<model-id>
+GOOGLE_API_KEY=...
+
+uv run --env-file ../.env fastapi dev --port 8001
+```
+
+Other providers follow the same pattern (`ollama:<tag>` with
+`OLLAMA_BASE_URL=http://localhost:11434/v1`, `openai:<model-id>` with
+`OPENAI_API_KEY`, `anthropic:<model-id>` with `ANTHROPIC_API_KEY`).
+`AI_DAILY_REQUEST_LIMIT` (optional) caps the agent runs per UTC day.
+
+## Test
+
+```bash
+uv run pytest                                   # no key, no network
+uv run ruff check . && uv run ruff format --check .
+```
+
+Evals (Lecture 9): `uv run python -m evals.run_evals reply` (or `feedback`);
+see "Evaluation results" in the repository's README.
+
+The tests never call a real model: `tests/conftest.py` sets
+`models.ALLOW_MODEL_REQUESTS = False`, and each test swaps in a `TestModel` or a
+scripted `FunctionModel` with `agent.override(...)`.
+
+## Files
+
+| File | What it holds |
+|---|---|
+| `app/schemas.py` | the request and response models |
+| `app/numbers.py` | `numbers_in()`: which numbers a text mentions |
+| `app/rules.py` | the text rules (forbidden words, sentences, the final line), shared by validators and evals |
+| `app/reply_agent.py` | the `/reply` agent, its prompt and its output validator |
+| `app/feedback_agent.py` | the `/feedback` agent, its prompt and its output validator |
+| `app/offline.py` | the deterministic offline models (the feedback model's tactic rules are listed at the top) |
+| `app/main.py` | the endpoints, the daily cap and the error mapping |
+| `evals/` | the eval cases (`*_cases.yaml`) and `run_evals.py` |

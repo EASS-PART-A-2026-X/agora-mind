@@ -6,11 +6,14 @@ show as is: words plus a next step ("States and errors" in the UI contract).
 There are no retries.
 """
 
+import atexit
 import base64
 import difflib
 import json
 import os
+import uuid
 from collections.abc import Callable, Iterable, Sequence
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, time
 from html import escape
 from io import BytesIO
@@ -19,10 +22,76 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from PIL import Image, UnidentifiedImageError
+from posthog import Posthog
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
+# A round or a fork waits for the AI service's words (the backend gives up and
+# uses the scripted reply after about 14.5 s), so it gets longer than a read.
+ROUND_TIMEOUT = httpx.Timeout(30.0, connect=2.0)
+# Feedback: the backend may try the AI service 3 times (about 91.5 s at worst).
+FEEDBACK_TIMEOUT = httpx.Timeout(100.0, connect=2.0)
 PAGE_SIZE = 100  # the backend's largest `limit`
+
+# --- anonymous analytics (PostHog), off unless POSTHOG_API_KEY is set ---
+# Only screen names and the per-session id: never what the user typed. The
+# session's id also goes to the backend as X-Analytics-Id on every call.
+POSTHOG_DEFAULT_HOST = "https://eu.i.posthog.com"
+ANALYTICS_HEADER = "X-Analytics-Id"
+# Streamlit runs each session's script in its own thread: a ContextVar keeps
+# one session's id from leaking into another's calls.
+_analytics_id: ContextVar[str | None] = ContextVar("analytics_id", default=None)
+
+
+def _make_posthog(key: str, host: str) -> Posthog | None:
+    key = key.strip()
+    if not key:
+        return None
+    return Posthog(key, host=host.strip() or POSTHOG_DEFAULT_HOST, disable_geoip=True)
+
+
+_posthog = _make_posthog(
+    os.getenv("POSTHOG_API_KEY", ""), os.getenv("POSTHOG_HOST", "")
+)
+
+
+@atexit.register
+def _flush_analytics() -> None:
+    """Send what is still queued when the frontend stops."""
+    if _posthog is not None:
+        try:
+            _posthog.shutdown()
+        except Exception:  # noqa: BLE001 - analytics never breaks anything
+            pass
+
+
+def analytics_enabled() -> bool:
+    return _posthog is not None
+
+
+def new_analytics_id() -> str:
+    """A fresh anonymous id for one browser session (32 hex characters)."""
+    return uuid.uuid4().hex
+
+
+def set_analytics_id(value: str | None) -> None:
+    """The id this session's backend calls and events carry."""
+    _analytics_id.set(value)
+
+
+def track_screen(name: str) -> None:
+    """One "screen_viewed" event; failures are swallowed (a background queue)."""
+    if _posthog is None:
+        return
+    try:
+        _posthog.capture(
+            "screen_viewed",
+            distinct_id=_analytics_id.get() or "anonymous",
+            properties={"screen": name},
+        )
+    except Exception:  # noqa: BLE001 - analytics never breaks the page
+        pass
+
 
 # The request never left this machine, so nothing changed on the backend.
 NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.UnsupportedProtocol)
@@ -38,6 +107,8 @@ CHANGE_MAYBE_SAVED = (
     "Your change may have been saved. Reload the page to check before trying again."
 )
 READ_NO_ANSWER = "The backend took too long to answer. Reload the page to try again."
+AI_UNAVAILABLE = "AI service is unavailable, try again in a minute."
+AI_INVALID = "The coach's answer couldn't be used. Press Get feedback to try again."
 SCENARIO_GONE = "That negotiation no longer exists. Pick another one from the sidebar."
 ATTEMPT_GONE = "That try no longer exists. Open the negotiation to see the others."
 NOT_THE_API = (
@@ -159,6 +230,7 @@ class Round(TypedDict):
     user_message: str
     counterpart_message: str | None
     counterpart_offer: list[Offer]
+    reply_source: NotRequired[Literal["ai", "scripted"]]  # who wrote the reply
     created_at: str
 
 
@@ -190,6 +262,34 @@ class OutcomeRow(TypedDict):
     verdict: Verdict
     gap_to_limit: float | None
     target_was_reachable: bool
+
+
+Tactic = Literal[
+    "ANCHOR",
+    "JUSTIFY",
+    "QUESTION",
+    "TRADE",
+    "CONCEDE",
+    "ALTERNATIVE",
+    "ACCEPT",
+    "OTHER",
+]
+
+
+class RoundNote(TypedDict):
+    number: int
+    tactic: Tactic
+    note: str
+
+
+class Feedback(TypedDict):
+    attempt_id: int
+    rounds: list[RoundNote]
+    strengths: list[str]
+    missed: list[str]
+    next_try: str
+    model: str
+    created_at: str
 
 
 class Labels(TypedDict):
@@ -374,12 +474,16 @@ def _request(
     *,
     conflict: Conflict409 = None,
     sends_message: bool = False,
+    statuses: dict[int, str] | None = None,
     **kwargs: Any,
 ) -> httpx.Response:
     """Send one request. `conflict` is the caller's sentence (or a function of
     the backend's detail) for a 409. `sends_message` picks the lost-reply text.
+    `statuses` gives the caller's sentence for other error statuses.
     """
     kwargs.setdefault("timeout", TIMEOUT)
+    if session := _analytics_id.get():
+        kwargs["headers"] = {**kwargs.get("headers", {}), ANALYTICS_HEADER: session}
     try:
         response = httpx.request(method, f"{BACKEND_URL}{path}", **kwargs)
     except NOT_SENT as exc:  # must come first: these are TransportErrors too
@@ -391,6 +495,8 @@ def _request(
             MESSAGE_MAYBE_SAVED if sends_message else CHANGE_MAYBE_SAVED
         ) from exc
     if response.is_error:
+        if statuses and response.status_code in statuses:
+            raise BackendError(statuses[response.status_code])
         raise _error_for(response, conflict)
     return response
 
@@ -620,6 +726,7 @@ def send_round(attempt_id: int, user_message: str) -> Round:
             f"/attempts/{attempt_id}/rounds",
             json={"user_message": user_message},
             sends_message=True,
+            timeout=ROUND_TIMEOUT,
         )
     )
 
@@ -631,6 +738,29 @@ def fork_attempt(attempt_id: int, from_round: int, user_message: str) -> Attempt
             f"/attempts/{attempt_id}/fork",
             json={"from_round": from_round, "user_message": user_message},
             sends_message=True,
+            timeout=ROUND_TIMEOUT,
+        )
+    )
+
+
+def get_feedback(attempt_id: int) -> Feedback | None:
+    """The coach's feedback on a closed try, or None when there is none yet."""
+    try:
+        return _json(_request("GET", f"/attempts/{attempt_id}/feedback"))
+    except NotFound:
+        return None
+
+
+def request_feedback(attempt_id: int) -> Feedback:
+    """POST (no body): the backend asks the AI service and stores the answer.
+    503 and 502 get their own words; a 409 is the backend's sentence."""
+    return _json(
+        _request(
+            "POST",
+            f"/attempts/{attempt_id}/feedback",
+            conflict=lambda detail: _sentence(detail) if detail else "",
+            statuses={503: AI_UNAVAILABLE, 502: AI_INVALID},
+            timeout=FEEDBACK_TIMEOUT,
         )
     )
 

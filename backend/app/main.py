@@ -6,11 +6,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlmodel import SQLModel
 
+from app.analytics import Analytics
 from app.db import get_database_url, make_engine, upgrade_schema
 from app.routers import (
     arguments,
     attempts,
     draft,
+    feedback,
     items,
     labels,
     profile,
@@ -32,7 +34,9 @@ def create_app(database_url: str | None = None) -> FastAPI:
         move_legacy_avatar(engine)
         seed_scenarios(engine)
         app.state.engine = engine
+        app.state.analytics = Analytics.from_env()  # off without POSTHOG_API_KEY
         yield
+        app.state.analytics.shutdown()  # send what is still queued
         engine.dispose()
 
     app = FastAPI(title="Agora Mind API", version="0.1.0", lifespan=lifespan)
@@ -44,6 +48,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app.include_router(labels.router)
     app.include_router(profile.router)
     app.include_router(draft.router)
+    app.include_router(feedback.router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(

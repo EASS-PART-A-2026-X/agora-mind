@@ -8,7 +8,15 @@
 # The project name (-p agora-e2e) keeps its containers and network apart
 # from the default `socratic-mind` project; both can run at the same time.
 services:
+  ai-service:
+    environment:
+      # A literal "" replaces the value from .env: the e2e stack always uses the
+      # offline models, even when .env names a real model.
+      AI_MODEL: ""
+
   backend:
+    environment:
+      POSTHOG_API_KEY: "" # never analytics from a test run, even with a key in .env
     volumes: !override
       # In memory: the database starts empty (with the examples) on every
       # start and disappears with the container.
@@ -20,5 +28,7 @@ services:
       - "127.0.0.1:8100:8000"
 
   frontend:
+    environment:
+      POSTHOG_API_KEY: ""
     ports: !override
       - "127.0.0.1:8601:8501"

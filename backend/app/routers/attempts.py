@@ -5,18 +5,23 @@ single round. To "edit" a past answer, fork the attempt from that round; the
 parent stays exactly as it was.
 
 Every round stores the user's message, the counterpart's reply and its offer for
-each item. Until the AI service exists (EX3) the reply comes from the scripted
-counterpart in app.counterpart; the backend owns every rule either way. A DEAL
-accepts the latest offers, so a deal is always one the counterpart offered.
+each item. The offers always come from the scripted counterpart in
+app.counterpart; the words come from the AI service's /reply when it answers,
+otherwise from the scripted counterpart too (reply_source says which). The
+backend owns every rule either way. A DEAL accepts the latest offers, so a deal
+is always one the counterpart offered.
 """
 
 from collections.abc import Sequence
-from typing import Annotated, NoReturn
+from dataclasses import dataclass
+from typing import Annotated, Any, NoReturn
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 
+from app.ai_client import AIClient, AIClientDep
+from app.analytics import TrackerDep
 from app.counterpart import format_offers, scripted_message, scripted_offer
 from app.db import DbSession
 from app.limits import is_better_or_equal, item_verdict
@@ -24,6 +29,7 @@ from app.models import (
     MAX_ROUNDS,
     AgreedValue,
     Attempt,
+    AttemptFeedback,
     AttemptPublic,
     AttemptStatus,
     CloseCreate,
@@ -32,12 +38,14 @@ from app.models import (
     ItemVerdict,
     OfferPublic,
     OutcomePublic,
+    ReplySource,
     Round,
     RoundCreate,
     RoundOffer,
     RoundPublic,
     Scenario,
     ScenarioItem,
+    ScenarioKind,
     utc_now,
 )
 from app.routers.scenarios import get_scenario_or_404
@@ -47,6 +55,16 @@ router = APIRouter(tags=["attempts"])
 # Deliberately generic: it must never hint at where the limit is.
 TERMS_REFUSED = "The counterpart would not agree to these terms."
 NO_OFFER = "There is no offer on the table yet"
+
+# The kind in words, as the AI service reads it (OTHER uses its kind_label).
+KIND_WORDS = {
+    ScenarioKind.JOB_TERMS: "Job terms",
+    ScenarioKind.PURCHASE: "Purchase",
+    ScenarioKind.FREELANCE: "Freelance",
+}
+# How many earlier rounds /reply sees. The contract allows 9; fewer keeps every
+# model request small, and a retry re-sends all of it (Lecture 9).
+HISTORY_TURNS = 4
 
 
 # --- helpers ---
@@ -65,6 +83,17 @@ def get_attempt_or_404(db: Session, attempt_id: int) -> Attempt:
     if attempt is None:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, f"Attempt {attempt_id} not found"
+        )
+    return attempt
+
+
+def _active_attempt_or_error(db: Session, attempt_id: int) -> Attempt:
+    """The attempt, if it exists (404) and still takes rounds (409)."""
+    attempt = get_attempt_or_404(db, attempt_id)
+    if attempt.status != AttemptStatus.ACTIVE:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Attempt {attempt_id} is {attempt.status} and takes no more rounds",
         )
     return attempt
 
@@ -159,10 +188,34 @@ def _within_limit(item: ScenarioItem, value: float) -> bool:
     )
 
 
-def _scripted_round(
-    db: Session, scenario_id: int, attempt_id: int, number: int, user_message: str
-) -> tuple[Round, list[tuple[ScenarioItem, float]]]:
-    """A new round with the scripted reply, and its offer for every item."""
+@dataclass(frozen=True)
+class PlannedRound:
+    """A round decided before the AI call: plain values only, no ORM objects,
+    so the session can be closed while the AI service thinks."""
+
+    number: int
+    user_message: str
+    offers: list[tuple[int, float]]  # (item_id, value) in item position order
+    scripted_reply: str
+    reply_request: dict[str, Any]  # the /reply body: never a hidden limit
+
+
+def _changed_meanwhile(attempt_id: int) -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        f"Attempt {attempt_id} changed while you were waiting. Reload the page.",
+    )
+
+
+def _plan_round(
+    db: Session,
+    scenario_id: int,
+    number: int,
+    user_message: str,
+    earlier: Sequence[Round],
+) -> PlannedRound:
+    """The offers (scripted, as always), the scripted reply as a fallback, and
+    the /reply request for the AI service's words."""
     scenario = db.get(Scenario, scenario_id)
     items = _items_of(db, scenario_id)
     offers = [
@@ -179,22 +232,65 @@ def _scripted_round(
         )
         for item in items
     ]
-    message = scripted_message(
+    offers_text = format_offers([(i.name, i.unit, v, i.unit_label) for i, v in offers])
+    final = all(value == item.hidden_limit for item, value in offers)
+    scripted = scripted_message(
         number,
-        at_limit=all(value == item.hidden_limit for item, value in offers),
+        at_limit=final,
         counterpart=scenario.counterpart,
         user_message=user_message,
-        offers_text=format_offers(
-            [(i.name, i.unit, v, i.unit_label) for i, v in offers]
-        ),
+        offers_text=offers_text,
     )
-    new_round = Round(
-        attempt_id=attempt_id,
+    request = {
+        "counterpart": scenario.counterpart,
+        "counterpart_role": scenario.counterpart_role,
+        "counterpart_traits": list(scenario.counterpart_traits),
+        "kind_label": KIND_WORDS.get(ScenarioKind(scenario.kind), scenario.kind_label),
+        "difficulty": str(scenario.difficulty),
+        "round_number": number,
+        "final": final,
+        "user_message": user_message,
+        "history": [
+            {"user": r.user_message, "counterpart": (r.counterpart_message or "")[:400]}
+            for r in list(earlier)[-HISTORY_TURNS:]
+        ],
+        "offers_text": offers_text,
+    }
+    return PlannedRound(
         number=number,
         user_message=user_message,
-        counterpart_message=message,
+        offers=[(item.id, value) for item, value in offers],
+        scripted_reply=scripted,
+        reply_request=request,
     )
-    return new_round, offers
+
+
+def _reply_for(ai: AIClient, planned: PlannedRound) -> tuple[str, ReplySource]:
+    """The AI service's words, or the scripted ones when it can't answer."""
+    message = ai.reply(planned.reply_request)
+    if message:
+        return message, ReplySource.ai
+    return planned.scripted_reply, ReplySource.scripted
+
+
+def _write_round(
+    db: Session,
+    attempt_id: int,
+    planned: PlannedRound,
+    message: str,
+    source: ReplySource,
+) -> Round:
+    new_round = Round(
+        attempt_id=attempt_id,
+        number=planned.number,
+        user_message=planned.user_message,
+        counterpart_message=message,
+        reply_source=source,
+    )
+    db.add(new_round)
+    db.flush()  # assigns new_round.id inside the same transaction
+    _add_offer_rows(db, new_round.id, planned.offers)
+    return new_round
 
 
 def _add_offer_rows(
@@ -214,12 +310,13 @@ def _add_offer_rows(
     response_model=AttemptPublic,
     status_code=status.HTTP_201_CREATED,
 )
-def create_attempt(scenario_id: int, db: DbSession) -> AttemptPublic:
+def create_attempt(scenario_id: int, db: DbSession, track: TrackerDep) -> AttemptPublic:
     get_scenario_or_404(db, scenario_id)
     attempt = Attempt(scenario_id=scenario_id)
     db.add(attempt)
     db.commit()
     db.refresh(attempt)
+    track("attempt_started")
     return _to_public(attempt, [], {})
 
 
@@ -254,40 +351,49 @@ def read_attempt(attempt_id: int, db: DbSession) -> AttemptPublic:
     response_model=RoundPublic,
     status_code=status.HTTP_201_CREATED,
 )
-def add_round(attempt_id: int, payload: RoundCreate, db: DbSession) -> RoundPublic:
+def add_round(
+    attempt_id: int,
+    payload: RoundCreate,
+    db: DbSession,
+    ai: AIClientDep,
+    track: TrackerDep,
+) -> RoundPublic:
     """Append the next round with the counterpart's reply and offers.
 
-    The server picks the number; the client cannot. The message, the reply and
-    the offers are saved in one transaction.
+    The server picks the number; the client cannot. The offers are decided
+    first; then, with no transaction or connection held, the AI service writes
+    the words (or the scripted reply stands in). The message, the reply, the
+    offers and reply_source are then saved in one transaction.
     """
-    attempt = get_attempt_or_404(db, attempt_id)
-    if attempt.status != AttemptStatus.ACTIVE:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"Attempt {attempt_id} is {attempt.status} and takes no more rounds",
-        )
-    used = _round_count(db, attempt_id)
+    attempt = _active_attempt_or_error(db, attempt_id)
+    earlier = _rounds_of(db, [attempt_id])
+    used = len(earlier)
     if used >= MAX_ROUNDS:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"Attempt {attempt_id} already has {MAX_ROUNDS} rounds; close it",
         )
-    new_round, offers = _scripted_round(
-        db, attempt.scenario_id, attempt_id, used + 1, payload.user_message
+    planned = _plan_round(
+        db, attempt.scenario_id, used + 1, payload.user_message, earlier
     )
-    db.add(new_round)
+    db.close()  # end the read: nothing is held while the AI service answers
+
+    message, source = _reply_for(ai, planned)
+
+    # A new transaction. The attempt may have been closed, deleted or given
+    # another round while we waited.
+    _active_attempt_or_error(db, attempt_id)
+    if _round_count(db, attempt_id) != used:
+        raise _changed_meanwhile(attempt_id)
     try:
-        db.flush()  # assigns new_round.id inside the same transaction
-        _add_offer_rows(db, new_round.id, [(item.id, v) for item, v in offers])
+        new_round = _write_round(db, attempt_id, planned, message, source)
         db.commit()
     except IntegrityError:
         # Two requests raced for the same number; the unique constraint caught it.
         db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"Attempt {attempt_id} changed meanwhile; reload it and try again",
-        ) from None
+        raise _changed_meanwhile(attempt_id) from None
     db.refresh(new_round)
+    track("round_sent", round_number=new_round.number, reply_source=str(source))
     return _round_public(new_round, _offers_of(db, [new_round.id])[new_round.id])
 
 
@@ -296,12 +402,18 @@ def add_round(attempt_id: int, payload: RoundCreate, db: DbSession) -> RoundPubl
     response_model=AttemptPublic,
     status_code=status.HTTP_201_CREATED,
 )
-def fork_attempt(attempt_id: int, payload: ForkCreate, db: DbSession) -> AttemptPublic:
+def fork_attempt(
+    attempt_id: int,
+    payload: ForkCreate,
+    db: DbSession,
+    ai: AIClientDep,
+    track: TrackerDep,
+) -> AttemptPublic:
     """A new ACTIVE attempt on the same scenario (so the same hidden limits).
 
-    It copies rounds 1..from_round-1 with both messages and their offers, then
-    adds round from_round with the new user_message and a fresh scripted reply.
-    The parent is never modified.
+    It copies rounds 1..from_round-1 with both messages, their offers and their
+    reply_source, then adds round from_round with the new user_message, a fresh
+    reply (AI or scripted) and a scripted offer. The parent is never modified.
     """
     parent = get_attempt_or_404(db, attempt_id)
     parent_rounds = _rounds_of(db, [attempt_id])
@@ -311,44 +423,51 @@ def fork_attempt(attempt_id: int, payload: ForkCreate, db: DbSession) -> Attempt
             f"from_round must be between 1 and {len(parent_rounds)}, the number of "
             f"rounds in attempt {attempt_id}",
         )
+    scenario_id = parent.scenario_id
+    kept = [r for r in parent_rounds if r.number < payload.from_round]
+    parent_offers = _offers_of(db, [r.id for r in kept])
+    copies = [
+        (
+            Round(
+                number=r.number,
+                user_message=r.user_message,
+                counterpart_message=r.counterpart_message,
+                reply_source=r.reply_source,
+            ),
+            [(o.item_id, o.value) for o, _ in parent_offers[r.id]],
+        )
+        for r in kept
+    ]
+    planned = _plan_round(
+        db, scenario_id, payload.from_round, payload.user_message, kept
+    )
+    db.close()  # end the read: nothing is held while the AI service answers
 
+    message, source = _reply_for(ai, planned)
+
+    get_attempt_or_404(db, attempt_id)  # deleted while we waited?
     child = Attempt(
-        scenario_id=parent.scenario_id,
-        parent_attempt_id=parent.id,
+        scenario_id=scenario_id,
+        parent_attempt_id=attempt_id,
         forked_at_round=payload.from_round,
     )
     db.add(child)
     db.flush()  # assigns child.id inside the same transaction
-
-    kept = [r for r in parent_rounds if r.number < payload.from_round]
-    parent_offers = _offers_of(db, [r.id for r in kept])
-    for r in kept:
-        copy = Round(
-            attempt_id=child.id,
-            number=r.number,
-            user_message=r.user_message,
-            counterpart_message=r.counterpart_message,
-        )
+    for copy, offers in copies:
+        copy.attempt_id = child.id
         db.add(copy)
         db.flush()
-        _add_offer_rows(
-            db, copy.id, [(o.item_id, o.value) for o, _ in parent_offers[r.id]]
-        )
-
-    new_round, offers = _scripted_round(
-        db, parent.scenario_id, child.id, payload.from_round, payload.user_message
-    )
-    db.add(new_round)
-    db.flush()
-    _add_offer_rows(db, new_round.id, [(item.id, v) for item, v in offers])
+        _add_offer_rows(db, copy.id, offers)
+    _write_round(db, child.id, planned, message, source)
     db.commit()
     db.refresh(child)
+    track("attempt_forked")
     return to_public(db, child)
 
 
 @router.post("/attempts/{attempt_id}/close", response_model=AttemptPublic)
 def close_attempt(
-    attempt_id: int, payload: CloseCreate, db: DbSession
+    attempt_id: int, payload: CloseCreate, db: DbSession, track: TrackerDep
 ) -> AttemptPublic:
     """NO_DEAL walks away. DEAL accepts the counterpart's latest offers.
 
@@ -391,7 +510,14 @@ def close_attempt(
     db.add(attempt)
     db.commit()
     db.refresh(attempt)
-    return to_public(db, attempt)
+    public = to_public(db, attempt)
+    track(
+        "attempt_closed",
+        outcome=str(attempt.status),
+        rounds_used=public.rounds_used,
+        verdicts=[str(row.verdict) for row in read_outcome(attempt_id, db)],
+    )
+    return public
 
 
 @router.get("/attempts/{attempt_id}/outcome", response_model=list[OutcomePublic])
@@ -464,7 +590,11 @@ def delete_attempt(attempt_id: int, db: DbSession) -> None:
         select(AgreedValue).where(AgreedValue.attempt_id == attempt_id)
     ).all():
         db.delete(row)
-    db.flush()  # offers and agreed values go before the rows they point to
+    for row in db.exec(
+        select(AttemptFeedback).where(AttemptFeedback.attempt_id == attempt_id)
+    ).all():
+        db.delete(row)  # its feedback goes too
+    db.flush()  # offers, agreed values and feedback go before what they point to
     for r in rounds:
         db.delete(r)
     db.flush()  # rounds go before the attempt, so the foreign keys hold

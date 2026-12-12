@@ -84,6 +84,17 @@ class ArgumentPriority(StrEnum):
     BACKUP = "BACKUP"
 
 
+class ReplySource(StrEnum):
+    """Who wrote a round's counterpart_message.
+
+    Member names equal their values on purpose: SQLModel stores an enum's name,
+    and older databases get the column filled with the text 'scripted'.
+    """
+
+    ai = "ai"  # the AI service's /reply
+    scripted = "scripted"  # app.counterpart (the fallback, and older rounds)
+
+
 class ItemVerdict(StrEnum):
     REACHED_TARGET = "REACHED_TARGET"
     MAXED_OUT = "MAXED_OUT"
@@ -198,6 +209,11 @@ class Round(SQLModel, table=True):
     number: int = Field(ge=1, le=MAX_ROUNDS)
     user_message: str = Field(max_length=2000)
     counterpart_message: str | None = None
+    # The SQL default lets older code (a rollback) insert rounds without it.
+    reply_source: ReplySource = Field(
+        default=ReplySource.scripted,
+        sa_column_kwargs={"server_default": ReplySource.scripted.value},
+    )
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -222,6 +238,20 @@ class AgreedValue(SQLModel, table=True):
     attempt_id: int = Field(foreign_key="attempts.id")
     item_id: int = Field(foreign_key="scenario_items.id")
     value: float
+
+
+class AttemptFeedback(SQLModel, table=True):
+    """The coach's review of a closed attempt (one per attempt; a new one
+    replaces it). `review` holds rounds, strengths, missed and next_try as the
+    AI service returned them, after the backend validated them."""
+
+    __tablename__ = "attempt_feedback"
+
+    id: int | None = Field(default=None, primary_key=True)
+    attempt_id: int = Field(foreign_key="attempts.id", unique=True)
+    review: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    model: str
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class Profile(SQLModel, table=True):
@@ -704,6 +734,7 @@ class RoundPublic(PublicModel):
     user_message: str
     counterpart_message: str | None
     counterpart_offer: list[OfferPublic]
+    reply_source: ReplySource
     created_at: UtcDatetime
 
 
@@ -804,6 +835,41 @@ class ProfilePublic(PublicModel):
 
 class ProfileImagePublic(PublicModel):
     id: int
+    created_at: UtcDatetime
+
+
+Tactic = Literal[
+    "ANCHOR",
+    "JUSTIFY",
+    "QUESTION",
+    "TRADE",
+    "CONCEDE",
+    "ALTERNATIVE",
+    "ACCEPT",
+    "OTHER",
+]
+FeedbackLine = Annotated[str, PydanticField(min_length=1, max_length=200)]
+
+
+class RoundNotePublic(BaseModel):
+    number: int = PydanticField(ge=1, le=MAX_ROUNDS)
+    tactic: Tactic
+    note: FeedbackLine
+
+
+class FeedbackReview(BaseModel):
+    """The review part of the feedback: also the backend's copy of the AI
+    service's /feedback response (without `model`), so it validates both."""
+
+    rounds: list[RoundNotePublic] = PydanticField(min_length=1, max_length=MAX_ROUNDS)
+    strengths: list[FeedbackLine] = PydanticField(min_length=1, max_length=3)
+    missed: list[FeedbackLine] = PydanticField(default_factory=list, max_length=3)
+    next_try: str = PydanticField(min_length=1, max_length=300)
+
+
+class FeedbackPublic(FeedbackReview):
+    attempt_id: int
+    model: str
     created_at: UtcDatetime
 
 
