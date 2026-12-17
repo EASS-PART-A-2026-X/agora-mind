@@ -1262,15 +1262,8 @@ def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> 
     titles = {scenario["id"]: scenario["title"] for scenario in scenarios}
     latest = None
     if any(summary["tries"] for summary in summaries.values()):
-        attempts = load("Finding your saved practice…", api.list_attempts)
-        latest = max(
-            (
-                attempt
-                for attempt in attempts
-                if attempt["status"] == "ACTIVE" and attempt["scenario_id"] in titles
-            ),
-            key=lambda attempt: attempt["id"],
-            default=None,
+        latest = load(
+            "Finding your saved practice…", api.latest_active_attempt, scenarios
         )
 
     home_background()
@@ -3056,7 +3049,7 @@ def tries_card(sid: int, attempts: list[api.Attempt]) -> None:
                 aid = attempt["id"]
                 rows = None
                 if attempt["status"] == "DEAL":  # only closed tries have an outcome
-                    rows = load("Loading the room…", api.get_outcome, aid)
+                    rows = load("Loading the room…", api.history_results, attempt)
                 label = try_chip_label(attempt, numbers[aid], rows)
                 if st.button(label, key=f"try_chip_{aid}"):
                     open_screen(attempt=aid)
@@ -3064,8 +3057,8 @@ def tries_card(sid: int, attempts: list[api.Attempt]) -> None:
 
 def room_screen(sid: int) -> None:
     scenario = load("Loading the room…", api.get_scenario, sid)
-    summary = load("Loading the room…", api.get_summary, sid)
-    attempts = load("Loading the room…", api.list_attempts, sid)
+    summary = all_summaries.get(sid) or load("Loading the room…", api.get_summary, sid)
+    attempts = load("Loading the room…", api.attempt_history, sid)
 
     with st.container(key="label-room"):
         st.markdown("The negotiation room")
@@ -3899,7 +3892,7 @@ def tries_tree(attempts: list[api.Attempt], here: int | None) -> None:
     numbers = try_numbers(attempts)
     by_id = {a["id"]: a for a in attempts}
     outcomes = {
-        a["id"]: load("Loading the outcome…", api.get_outcome, a["id"])
+        a["id"]: load("Loading the outcome…", api.history_results, a)
         for a in attempts
         if a["status"] != "ACTIVE"  # only closed tries have an outcome
     }
@@ -4056,7 +4049,10 @@ def attempt_screen(aid: int, view: str | None) -> None:
     attempt = load(spinner, api.get_attempt, aid)
     sid = attempt["scenario_id"]
     scenario = load(spinner, api.get_scenario, sid)
-    siblings = load(spinner, api.list_attempts, sid)
+    history = (
+        api.attempt_history if attempt["status"] != "ACTIVE" else api.list_attempts
+    )
+    siblings = load(spinner, history, sid)
     numbers = try_numbers(siblings)
     try_number = numbers.get(aid, len(numbers) + 1)
     note_screen("practice" if attempt["status"] == "ACTIVE" else "outcome")
@@ -4076,7 +4072,7 @@ def attempt_screen(aid: int, view: str | None) -> None:
 
 def tries_screen(sid: int) -> None:
     scenario = load("Loading the room…", api.get_scenario, sid)
-    attempts = load("Loading the room…", api.list_attempts, sid)
+    attempts = load("Loading the room…", api.attempt_history, sid)
     if st.button("← The room", key=f"back_room_{sid}", type="tertiary"):
         open_screen(scenario=sid)
     st.title(plain(scenario["title"]))
@@ -4101,6 +4097,11 @@ else:
     st.html(CSS)
 with st.container(key="mobile-brand"):
     brand_logo(compact=True)
+if api.DEMO_MODE:
+    st.caption(
+        ":material/lock: Shared demo · Use fictional details. "
+        "Everyone with access sees the same workspace."
+    )
 TZ = st.context.timezone  # the viewer's time zone; None means UTC
 
 
@@ -4135,11 +4136,7 @@ try:
 except api.BackendError as error:
     backend_down(error)
 
-all_scenarios = load("Loading your negotiations…", api.list_scenarios)
-all_summaries = {
-    s["id"]: load("Loading your negotiations…", api.get_summary, s["id"])
-    for s in all_scenarios
-}
+all_scenarios, all_summaries = load("Loading your negotiations…", api.overview_data)
 if is_new:
     screen = "new"
 elif attempt_id is not None:
