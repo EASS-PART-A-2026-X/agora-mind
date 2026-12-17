@@ -6,16 +6,10 @@
 #                                              or not (to check before committing)
 #   CLONE_FROM=origin scripts/clean-checkout.sh   clone from GitHub instead
 #
-# The copy has no .env, and the stack runs as its own Compose project
-# (agora-clean) on its own ports (backend 8200, frontend 8701). compose.yaml
-# says `name: socratic-mind`, so a plain `docker compose up` in the copy would
-# join the real project and its backend-data volume, and `down -v` would
-# delete that data. Every compose command here passes `-p agora-clean`.
+# Run the same verification as the workspace, in a checkout with no .env.
+# scripts/verify.sh owns the temporary agora-e2e project and its teardown.
 set -euo pipefail
 
-PROJECT="agora-clean"
-BACKEND_PORT=8200
-FRONTEND_PORT=8701
 mode="commit"
 if [ "${1:-}" = "--working-tree" ]; then
   mode="working-tree"
@@ -63,61 +57,13 @@ else
 fi
 
 cd "$work"
-if [ -e .env ]; then
-  echo "FAIL: .env is committed. Rotate every key in it, then remove it."
-  exit 1
-fi
-
-# Move the published ports, so this runs next to the normal and e2e stacks.
-# `!override` replaces the port list; without it Compose would add these ports
-# to 8000 and 8501 instead.
-cat > compose.clean.yaml <<YAML
-services:
-  backend:
-    ports: !override
-      - "127.0.0.1:${BACKEND_PORT}:8000"
-  frontend:
-    ports: !override
-      - "127.0.0.1:${FRONTEND_PORT}:8501"
-YAML
-
-compose() {
-  docker compose -p "$PROJECT" --project-directory "$work" \
-    -f compose.yaml -f compose.clean.yaml "$@"
-}
-
-# Refuse to touch anything but our own project before the first `up`.
-resolved="$(compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
-if [ "$resolved" != "$PROJECT" ]; then
-  echo "FAIL: the Compose project would be '$resolved', not '$PROJECT'. Stopping."
-  exit 1
-fi
-
-cleanup() {
-  status=$? # the exit status of the script, saved before anything else runs
-  if [ "$status" -ne 0 ]; then
-    echo "FAILED (exit $status). Last log lines from each service:"
-    compose logs --tail 80 || true
+for private in .env deploy/.env.demo deploy/.env.password; do
+  if [ -e "$private" ]; then
+    echo "FAIL: $private is committed. Rotate the credentials and remove it."
+    exit 1
   fi
-  compose down -v --rmi local || true
-  rm -rf "$work"
-  if [ "$status" -eq 0 ]; then
-    echo "Clean checkout OK: $label" # last, after the teardown output
-  fi
-}
-trap cleanup EXIT # from here on, also remove containers, volume and images
-
-compose up --build --wait --wait-timeout 180
-check() { curl --fail --silent --show-error --output /dev/null "$@"; }
-check "http://localhost:$BACKEND_PORT/health"
-check "http://localhost:$FRONTEND_PORT/_stcore/health"
-health="$(compose ps ai-service --format '{{.Health}}')"
-if [ "$health" != "healthy" ]; then
-  echo "FAIL: ai-service is '$health', not healthy."
-  exit 1
-fi
-scripts/smoke-round.sh "http://localhost:$BACKEND_PORT"
-
-for service in backend ai-service frontend; do
-  (cd "$service" && uv sync --locked --quiet && uv run pytest --quiet)
 done
+
+docker compose config --quiet
+scripts/verify.sh
+echo "Clean checkout OK: $label"

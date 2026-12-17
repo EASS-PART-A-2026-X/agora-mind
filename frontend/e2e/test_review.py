@@ -102,3 +102,67 @@ def test_layout(page: Page, example, theme):
         review("history")
     finally:
         api.delete_attempt(aid)
+
+
+def test_reload_saved_draft_and_discard(page: Page):
+    """The backend must restore a real in-progress setup across browser sessions."""
+    assert api.get_draft() is None, "Start this test with a clean e2e workspace"
+    title = "Fictional office lease review"
+    try:
+        page.goto("/?new=1")
+        field = page.get_by_placeholder("Type your answer…")
+        field.fill(title)
+        field.press("Enter")
+        expect(page.get_by_text("Who's on the other side?", exact=True)).to_be_visible()
+        page.reload()
+        resume = page.get_by_role("radio", name="Continue", exact=True)
+        resume.click()
+        expect(page.get_by_text(title, exact=True)).to_be_visible()
+        expect(page.get_by_text("Who's on the other side?", exact=True)).to_be_visible()
+        action(page, "Discard").click()
+        page.get_by_role("dialog").get_by_role("button", name="Discard").click()
+        expect(page.get_by_text("Set-up discarded.", exact=True)).to_be_visible()
+        assert api.get_draft() is None
+    finally:
+        draft = api.get_draft()
+        if draft and draft.get("answers", {}).get("title") == title:
+            api.delete_draft()
+
+
+def test_last_round_then_replay_preserves_the_deal(page: Page, example):
+    parent = api.create_attempt(example["id"])["id"]
+    fork = None
+    try:
+        for n in range(1, 10):
+            api.send_round(parent, f"Could we discuss the offer in round {n}?")
+        page.goto(f"/?attempt={parent}")
+        action(page, "Enter practice chat").click()
+        field = page.get_by_test_id("stChatInput").locator("textarea")
+        field.fill("Can you improve the warranty?")
+        field.press("Enter")
+        expect(
+            page.get_by_text(
+                "That's 10 rounds. Accept the offer or walk away.", exact=True
+            )
+        ).to_be_visible()
+        expect(field).to_have_count(0)
+        action(page, "Accept this offer").click()
+        expect(action(page, "Get feedback")).to_be_visible()
+        original = api.get_attempt(parent)
+        assert original["status"] == "DEAL"
+        assert original["rounds_used"] == 10
+        fork = api.fork_attempt(parent, 10, "Would a faster handover help?")
+        assert fork["rounds_used"] == 10
+        assert api.get_attempt(parent) == original
+        page.goto(f"/?attempt={fork['id']}")
+        action(page, "Enter practice chat").click()
+        expect(
+            page.get_by_text("Would a faster handover help?", exact=True)
+        ).to_be_visible()
+        expect(
+            page.get_by_text("Can you improve the warranty?", exact=True)
+        ).to_have_count(0)
+    finally:
+        if fork:
+            api.delete_attempt(fork["id"])
+        api.delete_attempt(parent)

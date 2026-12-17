@@ -66,6 +66,7 @@ jobs:
           persist-credentials: false
       # A clean checkout must start with zero secrets (no .env present).
       - run: docker compose config --quiet
+      - run: python3 deploy/check_config.py
       - run: docker compose up --build --wait --wait-timeout 180
       - name: Smoke test
         run: |
