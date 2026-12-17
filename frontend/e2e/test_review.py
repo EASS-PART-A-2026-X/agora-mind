@@ -44,6 +44,17 @@ def test_layout(page: Page, example, theme):
         for width in sorted(widths, reverse=True):
             height = 844 if width < 700 else 1000
             page.set_viewport_size({"width": width, "height": height})
+            if width < 700:
+                # Streamlit collapses navigation asynchronously on desktop-to-phone
+                # resize. Capture the actual screen, even on a slow CI worker.
+                page.wait_for_function(
+                    """() => {
+                    const nav=document.querySelector('[data-testid="stSidebar"]');
+                    return !nav || getComputedStyle(nav).visibility === 'hidden'
+                        || nav.getBoundingClientRect().right <= 1;
+                }""",
+                    timeout=5000,
+                )
             page.evaluate("""async () => {
                 await document.fonts.ready;
                 const imgs=[...document.images];
@@ -162,6 +173,16 @@ def test_last_round_then_replay_preserves_the_deal(page: Page, example):
         expect(
             page.get_by_text("Can you improve the warranty?", exact=True)
         ).to_have_count(0)
+        # The full index should still be reachable on a phone after changing tries.
+        page.set_viewport_size({"width": 390, "height": 844})
+        action(page, "Find a message").click()
+        jump = page.get_by_role("link", name="Go to round 10", exact=True)
+        target = f"#message-{fork['rounds'][-1]['id']}"
+        expect(jump).to_have_attribute("href", target)
+        jump.click()
+        expect(page.locator(target)).to_be_in_viewport()
+        action(page, "Hide message index").click()
+        expect(jump).to_have_count(0)
     finally:
         if fork:
             api.delete_attempt(fork["id"])

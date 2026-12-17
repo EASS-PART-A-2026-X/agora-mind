@@ -855,6 +855,7 @@ def open_screen(notice: str | None = None, **params: object) -> None:
     if "theme" in st.query_params:
         params["theme"] = st.query_params["theme"]
     st.session_state.pop("practice_entered", None)
+    st.session_state.pop("message_index_for", None)
     st.session_state["scroll_to_top"] = True
     st.query_params.from_dict(params)
     if notice:
@@ -3357,7 +3358,22 @@ def offer_chips(
 def message_index(attempt: api.Attempt) -> None:
     if not attempt["rounds"]:
         return
-    with st.popover("Find a message", icon=":material/search:"):
+    # A floating menu can end up off screen when navigation resets the scroll
+    # position. Keep the links in the document so the browser can reach them.
+    aid = attempt["id"]
+    opened = st.session_state.get("message_index_for") == aid
+    st.button(
+        "Hide message index" if opened else "Find a message",
+        icon=":material/search:",
+        key=f"find_message_{aid}",
+        on_click=st.session_state.update,
+        args=({"message_index_for": None if opened else aid},),
+    )
+    if not opened:
+        return
+    with st.container(
+        border=True, height=300 if len(attempt["rounds"]) > 3 else "content"
+    ):
         for rnd in attempt["rounds"]:
             preview = " ".join(rnd["user_message"].split())
             if len(preview) > 85:

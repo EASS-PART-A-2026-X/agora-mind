@@ -45,6 +45,16 @@ Inspect screenshots for clipped text, focus, hierarchy and legibility. Test
 keyboard navigation, zoom and a physical phone separately. Screenshots alone
 cannot establish usability.
 
+## Regression found during rehearsal
+
+On 17 December 2026 the original Chromium round trip intermittently failed
+after returning from the outcome. The link to round two was visible in the
+message popover, but the browser could not bring it into the viewport for
+30 seconds. The index now opens inline. The unmodified round trip passed in
+the full suite and again on its own. A separate check at 390 px jumped to
+round ten of a fork, verified that the target was in view and closed the
+index. For manual review, also try resizing the window with the index open.
+
 ## Ask a new user to try three tasks
 
 Use fictional details on the isolated stack. Ask a participant to prepare a
