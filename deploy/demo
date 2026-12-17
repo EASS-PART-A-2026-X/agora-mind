@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Manage the isolated, password-protected Agora Mind classroom demo."""
+
+import base64
+import http.client
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = Path("deploy/.env.demo")
+PASSWORD = Path("deploy/.env.password")
+COMPOSE = (
+    "docker compose -p agora-demo --env-file deploy/.env.demo "
+    "-f compose.yaml -f deploy/compose.prod.yaml"
+)
+
+
+def compose(*args, capture=False):
+    return subprocess.run(
+        [*COMPOSE.split(), *args],
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+    ).stdout
+
+
+def initialize():
+    if CONFIG.exists() or PASSWORD.exists():
+        sys.exit("Existing demo settings found. Refusing to replace credentials.")
+    password = secrets.token_urlsafe(24)
+    # Never put the plaintext password in a command, environment variable or log.
+    digest = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "-i",
+            "caddy:2.11.9-alpine",
+            "caddy",
+            "hash-password",
+            "--algorithm",
+            "bcrypt",
+        ],
+        input=password + "\n",
+        text=True,
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout.strip()
+    if not re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", digest):
+        sys.exit("Caddy did not return a bcrypt hash. No credential files written.")
+    with CONFIG.open("x") as config:
+        config.write(
+            f"DEMO_PASSWORD_HASH='{digest}'\n"
+            "DEMO_POSTHOG_API_KEY=\nDEMO_POSTHOG_HOST=\nDEMO_HOST=\n"
+        )
+    with PASSWORD.open("x") as secret:
+        secret.write(password + "\n")
+    print(f"Login is grader. Password saved privately in {PASSWORD}.")
+
+
+def check():
+    if not compose("ps", "-q", "gateway", capture=True).strip():
+        sys.exit("Demo gateway is down. Start it with deploy/demo up.")
+
+    def expect(path, status, headers):
+        connection = http.client.HTTPConnection("127.0.0.1", 8787, timeout=10)
+        try:
+            connection.request("GET", path, headers=headers)
+            actual = connection.getresponse().status
+            if actual != status:
+                sys.exit(f"{path} returned {actual}, expected {status}.")
+        finally:
+            connection.close()
+
+    expect("/", 401, {})
+    expect("/_stcore/stream", 401, {})
+    expect("/_stcore/health", 401, {})
+    expect("/", 421, {"Host": "invalid.example"})
+    token = base64.b64encode(b"grader:" + PASSWORD.read_bytes().strip()).decode()
+    expect("/_stcore/health", 200, {"Authorization": "Basic " + token})
+    print("Gateway rejected anonymous traffic. Authenticated Streamlit health OK.")
+
+
+def tunnel_url():
+    for _ in range(30):
+        if not compose(
+            "--profile", "quick", "ps", "-q", "tunnel", capture=True
+        ).strip():
+            sys.exit("There is no running Quick Tunnel.")
+        logs = compose(
+            "--profile", "quick", "logs", "--no-color", "tunnel", capture=True
+        )
+        # Error logs can mention the API endpoint, which is not a visitor URL.
+        urls = re.findall(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b", logs)
+        if urls:
+            print(urls[-1])
+            return
+        time.sleep(1)
+    sys.exit("No tunnel URL in 30s. Check Docker networking or run deploy/demo hide.")
+
+
+def main():
+    os.chdir(ROOT)
+    os.umask(0o077)
+    # Only the demo file supplies demo settings, even in a configured shell.
+    for key in (
+        "COMPOSE_PROFILES",
+        "DEMO_POSTHOG_API_KEY",
+        "DEMO_POSTHOG_HOST",
+        "DEMO_PASSWORD_HASH",
+        "DEMO_HOST",
+    ):
+        os.environ.pop(key, None)
+    args = sys.argv[1:]
+    if args == ["init"]:
+        initialize()
+    elif args == ["up"]:
+        compose("up", "--build", "-d", "--wait")
+        check()
+        print("http://127.0.0.1:8787")
+    elif args == ["check"]:
+        check()
+    elif args == ["share"]:
+        check()
+        compose(
+            "--profile", "quick", "up", "-d", "--no-deps", "--force-recreate", "tunnel"
+        )
+        tunnel_url()
+    elif args == ["url"]:
+        tunnel_url()
+    elif args == ["hide"]:
+        compose("--profile", "quick", "rm", "--stop", "--force", "tunnel")
+    elif args == ["down"]:
+        compose("--profile", "quick", "down")
+    elif args == ["status"]:
+        compose("--profile", "quick", "ps")
+    elif args == ["backup"] or (len(args) == 2 and args[0] == "restore"):
+        options = ["--restore", args[1]] if args[0] == "restore" else []
+        subprocess.run(
+            ["scripts/backup-db.sh", *options],
+            check=True,
+            env={**os.environ, "COMPOSE": COMPOSE},
+        )
+    else:
+        sys.exit(
+            "Usage: deploy/demo init|up|check|share|url|hide|status|"
+            "backup|restore FILE|down"
+        )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except (OSError, http.client.HTTPException) as error:
+        sys.exit(f"Demo unavailable. Check Docker and deploy/demo status. {error}")

@@ -1,0 +1,30 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# The tunnel terminates public TLS. The host port binds only to loopback.
+:8080 {
+	@unknown not host localhost 127.0.0.1 *.trycloudflare.com {$DEMO_HOST}
+	@insecure {
+		host *.trycloudflare.com
+		not header X-Forwarded-Proto https
+	}
+	route {
+		respond @unknown 421
+		respond @insecure 403
+		header {
+			-Server
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			Referrer-Policy no-referrer
+		}
+		basic_auth bcrypt {
+			grader {$DEMO_PASSWORD_HASH}
+		}
+		reverse_proxy frontend:8501 {
+			header_up -Authorization
+		}
+	}
+}

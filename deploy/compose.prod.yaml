@@ -1,0 +1,92 @@
+# Overlay for a shared classroom demo. Run through deploy/demo from the repo root.
+name: agora-demo
+
+x-analytics: &analytics
+  POSTHOG_API_KEY: ${DEMO_POSTHOG_API_KEY:-}
+  POSTHOG_HOST: ${DEMO_POSTHOG_HOST:-}
+
+services:
+  ai-service:
+    # Never inherit the developer's credentials or spend a provider's quota.
+    env_file: !reset []
+    environment: !override
+      AI_MODEL: offline
+      AI_DAILY_REQUEST_LIMIT: ""
+    networks: [model]
+    restart: unless-stopped
+
+  backend:
+    ports: !reset []
+    volumes: !override
+      - demo-data:/app/data
+    environment: !override
+      <<: *analytics
+      AI_SERVICE_URL: http://ai-service:8001
+    networks: [app, model]
+    restart: unless-stopped
+
+  frontend:
+    ports: !reset []
+    environment: !override
+      <<: *analytics
+      AGORA_DEMO: "1"
+      BACKEND_URL: http://backend:8000
+      STREAMLIT_CLIENT_SHOW_ERROR_DETAILS: none
+      STREAMLIT_SERVER_ALLOWED_HOSTS: "localhost 127.0.0.1 *.trycloudflare.com ${DEMO_HOST:-}"
+      STREAMLIT_SERVER_ENABLE_AGENT_API: "false"
+      STREAMLIT_SERVER_ENABLE_CORS: "true"
+      STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION: "true"
+      STREAMLIT_SERVER_FILE_WATCHER_TYPE: none
+    networks: [app, web]
+    restart: unless-stopped
+
+  gateway:
+    image: caddy:2.11.9-alpine
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DEMO_PASSWORD_HASH: ${DEMO_PASSWORD_HASH:?Run deploy/demo init first}
+      DEMO_HOST: ${DEMO_HOST:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:8787:8080"
+    networks: [web, edge]
+    depends_on:
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ | grep -qx 401"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
+
+  tunnel:
+    profiles: [quick]
+    image: cloudflare/cloudflared:2026.12.1
+    command: ["tunnel", "--no-autoupdate", "--url", "http://gateway:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+    depends_on:
+      gateway:
+        condition: service_healthy
+    # A restart would create a different public URL without the owner knowing.
+    restart: "no"
+
+networks:
+  edge:
+  web:
+    internal: true
+  app:
+  model:
+    internal: true
+
+volumes:
+  demo-data:
