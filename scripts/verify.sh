@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 export AI_MODEL="" AI_SERVICE_URL="" POSTHOG_API_KEY="" AI_DAILY_REQUEST_LIMIT=""
 export PYDANTIC_AI_NO_BANNER=1
 python3 deploy/check_config.py
+python3 -m unittest discover -s scripts
 for service in backend ai-service frontend; do
   (
     cd "$service"
