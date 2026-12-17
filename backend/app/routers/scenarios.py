@@ -26,10 +26,12 @@ from app.models import (
     ScenarioCreate,
     ScenarioItem,
     ScenarioKind,
+    ScenarioOverview,
     ScenarioPublic,
     ScenarioUpdate,
     check_kind_label,
 )
+from app.summaries import with_summaries
 
 router = APIRouter(prefix="/scenarios", tags=["scenarios"])
 
@@ -92,6 +94,15 @@ def _items_of(db: Session, scenario_ids: Sequence[int]) -> list[ScenarioItem]:
             .order_by(col(ScenarioItem.scenario_id), col(ScenarioItem.position))
         ).all()
     )
+
+
+def items_by_scenario(
+    db: Session, scenario_ids: Sequence[int]
+) -> dict[int, list[ScenarioItem]]:
+    groups: dict[int, list[ScenarioItem]] = {sid: [] for sid in scenario_ids}
+    for item in _items_of(db, scenario_ids):
+        groups[item.scenario_id].append(item)
+    return groups
 
 
 def _to_public(scenario: Scenario, items: Sequence[ScenarioItem]) -> ScenarioPublic:
@@ -173,22 +184,23 @@ def create_scenario(
     return to_public(db, scenario)
 
 
-@router.get("", response_model=list[ScenarioPublic])
+@router.get("", response_model=list[ScenarioOverview | ScenarioPublic])
 def list_scenarios(
     db: DbSession,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[ScenarioPublic]:
+    include_summary: bool = False,
+) -> list[ScenarioPublic] | list[ScenarioOverview]:
+    """Optionally include readiness and the latest active try in each row."""
     scenarios = db.exec(
         select(Scenario)
         .order_by(col(Scenario.id).desc())  # newest first
         .offset(offset)
         .limit(limit)
     ).all()
-    items_by_scenario: dict[int, list[ScenarioItem]] = {s.id: [] for s in scenarios}
-    for item in _items_of(db, list(items_by_scenario)):
-        items_by_scenario[item.scenario_id].append(item)
-    return [_to_public(s, items_by_scenario[s.id]) for s in scenarios]
+    groups = items_by_scenario(db, [s.id for s in scenarios])
+    public = [_to_public(s, groups[s.id]) for s in scenarios]
+    return with_summaries(db, public) if include_summary else public
 
 
 @router.get("/{scenario_id}", response_model=ScenarioPublic)

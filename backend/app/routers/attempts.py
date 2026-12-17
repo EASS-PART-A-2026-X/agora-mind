@@ -24,7 +24,7 @@ from app.ai_client import AIClient, AIClientDep
 from app.analytics import TrackerDep
 from app.counterpart import format_offers, scripted_message, scripted_offer
 from app.db import DbSession
-from app.limits import is_better_or_equal, item_verdict
+from app.limits import above_floor, is_better_or_equal, item_verdict
 from app.models import (
     MAX_ROUNDS,
     AgreedValue,
@@ -33,8 +33,10 @@ from app.models import (
     AttemptPublic,
     AttemptStatus,
     CloseCreate,
+    ClosedAttemptPublic,
     Direction,
     ForkCreate,
+    HistoryResult,
     ItemVerdict,
     OfferPublic,
     OutcomePublic,
@@ -48,7 +50,7 @@ from app.models import (
     ScenarioKind,
     utc_now,
 )
-from app.routers.scenarios import get_scenario_or_404
+from app.routers.scenarios import get_scenario_or_404, items_by_scenario
 
 router = APIRouter(tags=["attempts"])
 
@@ -135,11 +137,6 @@ def _offers_of(db: Session, round_ids: Sequence[int]) -> Offers:
     return by_round
 
 
-def above_floor(item: ScenarioItem, value: float) -> bool:
-    """At least as good for the user as the item's walk-away value."""
-    return is_better_or_equal(value, item.walk_away_value, Direction(item.direction))
-
-
 def _round_public(
     r: Round, offers: Sequence[tuple[RoundOffer, ScenarioItem]]
 ) -> RoundPublic:
@@ -159,14 +156,16 @@ def _round_public(
 
 
 def _to_public(
-    attempt: Attempt, rounds: Sequence[Round], offers: Offers
+    attempt: Attempt,
+    rounds: Sequence[Round],
+    offers: Offers,
+    results: list[HistoryResult] | None = None,
 ) -> AttemptPublic:
-    return AttemptPublic.model_validate(
-        {
-            **attempt.model_dump(),
-            "rounds": [_round_public(r, offers[r.id]) for r in rounds],
-        }
-    )
+    data = attempt.model_dump()
+    data["rounds"] = [_round_public(r, offers[r.id]) for r in rounds]
+    if results is not None:
+        return ClosedAttemptPublic(**data, results=results)
+    return AttemptPublic.model_validate(data)
 
 
 def to_public(db: Session, attempt: Attempt) -> AttemptPublic:
@@ -320,13 +319,15 @@ def create_attempt(scenario_id: int, db: DbSession, track: TrackerDep) -> Attemp
     return _to_public(attempt, [], {})
 
 
-@router.get("/attempts", response_model=list[AttemptPublic])
+@router.get("/attempts", response_model=list[ClosedAttemptPublic | AttemptPublic])
 def list_attempts(
     db: DbSession,
     scenario_id: int | None = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    include_results: bool = False,
 ) -> list[AttemptPublic]:
+    """Optionally include compact results for closed tries on this page."""
     query = select(Attempt)
     if scenario_id is not None:
         query = query.where(Attempt.scenario_id == scenario_id)
@@ -338,7 +339,11 @@ def list_attempts(
     for r in rounds:
         rounds_by_attempt[r.attempt_id].append(r)
     offers = _offers_of(db, [r.id for r in rounds])
-    return [_to_public(a, rounds_by_attempt[a.id], offers) for a in attempts]
+    results = _history_results(db, attempts) if include_results else {}
+    return [
+        _to_public(a, rounds_by_attempt[a.id], offers, results.get(a.id))
+        for a in attempts
+    ]
 
 
 @router.get("/attempts/{attempt_id}", response_model=AttemptPublic)
@@ -520,6 +525,60 @@ def close_attempt(
     return public
 
 
+def _agreed_values(
+    db: Session, attempt_ids: Sequence[int]
+) -> dict[int, dict[int, float]]:
+    values: dict[int, dict[int, float]] = {aid: {} for aid in attempt_ids}
+    for row in db.exec(
+        select(AgreedValue).where(col(AgreedValue.attempt_id).in_(attempt_ids))
+    ):
+        values[row.attempt_id][row.item_id] = row.value
+    return values
+
+
+def _result(item: ScenarioItem, value: float | None) -> HistoryResult:
+    verdict = item_verdict(
+        item.start_value,
+        item.target_value,
+        item.hidden_limit,
+        value,
+        Direction(item.direction),
+    )
+    if verdict is ItemVerdict.NO_DEAL:
+        gap = None
+    elif verdict is ItemVerdict.LEFT_ON_TABLE:
+        gap = abs(item.hidden_limit - value)
+    else:
+        gap = 0.0
+    return HistoryResult(
+        item_id=item.id,
+        name=item.name,
+        unit=item.unit,
+        unit_label=item.unit_label,
+        agreed=value,
+        above_floor=None if value is None else above_floor(item, value),
+        verdict=verdict,
+        gap_to_limit=gap,
+    )
+
+
+def _history_results(
+    db: Session, attempts: Sequence[Attempt]
+) -> dict[int, list[HistoryResult]]:
+    """Only closed rows, using two queries even for a full page of tries."""
+    closed = [a for a in attempts if a.status != AttemptStatus.ACTIVE]
+    if not closed:
+        return {}
+    items = items_by_scenario(db, list({a.scenario_id for a in closed}))
+    agreed = _agreed_values(db, [a.id for a in closed])
+    return {
+        a.id: [
+            _result(item, agreed[a.id].get(item.id)) for item in items[a.scenario_id]
+        ]
+        for a in closed
+    }
+
+
 @router.get("/attempts/{attempt_id}/outcome", response_model=list[OutcomePublic])
 def read_outcome(attempt_id: int, db: DbSession) -> list[OutcomePublic]:
     """One entry per item, in position order. The only place limits are shown."""
@@ -529,40 +588,19 @@ def read_outcome(attempt_id: int, db: DbSession) -> list[OutcomePublic]:
             status.HTTP_409_CONFLICT,
             f"Attempt {attempt_id} is still ACTIVE; close it to see the outcome",
         )
-    agreed = {
-        row.item_id: row.value
-        for row in db.exec(
-            select(AgreedValue).where(AgreedValue.attempt_id == attempt_id)
-        ).all()
-    }
+    agreed = _agreed_values(db, [attempt_id])[attempt_id]
     results = []
     for item in _items_of(db, attempt.scenario_id):
         direction = Direction(item.direction)
-        value = agreed.get(item.id)
-        verdict = item_verdict(
-            item.start_value, item.target_value, item.hidden_limit, value, direction
-        )
-        if verdict is ItemVerdict.NO_DEAL:
-            gap = None
-        elif verdict is ItemVerdict.LEFT_ON_TABLE:
-            gap = abs(item.hidden_limit - value)
-        else:
-            gap = 0.0
+        result = _result(item, agreed.get(item.id))
         results.append(
             OutcomePublic(
-                item_id=item.id,
-                name=item.name,
-                unit=item.unit,
-                unit_label=item.unit_label,
+                **result.model_dump(),
                 direction=direction,
                 start_value=item.start_value,
                 target_value=item.target_value,
                 walk_away_value=item.walk_away_value,
-                agreed=value,
-                above_floor=None if value is None else above_floor(item, value),
                 hidden_limit=item.hidden_limit,
-                verdict=verdict,
-                gap_to_limit=gap,
                 target_was_reachable=is_better_or_equal(
                     item.hidden_limit, item.target_value, direction
                 ),

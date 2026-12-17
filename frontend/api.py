@@ -25,6 +25,7 @@ from PIL import Image, UnidentifiedImageError
 from posthog import Posthog
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
+DEMO_MODE = os.getenv("AGORA_DEMO", "") == "1"
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
 # A round or a fork waits for the AI service's words (the backend gives up and
 # uses the scripted reply after about 14.5 s), so it gets longer than a read.
@@ -184,6 +185,12 @@ class Scenario(TypedDict):
     counterpart_traits: list[str]
     is_example: bool  # one of the examples added on first start
     items: list[Item]
+    latest_active_attempt_id: NotRequired[int | None]
+
+
+class ActiveAttemptLink(TypedDict):
+    id: int
+    scenario_id: int
 
 
 class Argument(TypedDict):
@@ -234,6 +241,17 @@ class Round(TypedDict):
     created_at: str
 
 
+class HistoryResult(TypedDict):
+    item_id: int
+    name: str
+    unit: Unit
+    unit_label: str
+    agreed: float | None
+    above_floor: bool | None
+    verdict: Verdict
+    gap_to_limit: float | None
+
+
 class Attempt(TypedDict):
     id: int
     scenario_id: int
@@ -245,22 +263,15 @@ class Attempt(TypedDict):
     rounds: list[Round]
     rounds_used: int
     max_rounds: int
+    results: NotRequired[list[HistoryResult]]
 
 
-class OutcomeRow(TypedDict):
-    item_id: int
-    name: str
-    unit: Unit
-    unit_label: str
+class OutcomeRow(HistoryResult):
     direction: Direction
     start_value: float
     target_value: float
     walk_away_value: float
-    agreed: float | None
-    above_floor: bool | None
     hidden_limit: float
-    verdict: Verdict
-    gap_to_limit: float | None
     target_was_reachable: bool
 
 
@@ -543,6 +554,36 @@ def list_scenarios() -> list[Scenario]:
     return _all_pages("/scenarios")
 
 
+def overview_data() -> tuple[list[Scenario], dict[int, Summary]]:
+    """Read sidebar data in pages, supporting servers predating include_summary."""
+    rows = _all_pages("/scenarios", {"include_summary": True})
+    summaries = {}
+    for row in rows:
+        summary = row.pop("summary", None)
+        sid = row["id"]
+        summaries[sid] = get_summary(sid) if summary is None else summary
+    return rows, summaries
+
+
+def latest_active_attempt(scenarios: Sequence[Scenario]) -> ActiveAttemptLink | None:
+    """Find the last open try without downloading every conversation."""
+    if all("latest_active_attempt_id" in scenario for scenario in scenarios):
+        links = [
+            ActiveAttemptLink(id=aid, scenario_id=scenario["id"])
+            for scenario in scenarios
+            if (aid := scenario["latest_active_attempt_id"]) is not None
+        ]
+    else:
+        # An earlier backend ignores include_summary.
+        ids = {scenario["id"] for scenario in scenarios}
+        links = [
+            ActiveAttemptLink(id=a["id"], scenario_id=a["scenario_id"])
+            for a in list_attempts()
+            if a["status"] == "ACTIVE" and a["scenario_id"] in ids
+        ]
+    return max(links, key=lambda link: link["id"], default=None)
+
+
 def get_scenario(scenario_id: int) -> Scenario:
     return _json(_request("GET", f"/scenarios/{scenario_id}"))
 
@@ -702,6 +743,22 @@ def list_attempts(scenario_id: int | None = None) -> list[Attempt]:
     """Attempts in creation order, optionally limited to one scenario."""
     params = {"scenario_id": scenario_id} if scenario_id is not None else None
     return _all_pages("/attempts", params)
+
+
+def attempt_history(scenario_id: int) -> list[Attempt]:
+    """Fetch the conversation tree and compact results together."""
+    return _all_pages(
+        "/attempts", {"scenario_id": scenario_id, "include_results": True}
+    )
+
+
+def history_results(attempt: Attempt) -> Sequence[HistoryResult]:
+    """Only closed tries include results. Older servers require a separate read."""
+    if attempt["status"] == "ACTIVE":
+        return []
+    if "results" in attempt:
+        return attempt["results"]
+    return get_outcome(attempt["id"])
 
 
 def create_attempt(scenario_id: int) -> Attempt:

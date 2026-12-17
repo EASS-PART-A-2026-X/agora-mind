@@ -3,7 +3,14 @@
 import math
 import random
 
-from app.models import Difficulty, Direction, ItemVerdict, Unit
+from app.models import (
+    Difficulty,
+    Direction,
+    ItemPublic,
+    ItemVerdict,
+    ScenarioItem,
+    Unit,
+)
 
 UNIT_STEPS: dict[Unit, float] = {
     Unit.CURRENCY: 10.0,
@@ -25,6 +32,11 @@ FRACTION_RANGES: dict[Difficulty, tuple[float, float]] = {
 def is_better_or_equal(a: float, b: float, direction: Direction) -> bool:
     """True if `a` is at least as good as `b` for the user."""
     return a >= b if direction is Direction.MORE else a <= b
+
+
+def above_floor(item: ScenarioItem | ItemPublic, value: float) -> bool:
+    """At least as good for the user as the item's walk-away value."""
+    return is_better_or_equal(value, item.walk_away_value, Direction(item.direction))
 
 
 def is_strictly_better(a: float, b: float, direction: Direction) -> bool:

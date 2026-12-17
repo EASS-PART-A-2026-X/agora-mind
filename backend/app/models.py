@@ -759,26 +759,35 @@ class AttemptPublic(PublicModel):
         return MAX_ROUNDS
 
 
-class OutcomePublic(PublicModel):
+class HistoryResult(PublicModel):
+    """The compact, closed-only result used by the history and room."""
+
+    item_id: int
+    name: str
+    unit: Unit
+    unit_label: str
+    agreed: float | None
+    above_floor: bool | None  # null for NO_DEAL
+    verdict: ItemVerdict
+    gap_to_limit: float | None
+
+
+class ClosedAttemptPublic(AttemptPublic):
+    results: list[HistoryResult]
+
+
+class OutcomePublic(HistoryResult):
     """One item's result after an attempt closes. Only here is the limit shown.
 
     gap_to_limit: how much more the counterpart would have given. 0 for
     REACHED_TARGET and MAXED_OUT, null for NO_DEAL.
     """
 
-    item_id: int
-    name: str
-    unit: Unit
-    unit_label: str
     direction: Direction
     start_value: float
     target_value: float
     walk_away_value: float
-    agreed: float | None
-    above_floor: bool | None  # null for NO_DEAL
     hidden_limit: float
-    verdict: ItemVerdict
-    gap_to_limit: float | None
     target_was_reachable: bool
 
 
@@ -806,6 +815,13 @@ class SummaryPublic(BaseModel):
     best: list[BestValue]
     steps: PrepSteps
     ready_steps: int
+
+
+class ScenarioOverview(ScenarioPublic):
+    """Optional preparation and resume details on a page of scenarios."""
+
+    summary: SummaryPublic
+    latest_active_attempt_id: int | None
 
 
 class SavedLabelPublic(PublicModel):
