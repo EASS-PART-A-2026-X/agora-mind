@@ -72,12 +72,37 @@ jobs:
           curl --fail --silent --show-error http://localhost:8000/health
           curl --fail --silent --show-error http://localhost:8501/_stcore/health
           test "$(docker compose ps ai-service --format '{{.Health}}')" = healthy
-      - name: A round is answered by the AI service
-        run: scripts/smoke-round.sh http://localhost:8000
       - if: failure()
         run: docker compose logs
       - if: always()
-        run: docker compose down -v
+        run: docker compose down
+
+  browser:
+    name: Browser and service recovery
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          version: "0.13.6"
+          working-directory: frontend
+      - working-directory: frontend
+        run: |
+          uv sync --locked
+          uv run --locked playwright install --with-deps chromium
+      - run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait
+      - run: scripts/smoke-round.sh http://localhost:8100
+      - run: uv run --locked pytest e2e --base-url http://localhost:8601 -q
+        working-directory: frontend
+      - run: scripts/check-recovery.sh
+      - if: failure()
+        run: docker compose -p agora-e2e logs --tail 80
+      - if: always()
+        run: docker compose -p agora-e2e down -v
 
   audit:
     name: audit (advisory)
