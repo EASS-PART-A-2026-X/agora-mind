@@ -10,6 +10,8 @@ Agora Mind is a negotiation practice app. Rehearse a salary discussion, purchase
 
 The backend decides every offer and keeps every rule; the AI service only writes the counterpart's words and the coach's feedback. When the AI service is down, the counterpart's replies are scripted and the app keeps working.
 
+[Run locally](#run) · [Verify a release](docs/release.md) · [Share a protected demo](docs/deployment-proposal.md) · [PostHog dashboard](docs/analytics.md)
+
 ## Architecture
 
 ```mermaid
@@ -19,6 +21,8 @@ flowchart LR
     API --> DB[(SQLite on the backend-data volume)]
     API -->|HTTP, Compose network only| AI[ai-service: FastAPI + Pydantic AI :8001]
     AI -->|optional| LLM[Model provider]
+    UI -. anonymous screen views .-> PH[PostHog, optional]
+    API -. anonymous actions .-> PH
 ```
 
 | Service | Owns | Writes data? |
@@ -88,12 +92,17 @@ The frontend reads `BACKEND_URL` (default `http://localhost:8000`). The backend 
 
 ### Test
 
+From the repository root, run `scripts/verify.sh` for the local checks below,
+the two dashboard tests, demo configuration checks, a smoke round and an AI
+outage drill. See [release rehearsal](docs/release.md) for the six-width
+screenshot matrix. Counts below are from 17 December 2026.
+
 | Suite | Folder | Command | Passed |
 |---|---|---|---:|
-| Backend | `backend/` | `uv run pytest` | 712 |
-| AI service | `ai-service/` | `uv run pytest` | 119 |
-| Frontend | `frontend/` | `uv run pytest` | 258 |
-| Browser (Chromium) | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` | 5 |
+| Backend | `backend/` | `uv run pytest` | 715 |
+| AI service | `ai-service/` | `uv run pytest` | 145 |
+| Frontend | `frontend/` | `uv run pytest` | 263 |
+| Browser (Chromium) | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` | 9 |
 | Evals (offline baseline) | `ai-service/` | `uv run python -m evals.run_evals reply --check` (and `feedback`) | gate 1.00 |
 | Lint | each service | `uv run ruff check . && uv run ruff format --check .` | clean |
 
@@ -106,7 +115,11 @@ docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --
 docker compose -p agora-e2e down -v
 ```
 
-`scripts/clean-checkout.sh` does what a grader does: a fresh copy with no `.env`, the whole stack on its own ports (`-p agora-clean`), the health checks, one round answered by the AI service (`scripts/smoke-round.sh`), and every service's tests. `--working-tree` tests the files before they are committed. CI (`.github/workflows/ci.yml`) runs lint, tests and the offline evals per service, the Compose stack from a clean checkout, and an advisory `uv audit`.
+`scripts/clean-checkout.sh` runs the same checks from a temporary clone of the
+local commit with no secrets. Use `--working-tree` for uncommitted changes.
+The scripts reject an existing `agora-e2e` project. CI runs lint, service
+tests, offline evals, Compose health, Chromium, recovery and advisory dependency
+audits. The browser and recovery jobs use the throwaway database.
 
 ### Failure drills
 
@@ -169,15 +182,21 @@ check up --build -d --wait
 
 </details>
 
-### Real-model run
+### Optional local model check
 
-1. In `.env` (git-ignored, never committed): `AI_MODEL=google:<model-id>`, `GOOGLE_API_KEY=…`, and `AI_DAILY_REQUEST_LIMIT=200`. Use `google:`; `google-gla:` is rejected by pydantic-ai 2.x.
-2. `docker compose up -d --wait` (Compose passes `.env` to ai-service only; the backend and frontend get only the PostHog variables).
-3. Check `docker compose exec backend python -c "import urllib.request; print(urllib.request.urlopen('http://ai-service:8001/health').read())"` shows the model name.
-4. Send a message: no "scripted" caption. Get feedback on a closed try: the review names the model in its stored `model` field.
-5. Evals against the same model: `cd ai-service && uv run --env-file ../.env python -m evals.run_evals reply` (and `feedback`), then add a row to the table below.
+To compare a local model with the deterministic baseline, start a local
+Ollama server with the selected model available. For the standard local port,
+run this sample from the repository root.
 
-The Gemini API's free quota is an "unpaid service": Google may use prompts to improve its products. Only synthetic practice data is sent; don't type real personal data into a deployment that uses it.
+```bash
+cd ai-service
+AI_MODEL=ollama:qwen2.5:1.5b OLLAMA_BASE_URL=http://127.0.0.1:11434/v1 uv run python -m evals.sample
+```
+
+This sends one synthetic, non-held-out case per endpoint through FastAPI.
+Inspect both HTTP statuses. It exercises the same validators and timeouts
+as the app. A successful sample still needs a full evaluation. The demo
+uses the offline models even if a local provider is configured.
 
 ### Troubleshooting
 
@@ -203,6 +222,10 @@ Verified on 4 December 2026 on the e2e stack with a temporary named volume: a ba
 
 ## Analytics
 
+[Connect a PostHog project and provision the dashboard](docs/analytics.md).
+Preview the five funnels and three aggregate tables offline with
+`python3 scripts/posthog_dashboard.py`. Live event delivery requires a configured project.
+
 Product analytics use PostHog and are off unless `POSTHOG_API_KEY` is set in
 the git-ignored `.env` (`POSTHOG_HOST` defaults to the EU cloud,
 `https://eu.i.posthog.com`; it must match the project's region). Tests, CI and
@@ -224,7 +247,7 @@ visitor.
 ## Evaluation results (EX3)
 
 The AI service's two agents are scored with Pydantic Evals (Lecture 9) on
-synthetic cases in `ai-service/evals/`: 10 for `/reply`, 8 for `/feedback`.
+synthetic cases in `ai-service/evals/`: 10 for `/reply`, 10 for `/feedback`.
 Each case runs 3 times (`max_concurrency` 2) through the same agent,
 validator and usage limits as the endpoint. A run that ends in an error counts
 as failed on every evaluator. The held-out cases (3 for `/reply`, 2 for
@@ -243,24 +266,46 @@ uv run --env-file ../.env python -m evals.run_evals feedback
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-04 | reply | offline (deterministic) | repeat 3, limits 3 requests / 6,000 tokens | 1.00 | 1.00 | 1.00 | 1.00 | — | — | 0 of 30 | 1.00 / 135 |
 | 2026-12-04 | feedback | offline (deterministic) | repeat 3, limits 3 requests / 20,000 tokens | — | 1.00 | — | — | 1.00 | 0.90 (labels not reviewed yet) | 0 of 24 | 1.00 / 313 |
-| _not run yet_ | reply | _the exact AI_MODEL_ | | | | | | | | | |
-| _not run yet_ | feedback | _the exact AI_MODEL_ | | | | | | | | | |
+| 2026-12-17 | reply | offline | 10 × 3, 8 s deadline, limits 3 requests / 6,000 tokens | 1.00 | 1.00 | 1.00 | 1.00 | — | — | 0 of 30 | 1.00 / 136 |
+| 2026-12-17 | feedback | offline | 10 × 3, 25 s deadline, limits 3 requests / 20,000 tokens | — | 1.00 | — | — | 1.00 | 0.95 (draft labels) | 0 of 30 | 1.00 / 323 |
 
-Tags: NoForbiddenWords, NoInventedNumbers and TacticAccuracy are
-domain-quality; SentenceCountAtMost2 and RoundCoverage are schema;
-EndsWithFinalLineWhenFinal is control-flow. CI runs both suites offline with
-`--check`, which fails if any rule evaluator averages below 1.0; TacticAccuracy
-is printed, never a gate. The offline coach labels tactics with fixed keyword
-rules (listed in `ai-service/app/offline.py`), so its 0.90 is the score a real
-model has to beat. Every real-model attempt gets its own row, including failed
-ones. These are small synthetic sets: they compare models on this task, not in
-general.
+The new `OfferQuoted` check requires the complete formatted offer verbatim.
+It scored 1.00 on 17 December. The CI gate requires a perfect average on
+every rule. Tactic accuracy is descriptive. The feedback set grew from
+eight cases to ten, so the two dated tactic scores are not a controlled
+before-and-after comparison. Human review of the draft labels is pending.
+
+**Local model sample, 17 December 2026.** Ollama ran
+`qwen2.5:1.5b` inside Docker with 3 CPUs and 3 GiB RAM on loopback port
+11439. The cold reply and feedback samples returned 504 after 8.02 s and
+25.04 s during a concurrent build. The subsequent feedback sample also
+timed out after 25.01 s. These are deadline observations, with no quality
+score for the local model. The timeouts and usage limits remain unchanged.
+
+## Overview and history performance
+
+The UI requests `GET /scenarios?include_summary=true` for summaries and
+active-try links. It requests `GET /attempts?include_results=true` for
+history. Only closed tries receive results. Hidden limits stay in the
+individual outcome endpoint. Older backends still work via separate reads.
+
+Local synthetic measurements on 17 December, median of five warm runs
+against an in-memory backend, excluding browser rendering and network delay:
+
+| Load | Previous | Batched | SELECTs before → after |
+|---|---:|---:|---:|
+| 100 scenarios, one full page | 348.07 ms | 12.10 ms | 602 → 6 |
+| 50 closed deals | 136 ms | 8.81 ms | 153 → 5 |
+
+The overview still checks for another page when a page is full.
+[Query-count tests](backend/tests/test_batch_reads.py) enforce bounds
+independent of machine speed. These figures describe synthetic reads only.
 
 ## Security review
 
 | Asset | Entry point | Control (file:line) |
 |---|---|---|
-| Model provider key | `.env` | Git-ignored ([.gitignore:18](.gitignore#L18), [.gitignore:35](.gitignore#L35)); Compose reads it only for ai-service ([compose.yaml:13](compose.yaml#L13)); the clean checkout fails if `.env` is committed ([scripts/clean-checkout.sh:67](scripts/clean-checkout.sh#L67)) |
+| Model provider key | `.env` | Git-ignored ([.gitignore:18](.gitignore#L18), [.gitignore:35](.gitignore#L35)); Compose reads it only for ai-service ([compose.yaml:13](compose.yaml#L13)); the clean checkout fails if `.env` is committed ([scripts/clean-checkout.sh](scripts/clean-checkout.sh)) |
 | Hidden limits (the game's secret) | `/reply` and `/feedback` requests | The request is built from plain values with no limit ([backend/app/routers/attempts.py:200](backend/app/routers/attempts.py#L200), [backend/app/routers/feedback.py:76](backend/app/routers/feedback.py#L76)); the API shows it only in `/outcome` ([backend/app/models.py:668](backend/app/models.py#L668)) |
 | Counterpart and coach output | Prompt injection in user messages | The rules live in code, not the prompt ([ai-service/app/rules.py:43](ai-service/app/rules.py#L43), [ai-service/app/rules.py:107](ai-service/app/rules.py#L107)); user text is marked as data ([ai-service/app/reply_agent.py:66](ai-service/app/reply_agent.py#L66), [ai-service/app/feedback_agent.py:31](ai-service/app/feedback_agent.py#L31)) |
 | The backend's data | AI service responses | Validated against the backend's own models and round numbers ([backend/app/ai_client.py:57](backend/app/ai_client.py#L57), [backend/app/ai_client.py:176](backend/app/ai_client.py#L176)) |
@@ -272,6 +317,8 @@ general.
 | Analytics | `X-Analytics-Id` header | Only 32 hex characters become the id ([backend/app/analytics.py:66](backend/app/analytics.py#L66)); only ids, enums and counts are sent |
 | CI | Workflow | Read-only token ([.github/workflows/ci.yml:12](.github/workflows/ci.yml#L12)); actions pinned by commit SHA ([.github/workflows/ci.yml:36](.github/workflows/ci.yml#L36)) |
 
+`uv audit --locked --preview-features audit-command` (17 December 2026) found no known vulnerabilities or adverse project statuses in 43 backend, 88 AI service and 50 frontend packages.
+
 `uv audit` (4 December 2026): no known vulnerabilities in any service after upgrading `opentelemetry-api` to 1.45.2 in the backend lock (GHSA-mf5v-w3w3-f6cg, fixed in 1.45.2). No ignore rows.
 
 | ID | Package | Reason | Date |
@@ -280,28 +327,41 @@ general.
 
 ## Deployment
 
-Not deployed yet. The proposal and runbook are in [docs/deployment-proposal.md](docs/deployment-proposal.md): Azure for Students (no credit card), the three services with Compose, only the frontend reachable through Caddy with HTTPS and a password, and images built by GitHub Actions.
+The [protected demo](docs/deployment-proposal.md) runs on the host's Docker
+installation with a separate SQLite volume, offline models and Caddy login.
+Only the gateway is published on loopback. The host needs to stay awake.
+This is a single shared workspace for a grader using fictional data.
 
-- Live URL: _to be added_
-- Access: the site will be password-protected (Caddy `basic_auth`); the lecturer gets the user name and password in a private message, never in the repository.
+```sh
+deploy/demo init       # only once on a fresh host
+deploy/demo up
+deploy/demo fallback   # temporary HTTPS via localhost.run
+deploy/demo url        # recheck the public authentication challenge
+deploy/demo hide       # close public access
+```
+
+Use the verified, temporary address printed by the helper. Provide the
+grader login separately in private. The hostname can rotate, so the repo
+does not publish a fixed URL. The runbook also covers Quick Tunnels,
+backup, rollback and shutdown.
 
 ## Evidence record
 
 | Field | Value |
 |---|---|
 | Repository | https://github.com/EASS-PART-A-2026-X/agora-mind |
-| Revision | _the commit SHA of the release tag (to be filled in after commit)_ |
+| Revision | Local clean checkout `908073fa76600e3bdbbb4f604ce1c78c071bbdfd`. HTTPS fallback verified separately at `425ebe9`. Release tag pending. |
 | Environment | macOS, Docker 29.7.2, Compose 5.5.1, uv 0.13.6, Python 3.14, Chromium (Playwright) |
 | Check | `scripts/clean-checkout.sh`, the test suites above, the failure drills, the offline evals, backup and restore |
 | Expected | All suites pass; a round is answered by the AI service; with ai-service stopped, replies are scripted and feedback is 503; recovery after `start` |
-| Observed | As expected on 4 December 2026 (see the drills and evals sections) |
+| Observed | 17 December 2026 clean checkout passed 1,123 service tests, 9 browser tests, 2 dashboard checks, offline evals and recovery. Backup and restore were last exercised on 4 December. |
 | Limits | Synthetic data only; offline (deterministic) models unless a real-model row says otherwise; one machine |
 
 ## Known limitations
 
 - One user per installation: there are no accounts, so everyone who can open the app sees the same negotiations.
 - The offers follow a scripted schedule by design; the AI changes the words, not the numbers.
-- The offline coach labels tactics with keyword rules (TacticAccuracy 0.90 on the drafted cases, which still need human review).
+- The offline coach labels tactics with keyword rules (TacticAccuracy 0.95 on the drafted cases, which still need human review).
 - Analytics count a page reload as a new visitor (the id lives in the Streamlit session).
 - A real model's free tier may use prompts for training; only synthetic data should be used with it.
 
@@ -350,7 +410,7 @@ The confirmation dialogs and visual review are additional project checks. Chromi
 
 ## Demo video
 
-_Link to be added._
+Recording pending. See the [five-minute walkthrough outline](docs/release.md#five-minute-recording-outline).
 
 ## Individual understanding note
 
@@ -395,4 +455,9 @@ The earlier critical-thinking app is preserved at [`socratic-final`](https://git
 
 ### EX3 AI-use note
 
-_To be written by Roni._
+Engineering record for the author’s review. Codex assisted with batch
+reads, deterministic practice and coach responses, evaluation cases,
+the PostHog dashboard, demo deployment, recovery checks and browser tests.
+The local model deadline failures are recorded above. Live PostHog delivery
+and human review of feedback labels remain unverified. The author’s own
+account of decisions, corrections and independent checks is pending.

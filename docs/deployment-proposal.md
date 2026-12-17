@@ -94,7 +94,9 @@ deploy/demo url
 The only forwarded port is the password-protected gateway on 127.0.0.1:8787.
 The helper requests HTTPS proxy headers explicitly. Caddy refuses plain HTTP
 on the temporary domain. The provider terminates TLS and can see traffic,
-including the demo login. Use this installation's unique generated password
+including the demo login. The gateway response observed on this free tier
+included the host's public IP address in an `X-Backend-Addr` header. Give the
+link only to the intended grader and close the tunnel after use. Use this installation's unique generated password
 only. The helper disables local SSH keys and agent access and pins the
 [provider's ED25519 public key](https://localhost.run/docs/security)
 in `deploy/known_hosts`. If verification fails, check the published fingerprint
