@@ -32,7 +32,7 @@ services:
       AGORA_DEMO: "1"
       BACKEND_URL: http://backend:8000
       STREAMLIT_CLIENT_SHOW_ERROR_DETAILS: none
-      STREAMLIT_SERVER_ALLOWED_HOSTS: "localhost 127.0.0.1 *.trycloudflare.com ${DEMO_HOST:-}"
+      STREAMLIT_SERVER_ALLOWED_HOSTS: "localhost 127.0.0.1 *.trycloudflare.com *.app.lhr.life ${DEMO_HOST:-}"
       STREAMLIT_SERVER_ENABLE_AGENT_API: "false"
       STREAMLIT_SERVER_ENABLE_CORS: "true"
       STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION: "true"

@@ -1,6 +1,6 @@
 # Share a protected Agora Mind demo
 
-The demo runs on your own computer. Docker Compose builds the same three app
+The demo runs on your own computer. Use this password-protected installation for a single grader or presenter. It does not implement the multi-user ownership proposed in the original project plan. Docker Compose builds the same three app
 images used for development. The separate project `agora-demo` has its own
 SQLite volume, `agora-demo_demo-data`. It starts with synthetic examples.
 The offline Pydantic AI models need no API key. The demo caps them at
@@ -14,7 +14,7 @@ practice records, and keep real negotiations on the private installation.
 
 ## Start privately
 
-Use Python 3 and Docker with a recent Compose plugin supporting `!override`
+Use Python 3.9+ and Docker with a recent Compose plugin supporting `!override`
 (2.24.4 or later). Run from the repository root.
 
 ```sh
@@ -79,6 +79,34 @@ deploy/demo hide
 This ends Quick Tunnel access and keeps the private stack running. The tunnel
 does not restart automatically. An existing tunnel stays public through
 an app update, so run `hide` first for private maintenance.
+
+## Fallback if the Quick Tunnel fails
+
+On macOS or Linux with OpenSSH installed, use the free
+[localhost.run tunnel](https://localhost.run/docs/http-tunnels). The command
+closes the previous demo tunnel before starting its replacement.
+
+```sh
+deploy/demo fallback
+deploy/demo url
+```
+
+The only forwarded port is the password-protected gateway on 127.0.0.1:8787.
+The helper requests HTTPS proxy headers explicitly. Caddy refuses plain HTTP
+on the temporary domain. The provider terminates TLS and can see traffic,
+including the demo login. Use this installation's unique generated password
+only. The helper disables local SSH keys and agent access and pins the
+[provider's ED25519 public key](https://localhost.run/docs/security)
+in `deploy/known_hosts`. If verification fails, check the published fingerprint
+before changing the pin.
+
+The tunnel runs as a background OpenSSH process. It needs the host to stay
+awake. The [free tier](https://localhost.run/docs/free-tier) limits bandwidth
+and rotates domain names. If the login check fails or a link expires,
+run `deploy/demo hide`, then `deploy/demo fallback` again. Use
+`deploy/demo hide` to stop sharing before moving the checkout, changing the
+gateway or leaving the machine. `deploy/demo down` also closes this tunnel.
+A Docker-only shutdown does not close host SSH processes.
 
 ## Optional longer-lived address
 

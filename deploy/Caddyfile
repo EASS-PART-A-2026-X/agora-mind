@@ -6,9 +6,9 @@
 
 # The tunnel terminates public TLS. The host port binds only to loopback.
 :8080 {
-	@unknown not host localhost 127.0.0.1 *.trycloudflare.com {$DEMO_HOST}
+	@unknown not host localhost 127.0.0.1 *.trycloudflare.com *.app.lhr.life {$DEMO_HOST}
 	@insecure {
-		host *.trycloudflare.com
+		host *.trycloudflare.com *.app.lhr.life
 		not header X-Forwarded-Proto https
 	}
 	route {

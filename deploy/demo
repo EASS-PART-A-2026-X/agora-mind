@@ -8,6 +8,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -89,8 +90,11 @@ def check():
     expect("/_stcore/health", 200, auth)
     public = "demo-check.trycloudflare.com"
     expect("/", 403, {"Host": public})
+    fallback = "demo-check.app.lhr.life"
+    expect("/", 403, {"Host": fallback})
     for origin, headers in (
         ("http://127.0.0.1:8787", {}),
+        (f"https://{fallback}", {"Host": fallback, "X-Forwarded-Proto": "https"}),
         (f"https://{public}", {"Host": public, "X-Forwarded-Proto": "https"}),
     ):
         # Check the proxy upgrade locally. Do not start a Streamlit session.
@@ -124,7 +128,7 @@ def check_public(url):
             if status == 401 and challenge.lower().startswith("basic"):
                 return
             if status == 200:
-                compose("--profile", "quick", "stop", "tunnel")
+                hide()
                 sys.exit("Stopped tunnel because the page did not require login.")
             reason = f"HTTP {status}"
         except (OSError, http.client.HTTPException) as error:
@@ -137,7 +141,85 @@ def check_public(url):
     )
 
 
+SOCKET = Path("deploy/.env.tunnel.sock")
+ADDRESS = Path("deploy/.env.tunnel.url")
+SSH = ["ssh", "-F", "/dev/null", "-S", str(SOCKET.absolute())]
+SERVER = "nokey@localhost.run"
+
+
+def hide():
+    if SOCKET.exists():
+        subprocess.run([*SSH, "-O", "exit", SERVER], check=True)
+    ADDRESS.unlink(missing_ok=True)
+    compose("--profile", "quick", "rm", "--stop", "--force", "tunnel")
+
+
+def fallback():
+    """Start a single reverse forward without touching the user's SSH settings."""
+    hide()
+    # Keep the provider's startup messages out of Git and terminal recordings.
+    with tempfile.TemporaryFile() as output:
+        subprocess.run(
+            [
+                *SSH,
+                "-f",
+                "-M",
+                "-T",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "IdentityFile=none",
+                "-o",
+                "IdentityAgent=none",
+                "-o",
+                "UserKnownHostsFile=deploy/known_hosts",
+                "-o",
+                "GlobalKnownHostsFile=/dev/null",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "ConnectTimeout=10",
+                "-o",
+                "ServerAliveInterval=30",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-R",
+                "80:127.0.0.1:8787",
+                SERVER,
+                "--",
+                "--inject-http-proxy-headers",
+                "--output",
+                "json",
+            ],
+            check=True,
+            stdout=output,
+            stderr=output,
+        )
+        for _ in range(30):
+            data = os.pread(output.fileno(), 65536, 0)
+            match = re.search(rb'"subject":"([a-z0-9-]+\.app\.lhr\.life)"', data)
+            if match and SOCKET.exists():
+                ADDRESS.write_text("https://" + match[1].decode())
+                tunnel_url()
+                return
+            time.sleep(1)
+    hide()
+    sys.exit("No supported fallback address in 30s. Check network access.")
+
+
 def tunnel_url():
+    if SOCKET.exists() and ADDRESS.exists():
+        subprocess.run([*SSH, "-O", "check", SERVER], check=True)
+        url = ADDRESS.read_text()
+        if not re.fullmatch(r"https://[a-z0-9-]+\.app\.lhr\.life", url):
+            sys.exit("Invalid demo address. Run deploy/demo hide.")
+        check_public(url)
+        print(url)
+        return
     for _ in range(30):
         if not compose(
             "--profile", "quick", "ps", "-q", "tunnel", capture=True
@@ -179,8 +261,13 @@ def main():
         print("http://127.0.0.1:8787")
     elif args == ["check"]:
         check()
+    elif args == ["fallback"]:
+        check()
+        fallback()
     elif args == ["share"]:
         check()
+        if SOCKET.exists():
+            sys.exit("Close the active fallback first with deploy/demo hide.")
         compose(
             "--profile", "quick", "up", "-d", "--no-deps", "--force-recreate", "tunnel"
         )
@@ -188,10 +275,13 @@ def main():
     elif args == ["url"]:
         tunnel_url()
     elif args == ["hide"]:
-        compose("--profile", "quick", "rm", "--stop", "--force", "tunnel")
+        hide()
     elif args == ["down"]:
+        hide()
         compose("--profile", "quick", "down")
     elif args == ["status"]:
+        if SOCKET.exists():
+            print("Fallback SSH socket present. Verify with deploy/demo url.")
         compose("--profile", "quick", "ps")
     elif args == ["backup"] or (len(args) == 2 and args[0] == "restore"):
         options = ["--restore", args[1]] if args[0] == "restore" else []
@@ -202,7 +292,7 @@ def main():
         )
     else:
         sys.exit(
-            "Usage: deploy/demo init|up|check|share|url|hide|status|"
+            "Usage: deploy/demo init|up|check|share|fallback|url|hide|status|"
             "backup|restore FILE|down"
         )
 
