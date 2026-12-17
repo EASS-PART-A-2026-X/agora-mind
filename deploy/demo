@@ -84,8 +84,57 @@ def check():
     expect("/_stcore/health", 401, {})
     expect("/", 421, {"Host": "invalid.example"})
     token = base64.b64encode(b"grader:" + PASSWORD.read_bytes().strip()).decode()
-    expect("/_stcore/health", 200, {"Authorization": "Basic " + token})
-    print("Gateway rejected anonymous traffic. Authenticated Streamlit health OK.")
+    auth = {"Authorization": "Basic " + token}
+    expect("/", 200, auth)
+    expect("/_stcore/health", 200, auth)
+    public = "demo-check.trycloudflare.com"
+    expect("/", 403, {"Host": public})
+    for origin, headers in (
+        ("http://127.0.0.1:8787", {}),
+        (f"https://{public}", {"Host": public, "X-Forwarded-Proto": "https"}),
+    ):
+        # Check the proxy upgrade locally. Do not start a Streamlit session.
+        expect(
+            "/_stcore/stream",
+            101,
+            {
+                **auth,
+                **headers,
+                "Origin": origin,
+                "Connection": "Upgrade",
+                "Upgrade": "websocket",
+                "Sec-WebSocket-Key": base64.b64encode(secrets.token_bytes(16)).decode(),
+                "Sec-WebSocket-Version": "13",
+                "Sec-WebSocket-Protocol": "streamlit",
+            },
+        )
+    print("Gateway rejects anonymous traffic. Page, health and WebSockets OK.")
+
+
+def check_public(url):
+    # Probe the HTTPS challenge only. Never send the password through this check.
+    host = url.removeprefix("https://")
+    for _ in range(12):
+        connection = http.client.HTTPSConnection(host, timeout=5)
+        try:
+            connection.request("GET", "/")
+            response = connection.getresponse()
+            status = response.status
+            challenge = response.getheader("WWW-Authenticate", "")
+            if status == 401 and challenge.lower().startswith("basic"):
+                return
+            if status == 200:
+                compose("--profile", "quick", "stop", "tunnel")
+                sys.exit("Stopped tunnel because the page did not require login.")
+            reason = f"HTTP {status}"
+        except (OSError, http.client.HTTPException) as error:
+            reason = str(error)
+        finally:
+            connection.close()
+        time.sleep(4)
+    sys.exit(
+        f"Public login challenge unverified ({reason}). Retry deploy/demo url or run deploy/demo hide."
+    )
 
 
 def tunnel_url():
@@ -93,13 +142,16 @@ def tunnel_url():
         if not compose(
             "--profile", "quick", "ps", "-q", "tunnel", capture=True
         ).strip():
-            sys.exit("There is no running Quick Tunnel.")
+            sys.exit(
+                "No running Quick Tunnel. Check docker logs agora-demo-tunnel-1 for a rate limit or network error."
+            )
         logs = compose(
             "--profile", "quick", "logs", "--no-color", "tunnel", capture=True
         )
         # Error logs can mention the API endpoint, which is not a visitor URL.
         urls = re.findall(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b", logs)
         if urls:
+            check_public(urls[-1])
             print(urls[-1])
             return
         time.sleep(1)

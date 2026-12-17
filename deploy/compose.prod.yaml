@@ -11,7 +11,7 @@ services:
     env_file: !reset []
     environment: !override
       AI_MODEL: offline
-      AI_DAILY_REQUEST_LIMIT: ""
+      AI_DAILY_REQUEST_LIMIT: "500"
     networks: [model]
     restart: unless-stopped
 

@@ -25,6 +25,7 @@ def config(*args: str, key: str = "", password: str = "placeholder"):
             "--format",
             "json",
         ],
+        check=False,
         cwd=Path(__file__).resolve().parents[1],
         env={
             **os.environ,
@@ -62,6 +63,7 @@ if __name__ == "__main__":
         assert (data["source"], data["target"]) == ("demo-data", "/app/data")
         assert not any(s.get("env_file") for s in stack.values())
         assert stack["ai-service"]["environment"]["AI_MODEL"] == "offline"
+        assert stack["ai-service"]["environment"]["AI_DAILY_REQUEST_LIMIT"] == "500"
         for app in ("frontend", "backend"):
             assert stack[app]["environment"]["POSTHOG_API_KEY"] == key
         assert stack["frontend"]["environment"]["AGORA_DEMO"] == "1"

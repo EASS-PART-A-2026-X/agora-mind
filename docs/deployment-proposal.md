@@ -3,7 +3,8 @@
 The demo runs on your own computer. Docker Compose builds the same three app
 images used for development. The separate project `agora-demo` has its own
 SQLite volume, `agora-demo_demo-data`. It starts with synthetic examples.
-The offline Pydantic AI models need no API key. There is no cloud VM bill.
+The offline Pydantic AI models need no API key. The demo caps them at
+500 runs per UTC day per process. Restarting the AI container resets the count. There is no cloud VM bill.
 The computer must stay awake with Docker running.
 
 **Everyone with the password shares this one workspace.** Use fictional
@@ -38,7 +39,10 @@ The backend and AI service have no host ports. The AI network is internal.
 
 `deploy/demo up` also runs `deploy/demo check`. It expects 401 on the page,
 stream and health paths without a login, 421 for an unknown host and 200 on
-the authenticated Streamlit health endpoint. This check creates no records.
+both the authenticated page and health endpoint. It also checks for a 403
+on a simulated insecure tunnel request and 101 upgrades on authenticated
+WebSocket handshakes with local and simulated HTTPS origins. These checks
+create no records.
 
 ## Share over HTTPS for a class session
 
@@ -49,7 +53,12 @@ deploy/demo url
 
 `share` first checks local access controls, then starts a
 [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
-Use the HTTPS URL shown in the terminal. `url` prints the latest address again.
+Both commands wait for a Basic authentication challenge over public HTTPS
+before printing the address. They send no credentials to the public address.
+A registered tunnel alone does not prove DNS works. If the check fails, the
+tunnel may still be active. Run `deploy/demo hide` to close it. For a 429,
+wait before requesting another tunnel. For a DNS error, retry `deploy/demo url`
+after propagation. Avoid sharing a URL until it passes the check.
 Cloudflare terminates HTTPS and relays requests to Caddy. Keep the password
 separate from the URL and share access privately. Check from a different
 network that a signed-out browser gets a login challenge and that the
@@ -98,6 +107,8 @@ To stop this route, run
 The Docker helper cannot stop a separate host-level Funnel.
 
 ## Optional PostHog dashboard
+
+See [analytics setup and verification](analytics.md) for the eight dashboard insights.
 
 Only the demo settings in `deploy/.env.demo` control this installation.
 Set `DEMO_POSTHOG_API_KEY` to the project ingestion key and
