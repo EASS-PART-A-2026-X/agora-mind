@@ -13,11 +13,12 @@ A real model (costs tokens; its key comes from the git-ignored .env):
 Each case runs `REPEAT` times through the same agent, validator and limits as
 the endpoint. A run that ends in an error (for example invalid output after
 the agent's retries) counts as failed on every evaluator; it is never skipped.
-The evaluators use the service's own rule helpers (app/rules.py), so an
-evaluator and its validator can never disagree.
+Rule evaluators use the service's own helpers. The additional quality metrics
+(OfferQuoted and TacticAccuracy) are informative and do not affect CI.
 """
 
 import argparse
+import asyncio
 import os
 import sys
 from collections.abc import Callable
@@ -29,8 +30,14 @@ from pydantic_evals import Dataset, increment_eval_metric
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
 from app import feedback_agent as feedback_module
-from app.feedback_agent import FEEDBACK_LIMITS, feedback_agent
-from app.reply_agent import REPLY_LIMITS, build_prompt, model_name, reply_agent
+from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedback_agent
+from app.reply_agent import (
+    REPLY_LIMITS,
+    REPLY_TIMEOUT_SECONDS,
+    build_prompt,
+    model_name,
+    reply_agent,
+)
 from app.rules import (
     ends_with_final_line,
     feedback_invented_numbers,
@@ -82,6 +89,16 @@ class NoInventedNumbers(Evaluator):
         if isinstance(ctx.inputs, ReplyRequest):
             return not invented_numbers(ctx.output.message, ctx.inputs.offers_text)
         return not feedback_invented_numbers(ctx.output, ctx.inputs)
+
+
+@dataclass
+class OfferQuoted(Evaluator):
+    """Did the reply actually state the full formatted offer verbatim?"""
+
+    tag = "domain-quality"
+
+    def evaluate(self, ctx: EvaluatorContext) -> bool:
+        return ctx.output is not None and ctx.inputs.offers_text in ctx.output.message
 
 
 @dataclass
@@ -142,9 +159,10 @@ def record_usage(result) -> None:
 
 async def reply_task(request: ReplyRequest) -> ReplyResponse | None:
     try:
-        result = await reply_agent.run(
-            build_prompt(request), deps=request, usage_limits=REPLY_LIMITS
-        )
+        async with asyncio.timeout(REPLY_TIMEOUT_SECONDS):
+            result = await reply_agent.run(
+                build_prompt(request), deps=request, usage_limits=REPLY_LIMITS
+            )
     except Exception:  # noqa: BLE001 - any failure is a failed case, not a crash
         increment_eval_metric("errors", 1)
         return None
@@ -154,11 +172,12 @@ async def reply_task(request: ReplyRequest) -> ReplyResponse | None:
 
 async def feedback_task(request: FeedbackRequest) -> FeedbackOutput | None:
     try:
-        result = await feedback_agent.run(
-            feedback_module.build_prompt(request),
-            deps=request,
-            usage_limits=FEEDBACK_LIMITS,
-        )
+        async with asyncio.timeout(FEEDBACK_TIMEOUT_SECONDS):
+            result = await feedback_agent.run(
+                feedback_module.build_prompt(request),
+                deps=request,
+                usage_limits=FEEDBACK_LIMITS,
+            )
     except Exception:  # noqa: BLE001 - any failure is a failed case, not a crash
         increment_eval_metric("errors", 1)
         return None
@@ -186,6 +205,7 @@ SUITES = {
             NoInventedNumbers(),
             SentenceCountAtMost2(),
             EndsWithFinalLineWhenFinal(),
+            OfferQuoted(),
         ),
     ),
     "feedback": Suite(

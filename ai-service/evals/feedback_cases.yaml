@@ -260,3 +260,61 @@ cases:
       held_out: false
       reviewed: false
       tactics: [OTHER, ANCHOR]
+
+  - name: used_bike_evidence_then_request
+    inputs:
+      counterpart: the seller
+      kind_label: Purchase
+      difficulty: MEDIUM
+      outcome: NO_DEAL
+      items:
+        - {name: Price, direction: LESS, now_text: "950", floor_text: "800",
+           target_text: "750", agreed_text: "", verdict: NO_DEAL}
+      rounds:
+        - number: 1
+          user_message: Comparable bikes sold for 775 last week.
+          counterpart_message: My starting offer is Price 950.
+          offers_text: Price 950
+        - number: 2
+          user_message: Could we agree on 750?
+          counterpart_message: I can offer Price 920.
+          offers_text: Price 920
+        - number: 3
+          user_message: I can't accept this. I may need to walk away.
+          counterpart_message: I can offer Price 890.
+          offers_text: Price 890
+    metadata:
+      slice: mixed
+      held_out: false
+      reviewed: false
+      tactics: [JUSTIFY, ANCHOR, ALTERNATIVE]
+
+  - name: studio_booking_multi_term
+    inputs:
+      counterpart: the studio owner
+      kind_label: Studio booking
+      difficulty: EASY
+      outcome: DEAL
+      items:
+        - {name: Rental fee, direction: LESS, now_text: "400", floor_text: "380",
+           target_text: "340", agreed_text: "380", verdict: LEFT_ON_TABLE}
+        - {name: Studio time, direction: MORE, now_text: 3 hours, floor_text: 4 hours,
+           target_text: 5 hours, agreed_text: 4 hours, verdict: LEFT_ON_TABLE}
+      rounds:
+        - number: 1
+          user_message: Do you need the studio on weekday mornings?
+          counterpart_message: It's quieter in the morning. My offer is Rental fee 400, Studio time 3 hours.
+          offers_text: Rental fee 400, Studio time 3 hours
+        - number: 2
+          user_message: I could book a weekday morning in exchange for more studio time.
+          counterpart_message: I can offer Rental fee 390, Studio time 3.5 hours.
+          offers_text: Rental fee 390, Studio time 3.5 hours
+        - number: 3
+          user_message: Could we meet halfway on the rental fee?
+          counterpart_message: My offer is Rental fee 380, Studio time 4 hours.
+          offers_text: Rental fee 380, Studio time 4 hours
+    metadata:
+      slice: multi-term
+      held_out: false
+      reviewed: false
+      tactics: [QUESTION, TRADE, CONCEDE]

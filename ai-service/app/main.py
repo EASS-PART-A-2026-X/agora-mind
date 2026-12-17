@@ -20,21 +20,24 @@ from pydantic_ai import (
     ModelHTTPError,
     UnexpectedModelBehavior,
     UsageLimitExceeded,
+    UserError,
 )
 from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.usage import UsageLimits
 
 from app import feedback_agent as feedback_module
-from app.feedback_agent import FEEDBACK_LIMITS, feedback_agent
-from app.reply_agent import REPLY_LIMITS, build_prompt, model_name, reply_agent
+from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedback_agent
+from app.reply_agent import (
+    REPLY_LIMITS,
+    REPLY_TIMEOUT_SECONDS,
+    build_prompt,
+    model_name,
+    reply_agent,
+)
 from app.schemas import FeedbackRequest, FeedbackResponse, ReplyRequest, ReplyResponse
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ai-service")
-
-# Wall-clock caps per request; each stays below the backend's read timeout.
-REPLY_TIMEOUT_SECONDS = 8.0
-FEEDBACK_TIMEOUT_SECONDS = 25.0
 
 
 class DailyCap:
@@ -119,6 +122,11 @@ async def run_agent(
         logger.warning("%s failed: invalid output after retries", endpoint)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "AI returned invalid output"
+        ) from exc
+    except UserError as exc:  # model name not recognised, missing provider URL, etc.
+        logger.warning("%s failed: model misconfigured", endpoint)
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, "AI model misconfigured"
         ) from exc
     except ModelHTTPError as exc:  # the provider answered with an error status
         logger.warning("%s failed: provider status_code=%d", endpoint, exc.status_code)

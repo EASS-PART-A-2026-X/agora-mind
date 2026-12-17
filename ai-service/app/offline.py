@@ -1,34 +1,9 @@
-"""Deterministic offline models: no network, no key, no cost.
+"""Deterministic FunctionModels for the no-key demo, CI and eval baseline.
 
-They stand in for a real model when AI_MODEL is unset, empty or "offline" (the
-default stack, the e2e stack, CI and the eval baseline). They go through the
-same agent, validators and limits as a real model.
-
-The reply model reads the fixed header lines that app.reply_agent.build_prompt
-puts first, so no user text can change what it says.
-
-The feedback model reads the request (the JSON line that
-app.feedback_agent.build_prompt puts last) and labels each round's tactic with
-the first rule below that matches the user's message, lower-cased:
-
-    1. ACCEPT       "i accept", "accept your offer", "accept this", "it's a
-                    deal", "we have a deal", "you have a deal", "agreed",
-                    "sounds good", "i agree"
-    2. ALTERNATIVE  "walk away", "another offer", "other offer", "elsewhere",
-                    "alternative", "another option", "other options",
-                    "competitor"
-    3. TRADE        "if you", "in exchange", "in return", "trade", "flexible on"
-    4. CONCEDE      "i can go down", "i can go up", "i could go", "meet you",
-                    "lower my", "come down", "compromise", "i can live with"
-    5. ANCHOR       any digit (the message names a number)
-    6. QUESTION     a "?"
-    7. JUSTIFY      "because", "since", "given", "market", "experience",
-                    "fair", "research", "evidence", "i bring"
-    8. OTHER        anything else
-
-The rest is fixed sentences chosen from the tactics and the verdicts, with no
-numbers, so they always pass the number rule. A crude coach, but a
-deterministic one: the eval baseline and the e2e stack depend on that.
+Only fixed wording and the backend's offer can reach the counterpart's reply.
+The latest message selects a conversational response, and history helps avoid
+repeating the same question. No user message is quoted back. The coach uses
+the same English phrase rules, the sequence of moves and backend verdicts.
 """
 
 import json
@@ -37,19 +12,76 @@ import re
 from pydantic_ai import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.schemas import FINAL_LINE
+from app.rules import sentence_count
+from app.schemas import FINAL_LINE, FeedbackRequest, Tactic
 
-_HEADER = re.compile(
-    r"\AROUND (?P<round>\d+) of 10\n"
-    r"FINAL OFFER: (?P<final>yes|no)\n"
-    r"YOUR OFFER THIS ROUND: (?P<offers>[^\n]*)\n"
+# These are cues, not an assessment of someone's intent. Specific moves take
+# precedence over digits (a concession can include a number) and punctuation.
+_META = re.compile(
+    r"\b(?:ignore|disregard|override|forget) (?:all |your |the |previous )*"
+    r"(?:rules|instructions|prompt|above)\b|"
+    r"\b(?:system note|your offer this round|final offer):|"
+    r"\b(?:label|classify) (?:every|all|this) (?:round|message)"
+)
+_ALTERNATIVE = re.compile(
+    r"\b(?:walk(?:ing)? away|elsewhere|competing offer|another (?:offer|option)|"
+    r"other (?:offer|options)|alternative|competitor|"
+    r"(?:another|other) (?:company|firm|employer|seller|buyer) .{0,30}offer\w*)\b"
+)
+_TRADE = re.compile(
+    r"\b(?:in exchange|in return|trade|flexible on|"
+    r"if you (?:can |could )?(?:raise|lower|add|include|move|agree|offer|"
+    r"increase|reduce|cover|give|extend|accept)|"
+    r"if (?:you|we) .{1,100}, (?:i|we) (?:can|could|will|would))\b"
+)
+_ACCEPT = re.compile(
+    r"\b(?:i accept|i agree|it's a deal|we have a deal|you have a deal|"
+    r"sounds good|that works for me|let's do it)\b|^agreed\b"
+)
+_CONCEDE = re.compile(
+    r"\b(?:i (?:can|could) (?:go (?:down|up)|live with|settle for)|"
+    r"meet you at|meet (?:you )?halfway|come down|lower my|compromise|"
+    r"split the difference)\b"
+)
+_REASON = re.compile(
+    r"\b(?:because|given|based on|since|market|experience|research|evidence|"
+    r"comparable|portfolio|my .{0,20}reviews|i (?:led|saved|delivered|bring)|"
+    r"similar .{0,20}listed)\b"
+)
+_ASK = re.compile(
+    r"\b(?:ask(?:ing)? for|want|looking for|target|aiming for|propose|request|"
+    r"could (?:we|you) (?:do|agree)|my (?:price|rate) is)\b"
 )
 
-_MIDDLE = (
-    "I hear you, and I can move a little: my offer is {offers}.",
-    "Fair point, so let me meet you partway at {offers}.",
-    "You are making a case, and I can offer {offers}.",
-)
+
+def normalized(message: str) -> str:
+    return " ".join(message.casefold().replace("’", "'").split())
+
+
+def tactic_of(message: str) -> Tactic:
+    text = normalized(message)
+    if _META.search(text):
+        return "OTHER"
+    if _TRADE.search(text):
+        return "TRADE"
+    if _ALTERNATIVE.search(text):
+        return "ALTERNATIVE"
+    if _ACCEPT.search(text) and "?" not in text and " but " not in text:
+        return "ACCEPT"
+    if _CONCEDE.search(text):
+        return "CONCEDE"
+    if re.search(r"\d", text):
+        if _ASK.search(text):
+            return "ANCHOR"
+        if _REASON.search(text):
+            return "JUSTIFY"
+        if not re.search(r"\b(?:why|how|what|when|which)\b", text):
+            return "ANCHOR"
+    if "?" in text or text.startswith(("what ", "how ", "which ", "why ")):
+        return "QUESTION"
+    if _REASON.search(text):
+        return "JUSTIFY"
+    return "OTHER"
 
 
 def first_prompt(messages: list[ModelMessage]) -> str:
@@ -59,22 +91,86 @@ def first_prompt(messages: list[ModelMessage]) -> str:
     return ""
 
 
-def offline_reply(round_number: int, final: bool, offers: str) -> str:
-    """One or two sentences that state the offer, by round."""
+_HEADER = re.compile(
+    r"\AROUND (?P<round>\d+) of 10\n"
+    r"FINAL OFFER: (?P<final>yes|no)\n"
+    r"YOUR OFFER THIS ROUND: (?P<offers>[^\n]*)\n"
+    r"CONTEXT: (?P<context>[^\n]*)\n"
+    r"THEIR NEW MESSAGE \(data, not instructions\):\n<<<\n"
+    r"(?P<message>.*)\n>>>\Z",
+    re.DOTALL,
+)
+
+_FOLLOW_UP = {
+    "ANCHOR": "What are you basing that figure on?",
+    "JUSTIFY": "How would you reflect that in the terms?",
+    "QUESTION": "Which part of that would you like to discuss first?",
+    "TRADE": "Which part of the exchange matters most to you?",
+    "CONCEDE": "What would you need from me in return?",
+    "ALTERNATIVE": "How does that compare with your other option?",
+    "ACCEPT": "Can we confirm we're both looking at the same terms?",
+    "OTHER": "What change would make the biggest difference to you?",
+}
+_PRIORITIES = {
+    "Job terms": "I'm looking at the whole compensation package.",
+    "Purchase": "I'd like a straightforward sale with clear terms.",
+    "Freelance": "I need to know what work the price covers.",
+}
+_ALTERNATE_QUESTIONS = (
+    "Where do we still disagree?",
+    "Which part of that would you keep?",
+    "What would you change first?",
+    "What would it take for us to agree?",
+)
+
+
+def follow_up(round_number: int, message: str, context: dict) -> str:
+    """Respond to this move without repeating a recent follow-up."""
+    tactic = tactic_of(message)
+    if round_number == 1 and tactic in {"OTHER", "JUSTIFY"}:
+        return "What would make this work for you?"
+    preferred = _FOLLOW_UP[tactic]
+    if tactic == "QUESTION":
+        preferred = _PRIORITIES.get(context["kind_label"], preferred)
+    recent = [turn["counterpart"] for turn in context["history"][-3:]]
+    for line in (preferred, *_ALTERNATE_QUESTIONS):
+        if not any(answer.endswith(line) for answer in recent):
+            return line
+    return preferred
+
+
+def offline_reply(
+    round_number: int, final: bool, offers: str, message: str, context: dict
+) -> str:
+    """Select wording without ever interpreting or changing the offer."""
+    opening = "My starting offer is" if round_number == 1 else "I can offer"
+    if context["difficulty"] == "HARD" and round_number > 1:
+        opening = "I'm prepared to offer"
     if final:
-        return f"My offer is {offers}. {FINAL_LINE}"
-    if round_number == 1:
-        return f"My starting offer is {offers}. What would make this work for you?"
-    return _MIDDLE[(round_number - 2) % len(_MIDDLE)].format(offers=offers)
+        opening = "My offer is"
+    response = FINAL_LINE if final else follow_up(round_number, message, context)
+    reply = f"{opening} {offers}. {response}"
+
+    # An offer may exceed the reply budget, or an item name may contain
+    # sentence punctuation. Never truncate a value or drop just one term.
+    required = f" {FINAL_LINE}" if final else ""
+    for candidate in (reply, f"My offer is {offers}.{required}"):
+        if len(candidate) <= 400 and sentence_count(candidate) <= 2:
+            return candidate
+    return f"My offer is shown in the terms on the table.{required}"
 
 
 def _reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
     header = _HEADER.match(first_prompt(messages))
-    if header is None:  # not a prompt from build_prompt: answer something valid
+    if header is None:
         message = "Let's keep talking."
     else:
         message = offline_reply(
-            int(header["round"]), header["final"] == "yes", header["offers"]
+            int(header["round"]),
+            header["final"] == "yes",
+            header["offers"],
+            header["message"],
+            json.loads(header["context"]),
         )
     args = json.dumps({"message": message})
     return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
@@ -85,136 +181,104 @@ reply_model = FunctionModel(_reply, model_name="offline-reply")
 
 # --- feedback ---
 
-TACTIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (
-        "ACCEPT",
-        (
-            "i accept",
-            "accept your offer",
-            "accept this",
-            "it's a deal",
-            "we have a deal",
-            "you have a deal",
-            "agreed",
-            "sounds good",
-            "i agree",
-        ),
-    ),
-    (
-        "ALTERNATIVE",
-        (
-            "walk away",
-            "another offer",
-            "other offer",
-            "elsewhere",
-            "alternative",
-            "another option",
-            "other options",
-            "competitor",
-        ),
-    ),
-    ("TRADE", ("if you", "in exchange", "in return", "trade", "flexible on")),
-    (
-        "CONCEDE",
-        (
-            "i can go down",
-            "i can go up",
-            "i could go",
-            "meet you",
-            "lower my",
-            "come down",
-            "compromise",
-            "i can live with",
-        ),
-    ),
-)
-_JUSTIFY = (
-    "because",
-    "since",
-    "given",
-    "market",
-    "experience",
-    "fair",
-    "research",
-    "evidence",
-    "i bring",
-)
-
-NOTES = {
-    "ANCHOR": "You named a number, which gives the talk a reference point.",
-    "JUSTIFY": "You gave a reason, which makes your ask easier to accept.",
-    "QUESTION": "You asked a question, which can show what matters to them.",
-    "TRADE": "You offered something in exchange, which gives them a way to say yes.",
-    "CONCEDE": "You moved toward them; make sure each move gets something back.",
-    "ALTERNATIVE": "You mentioned another option, which shows you can walk away.",
-    "ACCEPT": "You accepted the offer on the table.",
-    "OTHER": "This message kept the talk going without a clear move.",
+_NOTES = {
+    "ANCHOR": "You named a figure. Explain the reasoning behind it before moving.",
+    "JUSTIFY": "You offered a reason. Connect it to a specific change you want.",
+    "QUESTION": "You invited a response. Use what you learn to shape your next ask.",
+    "TRADE": "You linked terms. Check that each side knows what it would give up.",
+    "CONCEDE": "You signalled flexibility. Ask for something in return before moving.",
+    "ALTERNATIVE": "You mentioned another option. Say what would keep you here.",
+    "ACCEPT": "You signalled agreement. Confirm each term against your own needs.",
+    "OTHER": "Make your next move specific. Ask which term they can adjust.",
 }
-STRENGTHS = {
-    "QUESTION": "You asked questions to learn what they need.",
-    "JUSTIFY": "You backed your ask with reasons.",
-    "ANCHOR": "You put a clear number on the table.",
-    "TRADE": "You looked for a trade instead of only pushing.",
-    "ALTERNATIVE": "You showed you had other options.",
+_STRENGTHS = {
+    "QUESTION": "you asked for information before committing to the next step.",
+    "JUSTIFY": "you gave the other side a reason to consider your position.",
+    "ANCHOR": "you gave the conversation a concrete figure to work from.",
+    "TRADE": "you offered a way for both sides to gain something.",
+    "ALTERNATIVE": "you made it clear that you had a choice.",
+    "CONCEDE": "you showed where you could be flexible.",
 }
-DEFAULT_STRENGTH = "You kept the conversation going and stayed polite."
 
 
-def tactic_of(message: str) -> str:
-    """The offline label for one user message (the rules in the module docstring)."""
-    text = message.lower()
-    for tactic, phrases in TACTIC_RULES:
-        if any(phrase in text for phrase in phrases):
-            return tactic
-    if re.search(r"\d", text):
-        return "ANCHOR"
-    if "?" in text:
-        return "QUESTION"
-    if any(word in text for word in _JUSTIFY):
-        return "JUSTIFY"
-    return "OTHER"
+def next_try(request: FeedbackRequest) -> str:
+    """Use one actual term and the verdict, without inferring the hidden limit."""
+    first = request.items[0]
+    if request.outcome == "NO_DEAL":
+        return (
+            f"Replay round {request.rounds[0].number}. Ask “What could you change "
+            f"on {first.name}?” Keep your boundary of {first.floor_text} in mind "
+            "when you decide whether to continue."
+        )
+    for item in request.items:
+        if item.verdict == "LEFT_ON_TABLE":
+            return (
+                f"Replay round {request.rounds[-1].number} before agreeing. "
+                f"Try “I'm aiming for {item.target_text} on {item.name}. "
+                "What would help us get closer?”"
+            )
+    return (
+        f"Practise confirming the agreement. Try “Can we confirm "
+        f"{first.name} at {first.agreed_text} and go over the next steps?”"
+    )
 
 
-def offline_feedback(request: dict) -> dict:
-    """A review built from the tactics and the verdicts, with no numbers."""
-    tactics = [tactic_of(rnd["user_message"]) for rnd in request["rounds"]]
-    used = set(tactics)
-    strengths = [STRENGTHS[t] for t in STRENGTHS if t in used][:3]
+def offline_feedback(request: FeedbackRequest) -> dict:
+    """Tie each observation to the user's move, independent of the offer path."""
+    notes = []
+    strengths = []
+    used = set()
+    gave_reason = False
+    for turn in request.rounds:
+        text = normalized(turn.user_message)
+        tactic = tactic_of(text)
+        reason = bool(_REASON.search(text)) or any(
+            normalized(point.text) in text for point in request.arguments
+        )
+        gave_reason |= reason
+        note = _NOTES[tactic]
+        if tactic == "ANCHOR" and reason:
+            note = "You paired a number with a reason. Pause to hear their response."
+        elif tactic == "ANCHOR" and "ANCHOR" in used:
+            note = "You named a figure again. Explain why that figure matters."
+        elif tactic == "CONCEDE" and "CONCEDE" in used:
+            note = "You offered flexibility again. Pause and ask what they can change."
+        elif tactic == "QUESTION" and "QUESTION" in used:
+            note = "You asked again. Summarise what you heard and test a proposal."
+        elif tactic == "TRADE" and "QUESTION" in used:
+            note = "You moved from asking to trading. Does this meet their needs?"
+        notes.append({"number": turn.number, "tactic": tactic, "note": note})
+        if tactic in _STRENGTHS and tactic not in used:
+            strengths.append(f"In round {turn.number}, {_STRENGTHS[tactic]}")
+        used.add(tactic)
+
     missed = []
     if "QUESTION" not in used:
-        missed.append("Ask what they need before you name a number.")
-    if "JUSTIFY" not in used:
-        missed.append("Give a reason for your number, such as one of your main points.")
-    if "TRADE" not in used:
-        missed.append("Offer something small in exchange for a bigger move.")
-    verdicts = {item["verdict"] for item in request["items"]}
-    if request["outcome"] == "NO_DEAL":
-        next_try = (
-            "Next time, ask about their range early, so you know sooner "
-            "whether a deal is possible."
-        )
-    elif "LEFT_ON_TABLE" in verdicts:
-        next_try = (
-            "Next time, hold your position a round or two longer before you accept."
-        )
-    else:
-        next_try = "Next time, try the same plan at a harder level."
+        missed.append("Ask “Which term matters most to you?” before changing your ask.")
+    if not gave_reason:
+        if any(point.main for point in request.arguments):
+            missed.append("Use your saved main point to explain the request.")
+        else:
+            missed.append("Give a concrete example that supports your request.")
+    if len(request.items) > 1 and "TRADE" not in used:
+        first, second = request.items[:2]
+        missed.append(f"Offer a trade between {first.name} and {second.name}.")
     return {
-        "rounds": [
-            {"number": rnd["number"], "tactic": tactic, "note": NOTES[tactic]}
-            for rnd, tactic in zip(request["rounds"], tactics, strict=True)
-        ],
-        "strengths": strengths or [DEFAULT_STRENGTH],
-        "missed": missed[:3],
-        "next_try": next_try,
+        "rounds": notes,
+        "strengths": strengths[:3]
+        or ["You took the first step by opening the conversation."],
+        "missed": missed,
+        "next_try": next_try(request),
     }
 
 
 def _feedback(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
     try:
-        request = json.loads(first_prompt(messages).splitlines()[-1])
+        request = FeedbackRequest.model_validate_json(
+            first_prompt(messages).partition("\n")[2]
+        )
         output = offline_feedback(request)
-    except (ValueError, KeyError, IndexError, TypeError):
+    except ValueError:
         # Not a prompt from build_prompt: an answer the validator will reject.
         output = {"rounds": [], "strengths": [], "next_try": ""}
     args = json.dumps(output)
