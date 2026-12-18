@@ -1,0 +1,9 @@
+# Only used when deploy/.env.factors/google.json exists. The guard needs
+# outbound HTTPS for Google's token and signing-key endpoints.
+services:
+  guard:
+    environment:
+      GOOGLE_CONFIG_REQUIRED: "1"
+    networks: [auth, google]
+networks:
+  google: {}

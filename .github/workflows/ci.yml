@@ -106,6 +106,25 @@ jobs:
       - if: always()
         run: docker compose -p agora-e2e down -v
 
+  demo-security:
+    name: Protected demo and bounded local load
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          version: "0.13.6"
+      - run: uv run --project backend --locked python -m unittest discover -s deploy
+      - run: uv run --project deploy/identity --locked python -m unittest discover -s deploy/identity
+      - run: uv run --project frontend --locked playwright install --with-deps chromium
+      - run: uv run --project frontend --locked python scripts/security-check.py
+      - if: always()
+        run: docker compose -p agora-e2e down -v --remove-orphans
+
   audit:
     name: audit (advisory)
     # Advisory: a new advisory can turn this red with no code change.
@@ -122,7 +141,7 @@ jobs:
       - name: Known vulnerabilities in locked dependencies (OSV)
         run: |
           status=0
-          for service in backend ai-service frontend; do
+          for service in backend ai-service frontend deploy/identity; do
             (cd "$service" && uv audit --locked --preview-features audit-command) || status=1
           done
           exit "$status"

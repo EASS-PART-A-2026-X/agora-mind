@@ -38,6 +38,7 @@ needed. Run a single browser suite at a time.
 | Recovery drill | AI reply, scripted reply during outage, feedback 503, successful retry and a saved two-round review |
 | Chromium | Setup draft survives reload, final-round branching preserves the parent deal, history and feedback work |
 | Layout matrix | Overview, setup, room, edit, intro, practice, outcome and history in both themes at 360, 390, 768, 1024, 1440 and 1920 px |
+| Guided example | Prepare, choose and review at 360, 390, 768, 1024 and 1440 px. Check both branches, restart and exit, tap targets, touch emulation and keyboard activation. The guide must preserve attempts and any existing draft. |
 | Deployment | `deploy/demo check` verifies local authentication and WebSocket upgrades. `deploy/demo url` checks the public HTTPS challenge. |
 
 Automated layout checks detect horizontal overflow and Streamlit exceptions.
@@ -92,3 +93,59 @@ the remaining test attempts, test scenario and draft. Finish with
   access, open-source contribution links and course submission instructions.
   Record the green SHA and release URL. Create the rehearsal tag and final
   release only on the respective verified revisions.
+
+## Security and load checks
+
+Run these checks separately from the browser suite with Docker running.
+The script accepts no destination or load parameters. It refuses an occupied
+`agora-e2e` stack, generates temporary credentials for two accounts, uses
+loopback ports 8100, 8601, 8788 and 8789, disables analytics, and tears down its
+own temporary databases. The CI job runs on a separate runner.
+
+```sh
+python3 deploy/check_config.py
+uv run --project backend --locked python -m unittest discover -s deploy
+uv run --project deploy/identity --locked python -m unittest discover -s deploy/identity
+uv run --project frontend --locked playwright install chromium
+uv run --project frontend --locked python scripts/security-check.py
+```
+
+Check the status counts separately from latency. The p95 calculations include
+successful HTTP requests only. The gateway check loads the initial HTML.
+The two browser contexts exercise actual authenticated Streamlit sessions.
+The separate API workload runs against the isolated backend directly.
+
+| Workload | Expected result |
+|---|---|
+| Local TLS | Verify the temporary certificate for 127.0.0.1, HSTS, TOTP, secure cookie attributes, replay rejection and WebSocket access bound to the correct account. |
+| Identity | Signed test tokens, rejected audience, account mismatch, session expiry, one-time state and request limits. No live Google account. |
+| Two browser contexts | Each login keeps its own profile across reloads. The guide opens and the browser reports no CSP violations. |
+| 160 scenario reads with 12 concurrent clients | All 200 |
+| 12 practice sessions with 4 concurrent clients | Two rounds, a deal, an outcome and an offline review per session. No attempts left behind. |
+| 80 gateway requests with 8 concurrent clients | All 200 |
+| Another 320 with 16 concurrent clients in the same window | 200 and 429 with a retry delay, no 5xx. A fresh request succeeds after the window. |
+| Temporary backup and restore | Reject a changed archive and a different account, restore the valid archive into tmpfs and check SQLite integrity. |
+
+This measures a short local burst on a warm system. It does not establish
+a public capacity guarantee, paid model latency, public TLS validity or
+resilience to a sustained denial of service. Use `deploy/demo check` for
+the live local gateway. When a tunnel is already open, `deploy/demo url`
+verifies the public HTTPS authentication challenge without sending a password.
+
+### Local results on 18 December 2026
+
+The initial load rehearsal used Docker Desktop on the same host as Chromium. Two
+browser contexts produced 424 successful responses with no observed content
+policy violations. All 160 API reads succeeded (p95 109.3 ms), and the
+slowest of 12 offline practice sessions took 0.26 s. The first 80 gateway
+requests succeeded (p95 43.5 ms). Of the next 320, 160 succeeded and 160
+received 429, reaching the configured 240 requests in a ten-second window.
+The next check after the window returned 200. No 5xx responses were observed.
+The temporary encrypted backup passed the account, tamper and restore checks.
+
+After adding MFA, the two browser sessions produced 428 successful HTTP
+responses. The 160 reads had a p95 of 73.6 ms and all 12 practice sessions
+finished within 0.53 s. All 80 normal gateway requests succeeded. Among the
+next 320 requests there were 159 successes and 161 rate-limit responses.
+The shared request budget also counts routine health probes, so the split
+can vary slightly.

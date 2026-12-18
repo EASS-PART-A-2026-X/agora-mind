@@ -16,7 +16,6 @@ import api
 
 BRAND_NAME = "Agora Mind"
 BRAND_TAGLINE = "Confidence starts with a conversation"
-BRAND_DESCRIPTION = "Learn to negotiate. Build your confidence."
 
 NO_SCENARIOS = "No negotiations yet. Start with New negotiation."
 NO_TRIES = "No tries yet. Start practising to make your first one."
@@ -86,8 +85,8 @@ VERDICT_ICONS = {
 }
 
 # Colors used inside the bars' HTML (fixed values, never user text).
-PURPLE, GREEN, INK, MUTED = "#6853A3", "#47775F", "#30283E", "#655066"
-TRACK, FILL, ROOM = "#ECE6F4", "#C9BFE6", "#CFE3D5"
+ACCENT, GREEN, INK, MUTED = "#AD3B0D", "#12605A", "#211C17", "#645244"
+TRACK, FILL, ROOM = "#ECDFCF", "#DFB18E", "#CFE3D5"
 
 MODE_BACKGROUNDS = {"light": "olive-hills.webp", "dark": "moonlit-sanctuary.webp"}
 MODE_SCENARIO_ART = {
@@ -95,387 +94,23 @@ MODE_SCENARIO_ART = {
     "dark": "practice-desk-rain.webp",
 }
 
-# Only what the theme in .streamlit/config.toml cannot do. One static string;
-# selectors are data-testid attributes or st-key-* classes only.
-CSS = """
-<style>
-.stApp { background-color: #F8F5EF; }
-[data-testid="stMainBlockContainer"] {
-  max-width: 1180px; padding: 4rem clamp(1rem, 4vw, 3rem) 3rem;
-}
-[data-testid="stHeader"] { background: #F8F5EF; }
-[data-testid="stExpandSidebarButton"] {
-  position: fixed; left: 0.5rem; top: 0.25rem; width: 44px; min-height: 44px;
-  border-radius: 10px; border: 1px solid #A799B6; background: #EBDDE8;
-}
-[data-testid="stExpandSidebarButton"]:hover { background: #F4F0FA; }
-[data-testid="stSidebar"] { border-right: 1px solid #E9D6CB; }
-[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"],
-[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
-  justify-content: flex-start; border-radius: 12px; padding: 0.45rem 0.8rem;
-  border: none; color: #30283E;
-}
-[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] *,
-[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] * {
-  justify-content: flex-start; text-align: left;
-}
-[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
-  background: #EBDDE8;
-}
-[class*="st-key-nav-entry-"] { gap: 2px; }
-[class*="st-key-nav-entry-"] [data-testid="stBaseButton-tertiary"],
-[class*="st-key-nav-entry-"] [data-testid="stBaseButton-primary"] {
-  padding-top: 0.3rem; padding-bottom: 0.3rem;
-}
-[class*="st-key-nav-entry-"] [data-testid="stCaptionContainer"] {
-  padding-left: 0.8rem;
-}
-.st-key-nav-heading [data-testid="stCaptionContainer"],
-[class*="st-key-label-"] p {
-  text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600;
-  font-size: 0.8rem; color: #655066;
-}
-.st-key-nav-heading [data-testid="stCaptionContainer"] { margin: 1rem 0 0.2rem; }
-/* The entire profile row, including its chevron, is one click target. */
-.st-key-profile_menu [data-testid="stPopoverButton"] {
-  min-height: 48px; border: 1px solid #A799B6; border-radius: 12px;
-  padding: 0.4rem 0.75rem; background: #F4F0FA;
-}
-.st-key-profile_menu [data-testid="stPopoverButton"]:hover,
-.st-key-profile_menu [data-testid="stPopoverButton"][aria-expanded="true"] {
-  background: #EBDDE8; border-color: #6853A3;
-}
-.st-key-profile_menu [data-testid="stPopoverButton"] * { pointer-events: none; }
-.st-key-profile_menu [data-testid="stPopoverButton"] > div {
-  width: 100%; justify-content: space-between;
-}
-.st-key-profile_menu [data-testid="stPopoverButton"] p {
-  display: flex; align-items: center; gap: 0.6rem; text-align: left;
-}
-.st-key-profile_menu [data-testid="stPopoverButton"] img {
-  width: 32px !important; height: 32px !important; max-height: none !important;
-  border-radius: 50%;
-}
-[data-testid="stPopoverBody"]:has(.st-key-profile-tiles) {
-  border: 1px solid #A799B6; box-shadow: 0 8px 24px #30283E35;
-}
-.st-key-profile-tiles {
-  border: 1px solid #A799B6; border-radius: 12px;
-  padding: 0.6rem; background: #F4F0FA;
-}
-.st-key-profile-tiles { flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
-[class*="st-key-profile_pick_"] button {
-  width: 52px; height: 52px; min-height: 0; padding: 4px; border-radius: 999px;
-  border: 2px solid transparent; background: transparent;
-}
-[class*="st-key-profile_pick_"] button[kind="primary"],
-[class*="st-key-profile_pick_"] [data-testid="stBaseButton-primary"] {
-  border-color: #6853A3; background: #EBDDE8;
-}
-[class*="st-key-profile_pick_"] img {
-  height: 40px !important; width: 40px !important; max-height: none !important;
-  max-width: none !important; border-radius: 50%; object-fit: cover;
-}
-[class*="st-key-setup_change_"] button [data-testid="stMarkdownContainer"] {
-  position: absolute; width: 1px; height: 1px; overflow: hidden;
-  clip: rect(0 0 0 0); white-space: nowrap;
-}
-[class*="st-key-setup_change_"] button { min-height: 0; padding: 0 0.2rem; }
-h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em; }
-:where(h1, h2, h3, p, label) { overflow-wrap: anywhere; }
-[data-testid="stColumn"] { min-width: 0; }
-:is(.stApp, [data-testid="stDialog"]) button { min-height: 44px; }
-.st-key-overview-header, [class*="st-key-card-"],
-.st-key-room-steps, .st-key-track, .st-key-revealed,
-.st-key-draft-card, [class*="st-key-try-"], [class*="st-key-box-"] {
-  background: #FFFDFA;
-}
-[class*="st-key-num-"] p, [class*="st-key-numt-"] p {
-  font-family: SourceSerif4, Georgia, serif;
-  font-size: clamp(1.05rem, 1.5vw, 1.55rem); font-weight: 600; margin: 0;
-  overflow-wrap: anywhere;
-}
-[class*="st-key-numt-"] p { color: #6853A3; }
-[class*="st-key-monogram-"], [class*="st-key-mono-"] {
-  background: #F6E3D6; width: 46px; height: 46px; min-width: 46px;
-  border-radius: 999px; align-items: center; justify-content: center;
-}
-[class*="st-key-monogram-"] p, [class*="st-key-mono-"] p {
-  margin: 0; font-weight: 600; color: #30283E;
-}
-[class*="st-key-you-"] {
-  background: #EBDDE8; border-radius: 18px; padding: 0.8rem 1.15rem;
-  max-width: 75%; margin-left: auto;
-}
-[class*="st-key-branchrow-"] { margin-top: -0.6rem; }
-[class*="st-key-round-"] p {
-  display: flex; align-items: center; gap: 1rem; text-transform: uppercase;
-  letter-spacing: 0.08em; color: #655066;
-}
-[class*="st-key-round-"] p::before, [class*="st-key-round-"] p::after {
-  content: ""; flex: 1; border-top: 1px solid #E9D6CB;
-}
-[class*="st-key-arg-"] {
-  background: #F4F0FA; border-radius: 16px; padding: 0.85rem 1.1rem;
-}
-[class*="st-key-quote-"] {
-  background: #F8F5EF; border-radius: 12px; padding: 0.6rem 0.9rem;
-}
-[class*="st-key-connector-"] {
-  border-left: 2px solid #E9D6CB; border-bottom: 2px solid #E9D6CB;
-  border-bottom-left-radius: 12px; height: 2.4rem; width: 40%; margin-left: 45%;
-}
-[class*="st-key-here-"] { border: 1.5px solid #6853A3; border-radius: 18px; }
-[data-testid="stChatInput"] {
-  box-shadow: 0 6px 24px rgba(42, 37, 64, 0.08); border-radius: 18px;
-}
-[data-testid="stChatMessage"] {
-  background: transparent; padding-top: 0.25rem; padding-bottom: 0.25rem;
-}
-[data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"],
-[data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"] img {
-  width: 40px; height: 40px; min-width: 40px; border-radius: 50%;
-  background: none; object-fit: cover; -webkit-user-drag: none;
-}
-[data-testid="stChatMessage"]:has([class*="st-key-you-"]) {
-  flex-direction: row-reverse;
-}
-.st-key-quick-replies [role="radiogroup"] { flex-wrap: wrap; }
-.st-key-quick-replies [role="radio"] { white-space: normal; overflow-wrap: anywhere; }
-.st-key-on-the-table {
-  border-top: 1px solid #E9D6CB; padding-top: 0.5rem; gap: 0.6rem;
-}
-.st-key-track [data-testid="stExpander"] details { border: none; }
-[data-testid="stProgressBarTrack"] { background: #ECE6F4; }
-[data-testid="stBottomBlockContainer"] {
-  max-width: 1180px; margin-left: auto; margin-right: auto;
-  padding-inline: clamp(1rem, 4vw, 3rem);
-}
-@media (max-width: 640px) {
-  [data-testid="stBottomBlockContainer"] { padding-left: 1rem; padding-right: 1rem; }
-}
-[data-testid="stCaptionContainer"] { opacity: 1; color: #655066; }
-.st-key-overview-header {
-  border: 1px solid #E9D6CB;
-  background-color: #FFF0E3; background-position: right center;
-  background-repeat: no-repeat; background-size: cover;
-  padding: clamp(1.25rem, 3vw, 2.2rem);
-  box-shadow: 0 5px 20px #6941350D;
-}
-.st-key-home-copy { max-width: min(37rem, 63%); }
-.st-key-home-copy h1 {
-  font-size: clamp(2.1rem, 4.2vw, 3.7rem) !important;
-  line-height: 1.02; padding: 0;
-}
-.st-key-home-copy [data-testid="stCaptionContainer"] {
-  font-weight: 600; letter-spacing: 0.075em; text-transform: uppercase;
-}
-.brand-lockup { display: flex; align-items: center; gap: 0.65rem; }
-.brand-lockup img { width: 48px; height: 48px; flex: none; }
-.brand-lockup span { display: block; }
-.brand-wordmark {
-  font: 600 1.4rem/1.1 SourceSerif4, Georgia, serif;
-  color: var(--brand-ink, #30283E);
-}
-.brand-tagline {
-  margin-top: 0.25rem; font-size: 0.75rem; color: var(--brand-ink, #30283E);
-}
-.st-key-mobile-brand { display: none; }
-@media (max-width: 768px) {
-  .st-key-mobile-brand { display: flex; }
-  .st-key-mobile-brand .brand-lockup img { width: 36px; height: 36px; }
-}
-.st-key-home-actions { gap: 0.5rem; }
-.st-key-home-actions button [data-testid="stMarkdownContainer"],
-.st-key-home-actions button p,
-[class*="st-key-nav_scenario_"] button p {
-  white-space: normal; overflow: visible; overflow-wrap: anywhere;
-  text-overflow: clip; -webkit-line-clamp: unset; line-clamp: unset;
-}
-.st-key-home-actions button p { text-align: left; }
-[class*="st-key-delete_nav_"] button { min-height: 44px; }
-[class*="st-key-card-"] {
-  position: relative; isolation: isolate;
-  border-top: 3px solid #E8C18B;
-  box-shadow: 0 4px 14px #69413510;
-}
-/* Extend the existing Open button's hit area to the card. */
-[class*="st-key-card-"] [class*="st-key-open_room_"] { position: static; }
-[class*="st-key-card-"] [class*="st-key-open_room_"] button::after {
-  content: ""; position: absolute; inset: 0; z-index: 1;
-  border-radius: inherit; cursor: pointer;
-}
-[class*="st-key-card-"]:has([class*="st-key-open_room_"] button:hover) {
-  border-color: #6853A3;
-}
-[class*="st-key-card-"]:has([class*="st-key-open_room_"] button:focus-visible) {
-  outline: 3px solid #6853A3; outline-offset: 2px;
-}
-[class*="st-key-card-"] [class*="st-key-delete_card_"] button {
-  position: relative; z-index: 2;
-}
-.scenario-mark {
-  display: grid; place-items: center; width: 48px; height: 48px;
-  border-radius: 10px; background: #EBDDE8; color: #6853A3;
-  font-family: "Material Symbols Rounded"; font-size: 26px;
-}
-.scenario-mark-purchase { background: #D9EBDD; color: #234C37; }
-.scenario-mark-freelance { background: #F6E3D6; color: #A04E2A; }
-.st-key-home-progress { background: #FFFDFA; }
-.st-key-home-progress [data-testid="stProgressBar"] > div > div {
-  background-color: #47775F;
-}
-.st-key-home-dashboard .scenario-art {
-  display: block; width: 100%; height: 100%; min-height: 10rem;
-  aspect-ratio: 4 / 5; object-fit: cover; border-radius: 12px;
-}
-.st-key-home-dashboard [class*="st-key-card-"] { border-color: #D99E5E; }
-.st-key-home-guide [data-testid="stExpander"] details > summary {
-  min-height: 44px;
-}
-[class*="st-key-home-learning-step-"] {
-  background: #FFFDFA; border: 1px solid #E9D6CB;
-  border-radius: 16px; padding: 1rem;
-}
-[class*="st-key-home-learning-step-"] p { margin-bottom: 0; }
-@media (max-width: 800px) {
-  .st-key-home-dashboard [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
-  .st-key-home-dashboard [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-    flex: 1 1 100%; width: 100%;
-  }
-  .st-key-home-dashboard .scenario-art { display: none; }
-  .st-key-overview-header { gap: 0.75rem; }
-  .st-key-home-copy { max-width: 100%; gap: 0.75rem; }
-  .st-key-home-copy h1 {
-    font-size: clamp(1.9rem, 7.4vw, 3rem) !important;
-  }
-  .st-key-home-actions { flex-direction: column; align-items: stretch; }
-  .st-key-home-actions > div, .st-key-home-actions button {
-    width: 100%;
-  }
-  .st-key-home-guide [data-testid="stExpander"] details {
-    background-color: var(--home-surface);
-  }
-}
-@media (max-width: 640px) {
-  [data-testid="stMainBlockContainer"] { padding: 3.5rem 1rem 1.5rem; }
-  [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-    flex: 1 1 100%; width: 100%;
-  }
-}
-.st-key-round-clock { border-left: 2px solid #A79FC0; padding-left: 1rem; }
-.st-key-round-clock-late { border-left-color: #A04E2A; }
-.round-meter { display: flex; gap: 4px; }
-.round-meter span { flex: 1; height: 4px; border-radius: 2px; background: #DED7E5; }
-.round-meter .played { background: #6853A3; }
-.st-key-round-clock-late .round-meter .played { background: #A04E2A; }
-.st-key-track {
-  border-top: 3px solid #6853A3;
-  box-shadow: 0 3px 12px rgba(42, 37, 64, 0.05);
-}
-[class*="st-key-offer-term-"] {
-  background: #F9F6F1; border-radius: 10px; padding: 0.75rem 0.85rem;
-  font-variant-numeric: tabular-nums;
-}
-[class*="st-key-them-"] {
-  background: #FFFDFA; border: 1px solid #E9D6CB;
-  border-radius: 4px 14px 14px 14px; padding: 0.8rem 1.15rem;
-}
-[class*="st-key-you-"] { border-radius: 14px 4px 14px 14px; }
-@keyframes reply-arrives {
-  from { opacity: 0.55; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  [class*="st-key-them-arriving-"] { animation: reply-arrives 260ms ease-out both; }
-}
-@media (max-width: 640px) {
-  [class*="st-key-you-"] { max-width: 94%; }
-}
-/* Centre the primary action without stretching it across a wide room. */
-.st-key-room-practice { padding: 0.65rem 0 1.15rem; }
-.st-key-room-practice [class*="st-key-start_"] {
-  max-width: 30rem; align-self: center;
-}
-.st-key-room-practice button { min-height: 3.5rem; }
-.st-key-room-practice button p { font-size: 1.12rem; font-weight: 600; }
-.st-key-box-practice-intro { padding: clamp(1.1rem, 3.5vw, 3rem); }
-.practice-art {
-  display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover;
-  border-radius: 14px; background: #DFA27C;
-}
-.practice-transition { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .practice-transition {
-    display: block; position: fixed; inset: 0; z-index: 20;
-    background: #FFFDFA; pointer-events: none;
-    animation: practice-cover-away 280ms ease-out both;
-  }
-}
-@keyframes practice-cover-away {
-  from { opacity: 1; }
-  to { opacity: 0; visibility: hidden; }
-}
-/* Key actions and completion stay identifiable by label and shape. */
-[class*="st-key-step-done-"], [class*="st-key-step-pending-"] {
-  padding: 0.55rem 0.75rem; border-radius: 10px; gap: 0.25rem;
-}
-[class*="st-key-step-done-"] {
-  background: #D9EBDD; border-left: 4px solid #367352;
-}
-[class*="st-key-step-pending-"] { border-left: 4px solid #A799B6; }
-[class*="st-key-step-done-"] p { color: #234C37; }
-[class*="st-key-step-done-"] strong { color: inherit; }
-.st-key-box-chat-help { border-left: 4px solid #6853A3; }
-.st-key-box-chat-help h3 { font-size: 1.28rem; }
-[data-testid="stDialog"]:has(.st-key-edit-actions) {
-  background-color: rgb(43 39 49 / 24%);
-  scroll-padding-bottom: 5rem;
-}
-[data-testid="stDialog"] > div:has(.st-key-edit-actions) { overflow: visible; }
-[data-testid="stDialog"] [role="dialog"]:has(.st-key-edit-actions) {
-  background-color: #FFFDFA;
-  border-radius: 24px;
-}
-.st-key-edit-lock { background: #F4F0FA; border-left: 4px solid #6853A3; }
-[data-testid="stLayoutWrapper"]:has(> .st-key-edit-actions) {
-  position: sticky; bottom: 0; z-index: 2;
-}
-.st-key-edit-actions {
-  background: #FFFDFA; padding: 0.55rem 0;
-}
-.st-key-quick-replies [role="radio"] { min-height: 44px; }
-[data-testid="stDialog"] [class*="st-key-confirm_delete_"] button[kind="primary"] {
-  background: #A3333D; border-color: #A3333D; color: #FFFFFF;
-}
-[data-testid="stDialog"] [class*="st-key-confirm_delete_"] button:hover {
-  background: #852731; border-color: #852731;
-}
-[data-testid="stMainBlockContainer"] button:focus-visible,
-[data-testid="stDialog"] button:focus-visible {
-  outline: 3px solid #6853A3; outline-offset: 3px;
-}
-.message-anchor { scroll-margin-top: 5rem; }
-</style>
-"""
-
 DARK_COLORS = {
+    "#191815": "#F5EFFC",
     "#F8F5EF": "#252139",
-    "#FFFDFA": "#302941",
-    "#FFF0E3": "#302941",
-    "#30283E": "#F5EFFC",
-    "#E9D6CB": "#40374F",
-    "#655066": "#CBC0D9",
-    "#EBDDE8": "#423454",
-    "#F4F0FA": "#30263E",
+    "#FFFCF6": "#302941",
+    "#FCE9CF": "#302941",
+    "#211C17": "#F5EFFC",
+    "#DDCAB4": "#40374F",
+    "#645244": "#CBC0D9",
+    "#F7DFC7": "#423454",
+    "#FAF0E1": "#30263E",
     "#F6E3D6": "#573831",
-    "#F9F6F1": "#2A2439",
-    "#A04E2A": "#FFB889",
-    "#6853A3": "#BFACFF",
+    "#FAF2E8": "#2A2439",
+    "#943D1B": "#FFB889",
+    "#AD3B0D": "#BFACFF",
     "#D9EBDD": "#244535",
     "#234C37": "#DAF4E2",
-    "#DED7E5": "#423752",
+    "#E4D4C1": "#423752",
 }
 
 DARK_WIDGETS = """
@@ -485,8 +120,15 @@ DARK_WIDGETS = """
 }
 .stApp {
   --brand-ink: #F5EFFC;
+  background-image: none;
 }
-[data-testid="stHeader"] { background-color: #252139E5; }
+[data-testid="stHeader"] { background-color: transparent; }
+.st-key-tour-copy [class*="st-key-guide_"] button[kind=primary] {
+  background: #064756; color: #F5EFFC; border-color: #86CECC;
+}
+.st-key-overview-header::before { opacity:.8; }
+.st-key-overview-header .st-key-practice-pass button { background:transparent; }
+.st-key-practice-pass button:hover p { color: #FFFFFF; }
 [data-testid="stSidebar"] {
   background: #302941;
 }
@@ -546,13 +188,6 @@ DARK_WIDGETS = """
   background-color: #532E42; border-color: #B5758D;
 }
 [data-testid="stAlertContainer"] :is(p, strong, li, a) { color: #F5EFFC; }
-.st-key-home-guide [data-testid="stExpander"] details > summary {
-  background-color: #302941; color: #F5EFFC;
-}
-.st-key-home-guide [data-testid="stExpander"]
-  details > summary:is(:hover, :focus-visible) {
-  background-color: #423454; color: #F5EFFC;
-}
 [data-testid="stDialog"] [data-testid="stExpander"] details > summary {
   background: #302941; color: #F5EFFC;
 }
@@ -568,7 +203,7 @@ DARK_WIDGETS = """
 }
 .stApp [data-testid="stExpandSidebarButton"] span,
 .stApp [data-testid="stSidebarCollapseButton"] span { color: #F5EFFC; }
-.stApp .bar-tick { border-left-color: #A79FC0 !important; }
+.stApp .bar-tick { border-left-color: #C89D70 !important; }
 .stApp .bar-dot { background: #C9B8FF !important; }
 .stApp .bar-rail { background: #413750 !important; }
 .stApp [class*="st-key-profile_pick_"] button { background: transparent; }
@@ -731,7 +366,7 @@ DOT_SIZE = 10  # the one dot a bar may have: no ring, no shadow, no border
 def _dot() -> str:
     return (
         f'<span class="bar-dot" style="display:block;width:{DOT_SIZE}px;'
-        f'height:{DOT_SIZE}px;border-radius:50%;background:{PURPLE};"></span>'
+        f'height:{DOT_SIZE}px;border-radius:50%;background:{ACCENT};"></span>'
     )
 
 
@@ -775,7 +410,7 @@ def bar_html(
         )
 
     tick = max(12, height - 10)
-    rail = "linear-gradient(90deg,#F6E3D6,#EBDDE8)" if gradient else TRACK
+    rail = "linear-gradient(90deg,#F6E3D6,#F7DFC7)" if gradient else TRACK
     parts = [span("bar-rail", 0, 100, rail)]
     if room is not None:
         a, b = sorted((_pos(room[0], start, end), _pos(room[1], start, end)))
@@ -850,9 +485,21 @@ def numbers_aria(item: api.Item) -> str:
 # --- navigation, notices and errors ---
 
 
+def scroll_after_navigation() -> None:
+    if st.session_state.pop("scroll_to_top", False):
+        # Reset the main scroller only after an in-app navigation has rendered.
+        st.html(
+            "<script>requestAnimationFrame(() => "
+            'document.getElementById("stMain")?.scrollTo('
+            '{top: 0, behavior: "instant"}));'
+            "</script>",
+            unsafe_allow_javascript=True,
+        )
+
+
 def open_screen(notice: str | None = None, **params: object) -> None:
     """Show another screen (kept in the URL, so a reload stays there)."""
-    if "theme" in st.query_params:
+    if not api.DEMO_MODE and "theme" in st.query_params:
         params["theme"] = st.query_params["theme"]
     st.session_state.pop("practice_entered", None)
     st.session_state.pop("message_index_for", None)
@@ -1011,11 +658,14 @@ def save_name(before: str) -> None:
         st.session_state["notice"] = "Profile saved."
 
 
-def pick_picture(profile: api.Profile, avatar: str) -> None:
-    if avatar == profile["avatar"]:
+def pick_picture(before: str, avatar: str) -> None:
+    # Save in the event callback, before the page starts fetching data again.
+    if avatar == before:
         return  # already the one: nothing to send
-    if write(api.update_profile, {"avatar": avatar}) is not None:
-        st.rerun()
+    try:
+        api.update_profile({"avatar": avatar})
+    except api.BackendError as error:
+        profile_problem(error)
 
 
 def profile_menu(profile: api.Profile) -> None:
@@ -1042,12 +692,13 @@ def profile_menu(profile: api.Profile) -> None:
         ):
             for avatar, (name, src) in PROFILE_AVATARS.items():
                 label = f"{name} (selected)" if avatar == chosen else name
-                if st.button(
+                st.button(
                     f"![{label}]({src})",
                     key=f"profile_pick_{avatar}",
                     type="primary" if avatar == chosen else "tertiary",
-                ):
-                    pick_picture(profile, avatar)
+                    on_click=pick_picture,
+                    args=(profile["avatar"], avatar),
+                )
 
 
 def draft_title(draft: dict) -> str:
@@ -1059,6 +710,9 @@ def draft_title(draft: dict) -> str:
 
 
 def appearance_theme() -> str:
+    # The hosted classroom experience uses a single visual theme.
+    if api.DEMO_MODE:
+        return "light"
     return "dark" if st.query_params.get("theme") == "dark" else "light"
 
 
@@ -1081,25 +735,8 @@ def appearance_menu() -> None:
 
 def home_background() -> None:
     mode = appearance_theme()
-    source = f"app/static/backgrounds/{MODE_BACKGROUNDS[mode]}"
-    surface = "#302941" if mode == "dark" else "#FFF0E3"
-    st.html(
-        f"""<style>
-        .st-key-overview-header {{
-            --home-surface: {surface};
-            background-image: linear-gradient(90deg, {surface} 22%,
-                {surface} 36%, {surface}E8 52%, {surface}00 79%), url("{source}");
-        }}
-        @media (max-width: 800px) {{
-            .st-key-overview-header {{
-                background-image: linear-gradient(145deg, {surface} 25%,
-                    {surface}F2 47%, {surface}CC 66%, {surface}38 100%),
-                    url("{source}");
-                background-position: right bottom;
-            }}
-        }}
-        </style>"""
-    )
+    source = f"/app/static/backgrounds/{MODE_BACKGROUNDS[mode]}"
+    st.html(f'<style>.st-key-overview-header {{ --hills: url("{source}"); }}</style>')
 
 
 def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
@@ -1123,7 +760,6 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
             width="stretch",
         ):
             open_new()
-        appearance_menu()
         if profile is not None:
             profile_menu(profile)
         with st.container(key="nav-heading"):
@@ -1131,7 +767,7 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
         if draft is not None:
             with st.container(key="nav-draft"):
                 if st.button(
-                    plain(f"Draft: {draft_title(draft)}"),
+                    f"Draft: {plain(draft_title(draft))}",
                     icon=":material/edit_note:",
                     key="nav_draft",
                     type="primary" if screen == "new" else "tertiary",
@@ -1159,6 +795,8 @@ def sidebar(scenarios, summaries, screen: str, open_id, profile, draft) -> None:
                 if scenario.get("is_example"):
                     line += " :gray-badge[Example]"
                 st.caption(line)
+        if not api.DEMO_MODE:
+            appearance_menu()
         if api.analytics_enabled():
             st.caption(ANALYTICS_NOTE)
 
@@ -1187,53 +825,208 @@ SCENARIO_GUIDES = {
 }
 
 
-def home_learning_steps() -> None:
-    lessons = (
-        (
-            "target",
-            "Choose a scenario",
-            "Pick a real-life situation, like asking for a raise or buying a car.",
-        ),
-        (
-            "forum",
-            "Practise a response",
-            "Try an opening, ask a question, or make a counteroffer.",
-        ),
-        (
-            "insights",
-            "Reflect on the outcome",
-            "Compare the terms with your goals and decide what to try next.",
-        ),
-    )
-    for index, (icon, title, description) in enumerate(lessons, 1):
-        with st.container(horizontal=True, key=f"home-learning-step-{index}"):
-            mark = ("", " scenario-mark-purchase", " scenario-mark-freelance")
-            st.html(
-                f'<span class="scenario-mark{mark[index - 1]}" '
-                f'aria-hidden="true">{icon}</span>',
-                width=48,
-            )
-            with st.container(width="stretch"):
-                st.markdown(f"**{index}. {title}**")
-                st.markdown(description)
+# The walkthrough is a local, scripted example. No calls, writes or draft changes.
+GUIDE_REPLIES = (
+    ("A", "Could you go any higher on salary?"),
+    ("B", "If salary is fixed, could we discuss extra vacation days?"),
+)
+GUIDE_GOALS = {"salary": "Higher salary", "leave": "More time off", "both": "Both"}
 
 
-def home_start(upcoming: api.Scenario | None) -> None:
-    label = (
-        plain(f"Start practising · {upcoming['title']}")
-        if upcoming is not None
-        else "Create a scenario"
+def guide_step(step: int, **state: str) -> None:
+    st.session_state["walkthrough"] = {"step": step, **state}
+    st.session_state["scroll_to_top"] = True
+
+
+def leave_guide() -> None:
+    st.session_state.pop("walkthrough", None)
+    st.session_state["scroll_to_top"] = True
+
+
+def guide_stage(step: int, goal: str, reply: str) -> None:
+    # Only fixed lesson text is rendered as HTML.
+    line = (
+        "The salary is fixed at $72,000. Could that work for you?"
+        if step == 2
+        else "I can’t raise the starting salary. We could revisit it in six months."
+        if reply == "A"
+        else "We have some flexibility on paid leave. What did you have in mind?"
     )
-    if st.button(
+    quote = (
+        f'<div class="manager"><small>Hiring manager</small>{line}</div>'
+        if step > 1
+        else ""
+    )
+    st.html(
+        f'<div class="agora-scene scene-{step}">'
+        '<img src="/app/static/illustrations/agora.webp" alt="">'
+        f"{quote}</div>"
+    )
+    if step == 1:
+        tilt = {"salary": -9, "leave": 9}.get(goal, 0)
+        st.html(
+            f'<div class="priorities" style="--tilt:{tilt}deg" aria-hidden="true">'
+            "<span>Salary</span><i></i><span>Time off</span></div>"
+        )
+
+
+def select_guide_option(**changes: str) -> None:
+    st.session_state["walkthrough"].update(changes)
+
+
+def guide_choice(label: str, value: str, selected: str, **changes: str) -> None:
+    active = selected == value
+    st.button(
         label,
-        icon=":material/arrow_forward:",
+        key=f"guide_{value}",
+        width="stretch",
+        icon=":material/check_circle:"
+        if active
+        else ":material/radio_button_unchecked:",
+        type="primary" if active else "secondary",
+        on_click=select_guide_option,
+        kwargs=changes,
+    )
+
+
+def walkthrough(state: dict) -> None:
+    step = state["step"]
+    goal, reply = state.get("goal", ""), state.get("reply", "")
+    with st.container(key="tour"):
+        with st.container(
+            horizontal=True, vertical_alignment="center", key="tour-head"
+        ):
+            with st.container(width="stretch"):
+                brand_logo(compact=True)
+            st.button(
+                "Exit demo",
+                key="exit_guide",
+                icon=":material/close:",
+                type="tertiary",
+                on_click=leave_guide,
+            )
+        labels = ("Prepare", "Practice", "Review")
+        steps = "".join(
+            f'<span class="{"active" if n == step else "done" if n < step else ""}">'
+            f"<b>{'✓' if n < step else n}</b>{name}</span>"
+            for n, name in enumerate(labels, 1)
+        )
+        st.html(
+            f'<div class="tour-progress" aria-label="Step {step} of 3">{steps}</div>'
+        )
+        stage, copy = st.columns([1, 1], gap="large", vertical_alignment="center")
+        with stage:
+            guide_stage(step, goal, reply)
+        with copy, st.container(key="tour-copy"):
+            st.html('<div class="overline">Salary negotiation / Guided demo</div>')
+            if step == 1:
+                st.title("What matters most to you?")
+                st.write(
+                    "You’ve been offered $72,000 and 14 days off. Pick your priority."
+                )
+                for value, label in GUIDE_GOALS.items():
+                    guide_choice(label, value, goal, goal=value)
+                st.button(
+                    "Try a reply",
+                    disabled=not goal,
+                    key="tour_next",
+                    type="primary",
+                    icon=":material/arrow_forward:",
+                    on_click=guide_step,
+                    args=(2,),
+                    kwargs={"goal": goal},
+                )
+                st.caption("This is a fictional example. Nothing is saved.")
+            elif step == 2:
+                st.title("What would you say?")
+                st.write("Choose a reply. You can try both.")
+                for value, label in GUIDE_REPLIES:
+                    guide_choice(label, value, reply, reply=value)
+                if reply:
+                    tip = (
+                        "You kept the focus on salary. Ask what would make a "
+                        "higher offer possible."
+                        if reply == "A"
+                        else "You opened a second topic while keeping the "
+                        "salary offer on the table."
+                    )
+                    with st.container(key="tour-note"):
+                        st.html('<div class="overline">Coach’s note</div>')
+                        st.write(tip)
+                with st.container(horizontal=True):
+                    st.button(
+                        "See the review",
+                        disabled=not reply,
+                        key="tour_review",
+                        type="primary",
+                        icon=":material/arrow_forward:",
+                        on_click=guide_step,
+                        args=(3,),
+                        kwargs={"goal": goal, "reply": reply},
+                    )
+                    st.button(
+                        "Change priority",
+                        type="tertiary",
+                        on_click=guide_step,
+                        args=(1,),
+                        kwargs={"goal": goal},
+                    )
+            else:
+                st.title("What changed?")
+                st.write(f"Your priority was **{GUIDE_GOALS[goal].lower()}**.")
+                if reply == "A":
+                    st.write(
+                        "The salary stayed fixed. You could agree on the goals "
+                        "for a six-month review or explore time off."
+                    )
+                elif goal == "salary":
+                    st.write(
+                        "You found room to discuss leave, but salary was your "
+                        "priority. Ask when pay can be reviewed."
+                    )
+                else:
+                    st.write(
+                        "The manager is open to discussing leave. Now try "
+                        "asking for a specific number of days."
+                    )
+                with st.container(key="tour-note"):
+                    st.html('<div class="overline">In practice</div>')
+                    st.write(
+                        "Use **Try a different answer here** below a message "
+                        "to branch from that round. Your original is saved."
+                    )
+                    st.caption(
+                        "This demo is scripted. In practice, offers follow a "
+                        "preset schedule and the coach reviews your wording."
+                    )
+                st.button(
+                    "Try the other reply",
+                    key="tour_retry",
+                    icon=":material/fork_right:",
+                    on_click=guide_step,
+                    args=(2,),
+                    kwargs={"goal": goal, "reply": "B" if reply == "A" else "A"},
+                )
+                if st.button("Create a negotiation", type="primary", key="tour_create"):
+                    leave_guide()
+                    open_new()
+        if step > 1:
+            st.button(
+                "Restart demo",
+                type="tertiary",
+                icon=":material/replay:",
+                on_click=guide_step,
+                args=(1,),
+            )
+
+
+def home_start(upcoming: api.Scenario) -> None:
+    if st.button(
+        f"Start practising · {plain(upcoming['title'])}",
         key="overview_practise",
-        type="primary",
+        width="stretch",
     ):
-        if upcoming is not None:
-            open_screen(scenario=upcoming["id"])
-        else:
-            open_new()
+        open_screen(scenario=upcoming["id"])
 
 
 def home_progress(scenario: api.Scenario, summary: api.Summary) -> None:
@@ -1268,32 +1061,52 @@ def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> 
         )
 
     home_background()
-    with (
-        st.container(border=True, key="overview-header"),
-        st.container(key="home-copy"),
-    ):
-        name = profile["display_name"]
-        if name != "You":
-            st.caption(plain(f"Welcome, {name}"))
-        st.title(BRAND_TAGLINE)
-        st.markdown(BRAND_DESCRIPTION)
-        with st.container(horizontal=True, key="home-actions"):
-            home_start(upcoming)
-            if latest is not None:
-                title = titles[latest["scenario_id"]]
+    with st.container(key="overview-header"):
+        with st.container(key="home-copy"):
+            name = profile["display_name"]
+            if name != "You":
+                st.caption(f"Welcome, {plain(name)}")
+            st.html(
+                '<div class="overline">Negotiation practice</div>'
+                '<h1 class="hero-title">What would<br>you trade<br>'
+                "<em>for more?</em></h1>"
+            )
+            st.write("Practise asking for what matters to you.")
+            with st.container(horizontal=True, key="home-actions"):
                 if st.button(
-                    plain(f"Continue practice · {title}"), key="overview_resume"
+                    "Create a scenario",
+                    key="home_create",
+                    type="primary",
+                    icon=":material/arrow_outward:",
                 ):
-                    open_screen(attempt=latest["id"])
-            if draft and st.button(
-                plain(f"Continue setup · {draft_title(draft)}"), key="overview_draft"
-            ):
-                continue_draft(draft)
-        with (
-            st.container(key="home-guide"),
-            st.expander("How it works", icon=":material/menu_book:"),
-        ):
-            home_learning_steps()
+                    open_new()
+                st.button(
+                    "How it works",
+                    key="home_demo",
+                    icon=":material/play_circle:",
+                    type="tertiary",
+                    on_click=guide_step,
+                    args=(1,),
+                )
+        if latest or upcoming or draft:
+            with st.container(key="practice-pass"):
+                if latest is not None:
+                    title = titles[latest["scenario_id"]]
+                    st.html('<div class="overline">In progress</div>')
+                    if st.button(
+                        f"Continue practice · {plain(title)}",
+                        key="overview_resume",
+                        width="stretch",
+                    ):
+                        open_screen(attempt=latest["id"])
+                elif upcoming:
+                    st.html('<div class="overline">Your next conversation</div>')
+                    home_start(upcoming)
+                if draft and st.button(
+                    f"Continue setup · {plain(draft_title(draft))}",
+                    key="overview_draft",
+                ):
+                    continue_draft(draft)
 
     if upcoming is None:
         st.info(NO_SCENARIOS)
@@ -2367,16 +2180,16 @@ def discard_dialog(*, restart: bool = False) -> None:
 
 
 def setup_header() -> None:
-    head, note, discard = st.columns([3, 2, 1], vertical_alignment="bottom")
-    head.title("New negotiation")
-    note.caption("A few questions, then you practise.")
-    if discard.button(
-        "Discard", icon=":material/delete:", key="setup_discard", type="tertiary"
-    ):
-        st.session_state["discard_open"] = True
+    with st.container(key="setup-heading"):
+        st.html('<div class="overline">Preparation</div>')
+        st.title("New negotiation")
+        st.caption("A few questions, then you practise.")
+        if st.button(
+            "Discard", icon=":material/delete:", key="setup_discard", type="tertiary"
+        ):
+            st.session_state["discard_open"] = True
     if st.session_state.get("discard_open"):
         discard_dialog(restart=st.session_state["discard_open"] == "restart")
-    st.divider()
 
 
 def resume_screen(draft: dict) -> None:
@@ -3061,22 +2874,23 @@ def room_screen(sid: int) -> None:
     summary = all_summaries.get(sid) or load("Loading the room…", api.get_summary, sid)
     attempts = load("Loading the room…", api.attempt_history, sid)
 
-    with st.container(key="label-room"):
-        st.markdown("The negotiation room")
-    with st.container(horizontal=True, vertical_alignment="center"):
-        st.title(plain(scenario["title"]))
-        example_pill(scenario)
-    st.caption(
-        plain(
-            f"Talk with {scenario['counterpart']} · "
-            f"{fmt_meeting(scenario['meeting_at'])} · "
-            f"{DIFFICULTY_LABELS[scenario['difficulty']]}"
+    with st.container(key="room-heading"):
+        with st.container(key="label-room"):
+            st.markdown("The negotiation room")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.title(plain(scenario["title"]))
+            example_pill(scenario)
+        st.caption(
+            plain(
+                f"Talk with {scenario['counterpart']} · "
+                f"{fmt_meeting(scenario['meeting_at'])} · "
+                f"{DIFFICULTY_LABELS[scenario['difficulty']]}"
+            )
         )
-    )
-    with st.container(horizontal=True, vertical_alignment="center"):
-        if st.button("Edit", icon=":material/edit:", key=f"edit_{sid}"):
-            st.session_state[f"edit_open_{sid}"] = True
-        delete_negotiation_button(scenario, key=f"delete_scenario_{sid}")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            if st.button("Edit", icon=":material/edit:", key=f"edit_{sid}"):
+                st.session_state[f"edit_open_{sid}"] = True
+            delete_negotiation_button(scenario, key=f"delete_scenario_{sid}")
     with st.container(key="room-practice", horizontal_alignment="center"):
         if st.button(
             "Start practice chat",
@@ -3156,6 +2970,7 @@ def track_strip(attempt: api.Attempt, scenario: api.Scenario) -> None:
     by_item = offers_by_item(attempt)
     items = scenario["items"]
     with st.container(border=True, key="track"):
+        st.html(f'<img class="offer-art" alt="" src="{PRACTICE_ART}">')
         if attempt["rounds"]:
             st.markdown("**Their latest offer**")
             for column, item in zip(st.columns(len(items)), items, strict=True):
@@ -3395,7 +3210,9 @@ def conversation(
     name = first_upper(scenario["counterpart"])
     them = api.counterpart_avatar(scenario["counterpart"])
     previous: dict[int, float] = {}
-    message_index(attempt)
+    # Reserve the top of the thread, but publish links only once the round
+    # anchors exist. Narrow-screen reflow can otherwise race a fragment jump.
+    index = st.container() if attempt["rounds"] else None
     for rnd in attempt["rounds"]:
         rid = rnd["id"]
         with st.container(key=f"round-{rid}"):
@@ -3425,6 +3242,9 @@ def conversation(
             if rnd.get("reply_source") == "scripted":
                 st.caption(SCRIPTED_REPLY)
 
+    if index is not None:
+        with index:
+            message_index(attempt)
     open_round = st.session_state.get("fork_round_id")
     for rnd in attempt["rounds"]:
         if rnd["id"] == open_round:
@@ -3467,30 +3287,33 @@ def chat_header(attempt, scenario, try_number: int, live: bool) -> None:
     aid = attempt["id"]
     if st.button("← The room", key=f"back_{aid}", type="tertiary"):
         open_screen(scenario=scenario["id"])
-    head, rounds = st.columns([3, 1], vertical_alignment="bottom")
-    with head:
-        st.title(plain(scenario["title"]))
-        difficulty = DIFFICULTY_LABELS[scenario["difficulty"]]
-        st.caption(
-            plain(f"Try {try_number} · with {scenario['counterpart']} · {difficulty}")
-        )
-    if live:
-        r = on_round(attempt)
-        left = attempt["max_rounds"] - attempt["rounds_used"]
-        clock = "round-clock-late" if left <= 3 else "round-clock"
-        with rounds, st.container(key=clock):
-            st.markdown(f"**Round {r}**")
-            if r < 8:
-                st.caption("End whenever you're ready")
-            elif left > 0:
-                st.caption(plural(left, "1 round left", f"{left} rounds left"))
-            segments = '<span class="played"></span>' * attempt["rounds_used"]
-            segments += "<span></span>" * left
-            st.html(
-                f'<div class="round-meter" role="img" '
-                f'aria-label="{attempt["rounds_used"]} of {attempt["max_rounds"]} '
-                f'rounds used">{segments}</div>'
+    with st.container(key="dialogue-heading"):
+        head, rounds = st.columns([3, 1], vertical_alignment="bottom")
+        with head:
+            st.title(plain(scenario["title"]))
+            difficulty = DIFFICULTY_LABELS[scenario["difficulty"]]
+            st.caption(
+                plain(
+                    f"Try {try_number} · with {scenario['counterpart']} · {difficulty}"
+                )
             )
+        if live:
+            r = on_round(attempt)
+            left = attempt["max_rounds"] - attempt["rounds_used"]
+            clock = "round-clock-late" if left <= 3 else "round-clock"
+            with rounds, st.container(key=clock):
+                st.markdown(f"**Round {r}**")
+                if r < 8:
+                    st.caption("End whenever you're ready")
+                elif left > 0:
+                    st.caption(plural(left, "1 round left", f"{left} rounds left"))
+                segments = '<span class="played"></span>' * attempt["rounds_used"]
+                segments += "<span></span>" * left
+                st.html(
+                    f'<div class="round-meter" role="img" '
+                    f'aria-label="{attempt["rounds_used"]} of {attempt["max_rounds"]} '
+                    f'rounds used">{segments}</div>'
+                )
 
 
 def on_the_table(attempt: api.Attempt) -> None:
@@ -3609,7 +3432,7 @@ def setup_tip(attempt: api.Attempt) -> None:
         st.markdown(SETUP_TIP)
 
 
-PRACTICE_ART = "/app/static/illustrations/practice-entry.webp"
+PRACTICE_ART = "/app/static/illustrations/agora.webp"
 
 
 def practice_intro(attempt: api.Attempt, scenario: api.Scenario) -> None:
@@ -3649,23 +3472,27 @@ def chat_screen(attempt, scenario, arguments, try_number: int) -> None:
             icon=":material/forum:",
         )
         draft_suggestion(attempt, scenario)
-    track_strip(attempt, scenario)
     setup_tip(attempt)
     arriving = st.session_state.pop("arriving_reply", None)
     round_id = arriving[1] if arriving and arriving[0] == aid else None
-    conversation(attempt, scenario, try_number, arriving_round=round_id)
+    with st.container(key="practice-workspace"):
+        with st.container(key="offer-panel"):
+            track_strip(attempt, scenario)
+        with st.container(key="dialogue"):
+            conversation(attempt, scenario, try_number, arriving_round=round_id)
 
-    full = attempt["rounds_used"] >= attempt["max_rounds"]
-    if full:
-        st.info(TEN_ROUNDS)
-    else:
-        if attempt["rounds"]:
-            with st.expander(
-                "Help writing your next reply", icon=":material/edit_note:"
-            ):
-                draft_suggestion(attempt, scenario)
-        quick_replies(attempt, scenario, arguments)
-    on_the_table(attempt)
+            full = attempt["rounds_used"] >= attempt["max_rounds"]
+            if full:
+                st.info(TEN_ROUNDS)
+            else:
+                if attempt["rounds"]:
+                    with st.expander(
+                        "Help writing your next reply", icon=":material/edit_note:"
+                    ):
+                        draft_suggestion(attempt, scenario)
+                quick_replies(attempt, scenario, arguments)
+        with st.container(key="decision"):
+            on_the_table(attempt)
     if full:
         unsent_area(aid)
         return
@@ -3979,14 +3806,17 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
     used = attempt["rounds_used"]
     rounds = plural(used, "1 round", f"{used} rounds")
     status = "Deal" if attempt["status"] == "DEAL" else "No deal"
-    with st.container(key="label-outcome"):
-        st.markdown(f"Try {try_number} · {status} after {rounds}")
-    first = rows[0] if rows else None
-    if attempt["status"] == "DEAL" and first and first["agreed"] is not None:
-        st.title(plain(f"You closed at {fmt_value(first['agreed'], unit_of(first))}."))
-    else:
-        st.title("No deal this time.")
-    st.markdown(outcome_sentence(rows, attempt["status"]))
+    with st.container(key="result-heading"):
+        with st.container(key="label-outcome"):
+            st.markdown(f"Try {try_number} · {status} after {rounds}")
+        first = rows[0] if rows else None
+        if attempt["status"] == "DEAL" and first and first["agreed"] is not None:
+            st.title(
+                plain(f"You closed at {fmt_value(first['agreed'], unit_of(first))}.")
+            )
+        else:
+            st.title("No deal this time.")
+        st.markdown(outcome_sentence(rows, attempt["status"]))
 
     with st.container(border=True, key="box-reflection"):
         st.subheader("What to take into your next conversation")
@@ -4105,19 +3935,12 @@ st.set_page_config(
     layout="wide",
 )
 if appearance_theme() == "dark":
-    dark_css = CSS
+    dark_css = api.STYLESHEET.read_text(encoding="utf-8")
     for light, dark in DARK_COLORS.items():
         dark_css = dark_css.replace(light, dark)
-    st.html(dark_css + DARK_WIDGETS)
+    st.html("<style>" + dark_css + "</style>" + DARK_WIDGETS)
 else:
-    st.html(CSS)
-with st.container(key="mobile-brand"):
-    brand_logo(compact=True)
-if api.DEMO_MODE:
-    st.caption(
-        ":material/lock: Shared demo · Use fictional details. "
-        "Everyone with access sees the same workspace."
-    )
+    st.html(api.STYLESHEET)
 TZ = st.context.timezone  # the viewer's time zone; None means UTC
 
 
@@ -4145,6 +3968,20 @@ if attempt_id is None:
     st.session_state.pop("practice_entered", None)
 view = st.query_params.get("view")
 is_new = st.query_params.get("new") == "1"
+
+if st.session_state.get("walkthrough") and not (attempt_id or scenario_id or is_new):
+    walkthrough(st.session_state["walkthrough"])
+    scroll_after_navigation()
+    st.stop()
+st.session_state.pop("walkthrough", None)
+with st.container(key="mobile-brand"):
+    brand_logo(compact=True)
+if api.DEMO_MODE:
+    st.caption(
+        ":material/lock: Shared demo · Use fictional details. "
+        "Keep this login private. Everyone with access sees the same workspace."
+    )
+
 
 try:
     with st.spinner("Loading your negotiations…"):
@@ -4200,14 +4037,7 @@ else:
     overview(all_scenarios, all_summaries, saved_draft, profile)
 
 
-if st.session_state.pop("scroll_to_top", False):
-    # Reset the main scroller only after an in-app navigation has rendered.
-    st.html(
-        "<script>requestAnimationFrame(() => "
-        'document.getElementById("stMain")?.scrollTo({top: 0, behavior: "instant"}));'
-        "</script>",
-        unsafe_allow_javascript=True,
-    )
+scroll_after_navigation()
 
 if pending := st.session_state.get("negotiation_to_delete"):
     confirm_negotiation_deletion(*pending)

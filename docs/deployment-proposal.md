@@ -1,20 +1,21 @@
 # Share a protected Agora Mind demo
 
-The demo runs on your own computer. Use this password-protected installation for a single grader or presenter. It does not implement the multi-user ownership proposed in the original project plan. Docker Compose builds the same three app
-images used for development. The separate project `agora-demo` has its own
-SQLite volume, `agora-demo_demo-data`. It starts with synthetic examples.
+The demo runs on your own computer. The grader and up to four invited
+accounts each get a dedicated Streamlit process, backend and SQLite volume
+in the `agora-demo` Compose project. The original grader data stays in
+`agora-demo_demo-data`. New guest volumes start with synthetic examples.
 The offline Pydantic AI models need no API key. The demo caps them at
 500 runs per UTC day per process. Restarting the AI container resets the count. There is no cloud VM bill.
 The computer must stay awake with Docker running.
 
-**Everyone with the password shares this one workspace.** Use fictional
-negotiations only. Anyone signed in can see and change the same drafts, tries
-and profile. Use the disposable `agora-e2e` stack for automated checks and
+**Each login gives full access to its own workspace.** Use fictional
+negotiations only. Anyone who knows that login can see and change its drafts, tries
+and profile. Never share one login between unrelated visitors. Use the disposable `agora-e2e` stack for automated checks and
 practice records, and keep real negotiations on the private installation.
 
 ## Start privately
 
-Use Python 3.9+ and Docker with a recent Compose plugin supporting `!override`
+Use Python 3.11+, uv and Docker with a recent Compose plugin supporting `!override`
 (2.24.4 or later). Run from the repository root.
 
 ```sh
@@ -40,9 +41,122 @@ The backend and AI service have no host ports. The AI network is internal.
 `deploy/demo up` also runs `deploy/demo check`. It expects 401 on the page,
 stream and health paths without a login, 421 for an unknown host and 200 on
 both the authenticated page and health endpoint. It also checks for a 403
-on a simulated insecure tunnel request and 101 upgrades on authenticated
-WebSocket handshakes with local and simulated HTTPS origins. These checks
-create no records.
+on insecure forwarded requests. It checks the local authenticated 101
+WebSocket upgrade and denies simulated public upgrades without the second
+factor. It verifies guard access to the private authenticator files without
+printing them. These checks create no records.
+
+## Issue individual logins
+
+Run these commands privately. First hide any active public tunnel. Replace
+`visitor1` with a unique name (2–20 lowercase letters and digits, starting
+with a letter). Give the visitor only their own password, separately from
+the link. The helper creates no public URL when issuing credentials.
+
+```sh
+deploy/demo invite visitor1
+deploy/demo enroll visitor1
+deploy/demo check
+deploy/demo backup visitor1
+```
+
+Find the password in `deploy/.env.accounts/visitor1.password`. Use
+`deploy/demo revoke visitor1` to disconnect sessions and remove its login.
+Revocation briefly stops the gateway for everyone and leaves the guest's
+volume in place. Disabled names cannot be reused. Back up first. Always use
+the helper, which generates the per-login Compose overlay. Keep the private
+account directory, login files and encryption key outside version control.
+Basic authentication is cached by browsers. Use a fresh private window for
+each login, close all private windows when done and revoke temporary accounts.
+There is no self-registration.
+
+## Enroll an authenticator before sharing
+
+The local loopback login keeps the existing password. Every public login
+requires that password and a six-digit TOTP. The helper creates a unique
+random seed for each account under `deploy/.env.factors/`. The guard
+mounts these files read-only. Keep the directory private (0700) and its
+files owner-only (0600). Back up these secrets separately and securely.
+
+In a private terminal on the host, run the command for the intended account.
+
+```sh
+deploy/demo enroll grader
+```
+
+Scan the QR with an authenticator such as Google Authenticator. Repeat
+with each guest name on their own device. A QR grants lasting access to
+that factor. Never include it in a screenshot, a recording or a message
+with the password. Avoid enrollment while screen sharing. Use an encrypted
+channel separate from the password if the guest is remote.
+
+The first valid code after guard startup is from the next 30-second interval.
+Each code works once. Five attempts per account per minute are allowed.
+The session cookie is Secure, HttpOnly, host-only and SameSite=Lax. The
+guard binds the session to a login and hostname for 30 minutes. New HTTP
+requests and socket upgrades then require fresh verification. Existing
+WebSockets can run up to 30 minutes from connection. Refresh the page to
+verify again. Use `deploy/demo signout` to disconnect all sockets immediately
+and invalidate guard sessions. This leaves browser-cached Basic credentials
+and the permanent authenticator seeds intact.
+
+## Optional Google identity check
+
+For a fixed HTTPS domain, Google OpenID Connect can additionally require
+a specific Google account after password and TOTP. The temporary rotating
+tunnel URLs are unsuitable for this setup. Register the exact redirect
+URI `https://YOUR_DOMAIN/_access/callback` for a Google Web application.
+Set `DEMO_HOST` to that domain in `deploy/.env.demo`. Create a private
+`deploy/.env.factors/google.json` using the structure below. Replace the
+example values locally, never in Git. Bind only trusted subject identifiers
+from previously verified accounts. Google identifies accounts by
+[`sub`, which stays stable across email changes](https://developers.google.com/identity/openid-connect/openid-connect).
+
+```json
+{
+  "host": "demo.example.org",
+  "client_id": "your-id.apps.googleusercontent.com",
+  "client_secret": "replace-locally",
+  "subjects": {"grader": "the-verified-google-subject-id"}
+}
+```
+
+Hide public access before changing the file. Set permissions with
+`chmod 600 deploy/.env.factors/google.json`, run `deploy/demo up` and
+`deploy/demo signout`. The helper adds outbound connectivity for the guard
+only when Google is configured. The callback checks one-time state, PKCE,
+signature, issuer, audience, expiry, nonce and subject. Only the openid
+scope is requested. No Google tokens are persisted. Unlisted users still
+need password and TOTP. Test with the real client before relying on this
+optional policy. The local test suite uses signed synthetic tokens.
+
+## Protection and limits
+
+The gateway routes using Caddy's verified user ID. It checks the WebSocket
+origin against the requested host, caps HTTP bodies at 512 KB, denies HTTP
+uploads and writes to Streamlit, and sets frame, content, referrer and permissions
+policies. The TLS providers terminate HTTPS. Public hosts require forwarded
+HTTPS and receive HSTS for one day. Local HTTP is for loopback only. The
+content policy permits inline code required by the current UI.
+
+A private one-worker guard returns 429 with `Retry-After`. Shared limits are
+240 non-asset requests and 1,500 static files per 10 seconds, 40 authenticated
+WebSocket upgrade attempts and 12 unfamiliar credential attempts per minute.
+The guard uses a keyed digest in memory. Caddy verifies credentials on every
+request. The cache and counters reset when the guard restarts. A shared
+budget can delay other visitors under heavy load. View aggregated warnings
+with `docker compose -p agora-demo logs --tail 30 guard`.
+
+Streamlit limits messages to 4 MB. WebSocket connections close after 30 minutes
+and require a valid session to reconnect. Each demo frontend admits at most 90 write requests per
+minute, including at most 30 round, fork and feedback requests, across all
+tabs for that login. The shared offline AI service retains its daily cap.
+Live SQLite volumes rely on host disk encryption at rest.
+On macOS, check `fdesetup status` and confirm the volume holding the
+active Docker disk image is FileVault-protected in Disk Utility. Check
+again after moving the Docker image. Disk encryption does not protect
+data from processes with permission to read the unlocked volume. Use fictional data. The local and development stacks
+do not have this gateway and must stay private.
 
 ## Share over HTTPS for a class session
 
@@ -55,10 +169,11 @@ deploy/demo url
 [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 Both commands wait for a Basic authentication challenge over public HTTPS
 before printing the address. They send no credentials to the public address.
-A registered tunnel alone does not prove DNS works. If the check fails, the
-tunnel may still be active. Run `deploy/demo hide` to close it. For a 429,
-wait before requesting another tunnel. For a DNS error, retry `deploy/demo url`
-after propagation. Avoid sharing a URL until it passes the check.
+The client requires a valid certificate for the hostname and TLS 1.2 or
+newer. If the login check fails after retries the helper closes the tunnel.
+If setup is interrupted, confirm with `deploy/demo status` and use
+`deploy/demo hide` to stop any remaining tunnel. Avoid sharing a URL until
+it passes the check.
 Cloudflare terminates HTTPS and relays requests to Caddy. Keep the password
 separate from the URL and share access privately. Check from a different
 network that a signed-out browser gets a login challenge and that the
@@ -154,15 +269,20 @@ Keep full Compose config dumps and container environment output private.
   `deploy/demo check` before sharing again.
 - **Stop** — `deploy/demo down` stops the app and any Quick Tunnel while
   keeping the database. Use `deploy/demo up` to return.
-- **Back up** — `deploy/demo backup` uses the running backend's SQLite
-  backup API. Store the resulting `backups/app-<UTC time>.db` privately.
-  Keep a separate copy and label which stack it came from.
-- **Roll back** — From the previous known-good checkout, run
-  `deploy/demo up` with the same private settings. If restoring data is
-  necessary, first back up the current demo. Run
-  `deploy/demo restore backups/app-<UTC time>.db` with the recorded **demo**
-  backup only. Verify the target project and filename before confirming
-  replacement. Run `deploy/demo check` afterwards.
+- **Back up** — `deploy/demo backup` saves a consistent snapshot for the
+  grader. Add a guest name to back up that workspace. Each file in `backups/`
+  uses AES-256-GCM, a fresh nonce and the login name as authenticated data.
+  The snapshot size limit is 128 MiB. The helper uses the locked Python
+  cryptography package locally. Keep a separate secure copy of
+  `deploy/.env.backup-key` away from the encrypted files. Losing this key
+  prevents restore. Anyone holding both the key and the file can read it.
+- **Restore** — Hide public access first. Run
+  `deploy/demo restore backups/grader-<timestamp>.agora` or
+  `deploy/demo restore backups/visitor1-<timestamp>.agora visitor1`.
+  The helper authenticates the snapshot, checks SQLite integrity and asks
+  before replacing data. It backs up the current workspace before writing.
+  Run `deploy/demo check` afterwards. The older `scripts/backup-db.sh` handles
+  plain development databases only. Existing plain files remain unencrypted.
 - **Rotate access** — End public access, run `deploy/demo down` and move the
   two private files to a secure location outside the repo. Run
   `deploy/demo init` again, reapply only the desired optional settings, then

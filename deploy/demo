@@ -2,28 +2,91 @@
 """Manage the isolated, password-protected Agora Mind classroom demo."""
 
 import base64
+import hashlib
 import http.client
+import json
 import os
 import re
 import secrets
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
+import vault
+import workspaces
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = Path("deploy/.env.demo")
 PASSWORD = Path("deploy/.env.password")
+FACTORS = Path("deploy/.env.factors")
 COMPOSE = (
     "docker compose -p agora-demo --env-file deploy/.env.demo "
     "-f compose.yaml -f deploy/compose.prod.yaml"
 )
 
 
+def prepare_factors():
+    FACTORS.mkdir(mode=0o700, exist_ok=True)
+    if FACTORS.is_symlink() or FACTORS.stat().st_mode & 0o077:
+        sys.exit("Keep deploy/.env.factors private to the demo owner.")
+    for name in ["grader", *workspaces.accounts()]:
+        path = FACTORS / f"{name}.totp"
+        if not path.exists():
+            with path.open("xb") as handle:
+                handle.write(base64.b32encode(secrets.token_bytes(20)))
+        if (
+            path.is_symlink()
+            or path.stat().st_mode & 0o077
+            or not re.fullmatch(rb"[A-Z2-7]{32}", path.read_bytes())
+        ):
+            sys.exit("Invalid or exposed authenticator key. Check its permissions.")
+    google = FACTORS / "google.json"
+    if google.exists() and (google.is_symlink() or google.stat().st_mode & 0o077):
+        sys.exit("Keep the Google client configuration private to its owner.")
+    if google.exists():
+        try:
+            config = json.loads(google.read_text())
+            subjects = config["subjects"]
+            if not (
+                re.fullmatch(r"[a-z0-9.-]+", config["host"])
+                and config["client_id"].endswith(".apps.googleusercontent.com")
+                and config["client_secret"]
+                and isinstance(subjects, dict)
+                and subjects
+                and all(
+                    re.fullmatch("[a-z][a-z0-9]{1,19}", name)
+                    and isinstance(value, str)
+                    and value
+                    for name, value in subjects.items()
+                )
+            ):
+                raise ValueError()
+        except (TypeError, KeyError, ValueError, AttributeError):
+            sys.exit("Invalid private Google configuration.")
+
+
 def compose(*args, capture=False):
+    users = workspaces.accounts()
+    overlay = workspaces.overlay(users) if users else None
+    extra = ["-f", "-"] if users else []
+    if (FACTORS / "google.json").exists():
+        extra.extend(["-f", "deploy/compose.google.yaml"])
     return subprocess.run(
-        [*COMPOSE.split(), *args],
+        [*COMPOSE.split(), *extra, *args],
+        input=overlay,
+        env={
+            **os.environ,
+            "DEMO_EXTRA_LOGINS": workspaces.logins(users),
+            "AGORA_GUARD_UID": str(os.getuid() or 10001),
+            # Compose cannot see changes to bind-mounted files by itself.
+            "AGORA_POLICY_VERSION": hashlib.sha256(
+                Path("deploy/Caddyfile").read_bytes()
+                + Path("deploy/guard.py").read_bytes()
+            ).hexdigest(),
+        },
         check=True,
         text=True,
         stdout=subprocess.PIPE if capture else None,
@@ -35,27 +98,7 @@ def initialize():
         sys.exit("Existing demo settings found. Refusing to replace credentials.")
     password = secrets.token_urlsafe(24)
     # Never put the plaintext password in a command, environment variable or log.
-    digest = subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--network",
-            "none",
-            "-i",
-            "caddy:2.11.9-alpine",
-            "caddy",
-            "hash-password",
-            "--algorithm",
-            "bcrypt",
-        ],
-        input=password + "\n",
-        text=True,
-        stdout=subprocess.PIPE,
-        check=True,
-    ).stdout.strip()
-    if not re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", digest):
-        sys.exit("Caddy did not return a bcrypt hash. No credential files written.")
+    digest = workspaces.hash_password(password)
     with CONFIG.open("x") as config:
         config.write(
             f"DEMO_PASSWORD_HASH='{digest}'\n"
@@ -92,6 +135,17 @@ def check():
     expect("/", 403, {"Host": public})
     fallback = "demo-check.app.lhr.life"
     expect("/", 403, {"Host": fallback})
+    expect(
+        "/_stcore/stream",
+        403,
+        {
+            **auth,
+            "Origin": "https://invalid.example",
+            "Connection": "Upgrade",
+            "Upgrade": "websocket",
+        },
+    )
+    # Without a factor, public origins must never open a Streamlit socket.
     for origin, headers in (
         ("http://127.0.0.1:8787", {}),
         (f"https://{fallback}", {"Host": fallback, "X-Forwarded-Proto": "https"}),
@@ -100,7 +154,7 @@ def check():
         # Check the proxy upgrade locally. Do not start a Streamlit session.
         expect(
             "/_stcore/stream",
-            101,
+            403 if headers else 101,
             {
                 **auth,
                 **headers,
@@ -112,14 +166,27 @@ def check():
                 "Sec-WebSocket-Protocol": "streamlit",
             },
         )
-    print("Gateway rejects anonymous traffic. Page, health and WebSockets OK.")
+    compose(
+        "exec",
+        "-T",
+        "guard",
+        "python",
+        "-c",
+        "import factors, sys, re; assert all(re.fullmatch(r'[A-Z2-7]{32}', "
+        "(factors.STORE/(n+'.totp')).read_text()) for n in sys.argv[1:])",
+        "grader",
+        *workspaces.accounts(),
+    )
+    print("Local login OK. Public sockets require a second factor. Keys readable.")
 
 
 def check_public(url):
     # Probe the HTTPS challenge only. Never send the password through this check.
     host = url.removeprefix("https://")
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     for _ in range(12):
-        connection = http.client.HTTPSConnection(host, timeout=5)
+        connection = http.client.HTTPSConnection(host, timeout=5, context=context)
         try:
             connection.request("GET", "/")
             response = connection.getresponse()
@@ -136,9 +203,8 @@ def check_public(url):
         finally:
             connection.close()
         time.sleep(4)
-    sys.exit(
-        f"Public login challenge unverified ({reason}). Retry deploy/demo url or run deploy/demo hide."
-    )
+    hide()
+    sys.exit(f"Stopped tunnel. Could not verify the public login ({reason}).")
 
 
 SOCKET = Path("deploy/.env.tunnel.sock")
@@ -225,7 +291,8 @@ def tunnel_url():
             "--profile", "quick", "ps", "-q", "tunnel", capture=True
         ).strip():
             sys.exit(
-                "No running Quick Tunnel. Check docker logs agora-demo-tunnel-1 for a rate limit or network error."
+                "No running Quick Tunnel. Check docker logs agora-demo-tunnel-1 "
+                "for a rate limit or network error."
             )
         logs = compose(
             "--profile", "quick", "logs", "--no-color", "tunnel", capture=True
@@ -238,6 +305,42 @@ def tunnel_url():
             return
         time.sleep(1)
     sys.exit("No tunnel URL in 30s. Check Docker networking or run deploy/demo hide.")
+
+
+def snapshots(action, name, path=None):
+    if name != "grader" and name not in workspaces.accounts():
+        sys.exit("No active workspace with that name.")
+    store = "backend" if name == "grader" else f"store-{name}"
+    page = "frontend" if name == "grader" else f"ui-{name}"
+    # Use the existing locked cryptography wheel locally. No model call.
+    cipher = [
+        "uv",
+        "run",
+        "--locked",
+        "--project",
+        "ai-service",
+        "python",
+        "deploy/vault.py",
+    ]
+    container = compose("ps", "-q", store, capture=True).strip()
+    if not re.fullmatch("[a-f0-9]{12,64}", container):
+        sys.exit("Start the demo before backing up or restoring.")
+    command = ["docker", "exec", "-i", container, "python", "-c"]
+    if action == "backup":
+        data = subprocess.check_output([*command, vault.EXPORT])
+        subprocess.run([*cipher, "backup", name], input=data, check=True)
+        return
+    data = subprocess.check_output([*cipher, "read", name, path])
+    if input(f"Replace the {name} demo database from {path}? Type yes: ") != "yes":
+        sys.exit("Nothing changed.")
+    compose("stop", page)
+    try:
+        snapshots("backup", name)
+        subprocess.run([*command, vault.IMPORT], input=data, check=True)
+        compose("restart", store)
+    finally:
+        compose("up", "-d", "--wait", page)
+    print(f"Restored {name}.")
 
 
 def main():
@@ -255,7 +358,47 @@ def main():
     args = sys.argv[1:]
     if args == ["init"]:
         initialize()
+    elif len(args) == 2 and args[0] == "invite":
+        check()
+        workspaces.invite(args[1])
+        prepare_factors()
+        compose("up", "--build", "-d", "--wait")
+        check()
+    elif len(args) == 2 and args[0] == "revoke":
+        name = args[1]
+        if name not in workspaces.accounts():
+            sys.exit("No such guest.")
+        # Stop the gateway first, including all already-open WebSockets.
+        compose("stop", "gateway", f"ui-{name}", f"store-{name}")
+        path = workspaces.ACCOUNTS / f"{name}.hash"
+        path.rename(path.with_suffix(".disabled"))
+        compose("up", "-d", "--wait", "gateway")
+        check()
+        print(f"Revoked {name}. Its isolated data was retained.")
+    elif len(args) == 2 and args[0] == "enroll":
+        if args[1] not in ("grader", *workspaces.accounts()):
+            sys.exit("Unknown login.")
+        subprocess.run(
+            [
+                "uv",
+                "run",
+                "--locked",
+                "--project",
+                "deploy/identity",
+                "python",
+                "deploy/identity/enroll.py",
+                args[1],
+            ],
+            check=True,
+        )
+    elif args == ["signout"]:
+        # Close live sockets first, then forget every pending and active session.
+        compose("stop", "gateway")
+        compose("restart", "guard")
+        compose("up", "-d", "--wait", "gateway")
+        check()
     elif args == ["up"]:
+        prepare_factors()
         compose("up", "--build", "-d", "--wait")
         check()
         print("http://127.0.0.1:8787")
@@ -283,17 +426,15 @@ def main():
         if SOCKET.exists():
             print("Fallback SSH socket present. Verify with deploy/demo url.")
         compose("--profile", "quick", "ps")
-    elif args == ["backup"] or (len(args) == 2 and args[0] == "restore"):
-        options = ["--restore", args[1]] if args[0] == "restore" else []
-        subprocess.run(
-            ["scripts/backup-db.sh", *options],
-            check=True,
-            env={**os.environ, "COMPOSE": COMPOSE},
-        )
+    elif len(args) in (1, 2) and args[0] == "backup":
+        snapshots("backup", args[1] if len(args) == 2 else "grader")
+    elif len(args) in (2, 3) and args[0] == "restore":
+        snapshots("restore", args[2] if len(args) == 3 else "grader", args[1])
     else:
         sys.exit(
-            "Usage: deploy/demo init|up|check|share|fallback|url|hide|status|"
-            "backup|restore FILE|down"
+            "Usage: deploy/demo init|up|signout|enroll NAME|invite NAME|revoke NAME|"
+            "check|share|fallback|url|hide|status|"
+            "backup [NAME]|restore FILE [NAME]|down"
         )
 
 

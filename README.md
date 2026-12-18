@@ -4,6 +4,8 @@
 
 Agora Mind is a negotiation practice app. Rehearse a salary discussion, purchase, or freelance quote before the real conversation.
 
+Choose **How it works** on the overview to try a fictional salary conversation. Pick a priority, compare two replies and see how each opens a different discussion. The example runs locally in the session and leaves saved negotiations and drafts untouched.
+
 1. **Prepare.** Choose a scenario or create your own. Set a target, the least you would accept, and talking points.
 2. **Practise.** Negotiate with an AI counterpart for up to ten rounds. Branch from an earlier round to try a different answer while keeping the original conversation.
 3. **Review.** Compare the result with your targets and limits, and ask the AI coach for a round-by-round review.
@@ -44,9 +46,12 @@ Each service has its own Dockerfile and runs as a non-root user. Compose starts 
 <details>
 <summary>Desktop and mobile screenshots</summary>
 
-![Desktop overview at 1440px in light mode](docs/screenshots/desktop-overview.jpg)
+| Desktop (1440 px) | Phone (390 px) |
+|---|---|
+| ![Negotiation overview](docs/screenshots/desktop-overview.jpg) | <img src="docs/screenshots/mobile-overview.jpg" width="240" alt="Mobile overview"> |
+| ![Comparing replies in the guide](docs/screenshots/desktop-guide.jpg) | <img src="docs/screenshots/mobile-guide.jpg" width="240" alt="Mobile guide with a coach's note"> |
 
-![Mobile overview at 390px in dark mode](docs/screenshots/mobile-overview.jpg)
+The shared demo uses one warm palette. The private workspace still supports the old appearance preference.
 
 </details>
 
@@ -95,14 +100,14 @@ The frontend reads `BACKEND_URL` (default `http://localhost:8000`). The backend 
 From the repository root, run `scripts/verify.sh` for the local checks below,
 the two dashboard tests, demo configuration checks, a smoke round and an AI
 outage drill. See [release rehearsal](docs/release.md) for the six-width
-screenshot matrix. Counts below are from 17 December 2026.
+screenshot matrix. Counts below are from 18 December 2026.
 
 | Suite | Folder | Command | Passed |
 |---|---|---|---:|
 | Backend | `backend/` | `uv run pytest` | 715 |
 | AI service | `ai-service/` | `uv run pytest` | 145 |
-| Frontend | `frontend/` | `uv run pytest` | 263 |
-| Browser (Chromium) | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` | 9 |
+| Frontend | `frontend/` | `uv run pytest` | 270 |
+| Browser (Chromium) | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` | 16 |
 | Evals (offline baseline) | `ai-service/` | `uv run python -m evals.run_evals reply --check` (and `feedback`) | gate 1.00 |
 | Lint | each service | `uv run ruff check . && uv run ruff format --check .` | clean |
 
@@ -319,22 +324,26 @@ independent of machine speed. These figures describe synthetic reads only.
 
 `uv audit --locked --preview-features audit-command` (17 December 2026) found no known vulnerabilities or adverse project statuses in 43 backend, 88 AI service and 50 frontend packages.
 
-`uv audit` (4 December 2026): no known vulnerabilities in any service after upgrading `opentelemetry-api` to 1.45.2 in the backend lock (GHSA-mf5v-w3w3-f6cg, fixed in 1.45.2). No ignore rows.
+On 18 December 2026, `uv audit` reported no known vulnerabilities in the locked packages for the backend (43), frontend (50) AI service (88) and the access guard (23). No advisory was ignored. The backend lock includes the earlier `opentelemetry-api` fix for GHSA-mf5v-w3w3-f6cg.
 
 | ID | Package | Reason | Date |
 |---|---|---|---|
-| — | — | No ignored advisories | 2026-12-04 |
+| — | — | No ignored advisories | 2026-12-18 |
 
 ## Deployment
 
 The [protected demo](docs/deployment-proposal.md) runs on the host's Docker
 installation with a separate SQLite volume, offline models and Caddy login.
 Only the gateway is published on loopback. The host needs to stay awake.
-This is a single shared workspace for a grader using fictional data.
+Each demo login owns a separate workspace. Public access requires a password
+and a one-time authenticator code. Use fictional data. See the
+[account and backup runbook](docs/deployment-proposal.md#issue-individual-logins)
+and [local security rehearsal](docs/release.md#security-and-load-checks).
 
 ```sh
 deploy/demo init       # only once on a fresh host
 deploy/demo up
+deploy/demo enroll grader  # privately scan in an authenticator before sharing
 deploy/demo fallback   # temporary HTTPS via localhost.run
 deploy/demo url        # recheck the public authentication challenge
 deploy/demo hide       # close public access
@@ -420,13 +429,14 @@ _To be written by Roni._
 
 | Files | Source and changes |
 |---|---|
+| [balance.webp](frontend/static/backgrounds/balance.webp), [agora.webp](frontend/static/illustrations/agora.webp) | Original illustrations generated with OpenAI ImageGen for Agora Mind and encoded as WebP. The balance weighs money against time. Two chairs mark the negotiation table in the guide. |
 | [olive-hills.webp](frontend/static/backgrounds/olive-hills.webp), [moonlit-sanctuary.webp](frontend/static/backgrounds/moonlit-sanctuary.webp) | AI-generated by Codex using OpenAI ImageGen with the supplied art direction. Resized and encoded as WebP. |
 | [practice-desk.webp](frontend/static/illustrations/practice-desk.webp), [practice-desk-rain.webp](frontend/static/illustrations/practice-desk-rain.webp) | Roni says ChatGPT generated the original light-mode desk reference. Codex used OpenAI ImageGen to rework that reference and create the rainy dark-mode scene. Both files were resized and encoded as WebP. |
 | [avatar-man.webp](frontend/static/avatars/avatar-man.webp), [avatar-woman.webp](frontend/static/avatars/avatar-woman.webp) | AI-generated by Codex using OpenAI ImageGen, then cropped and encoded as WebP. |
 | [logo-light.svg](frontend/static/branding/logo-light.svg), [logo-dark.svg](frontend/static/branding/logo-dark.svg), [logo-compact.svg](frontend/static/branding/logo-compact.svg), [mark.svg](frontend/static/branding/mark.svg), [mark-dark.svg](frontend/static/branding/mark-dark.svg), [favicon.svg](frontend/static/branding/favicon.svg) | SVGs drawn by Codex using the supplied Agora Mind logo reference. |
 | [practice-entry.webp](frontend/static/illustrations/practice-entry.webp) | Codex generated this handshake illustration for Agora Mind using OpenAI ImageGen from a text prompt. Resized and encoded as WebP. |
 | [coach.png](frontend/static/avatars/coach.png) | Codex drew the speech-bubble icon for Agora Mind. |
-| [Desktop](docs/screenshots/desktop-overview.jpg) and [mobile](docs/screenshots/mobile-overview.jpg) screenshots | Captured by Codex in Chromium from the running app with synthetic data. |
+| [Desktop](docs/screenshots/desktop-overview.jpg) and [mobile](docs/screenshots/mobile-overview.jpg) overview, [desktop](docs/screenshots/desktop-guide.jpg) and [mobile](docs/screenshots/mobile-guide.jpg) guide | Captured in Chromium from the isolated app with synthetic data. |
 
 The bundled [Inter](frontend/static/fonts/Inter-OFL.txt) and [Source Serif 4](frontend/static/fonts/SourceSerif4-OFL.md) fonts include their SIL Open Font License notices.
 

@@ -16,6 +16,8 @@ services:
     restart: unless-stopped
 
   backend:
+    mem_limit: 512m
+    pids_limit: 128
     ports: !reset []
     volumes: !override
       - demo-data:/app/data
@@ -37,34 +39,34 @@ services:
       STREAMLIT_SERVER_ENABLE_CORS: "true"
       STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION: "true"
       STREAMLIT_SERVER_FILE_WATCHER_TYPE: none
-    networks: [app, web]
+      STREAMLIT_SERVER_MAX_UPLOAD_SIZE: "1"
+      STREAMLIT_SERVER_MAX_MESSAGE_SIZE: "4"
+      STREAMLIT_SERVER_DISCONNECTED_SESSION_TTL: "60"
+    mem_limit: 768m
+    pids_limit: 160
+    networks:
+      app: {}
+      web:
+        aliases: [ui-grader]
     restart: unless-stopped
 
+  guard:
+    volumes:
+      - "./deploy/.env.factors:/run/factors:ro"
+    extends:
+      file: deploy/compose.guard.yaml
+      service: guard
+
   gateway:
-    image: caddy:2.11.9-alpine
-    user: "10001:10001"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    extends:
+      file: deploy/compose.guard.yaml
+      service: gateway
     environment:
       DEMO_PASSWORD_HASH: ${DEMO_PASSWORD_HASH:?Run deploy/demo init first}
       DEMO_HOST: ${DEMO_HOST:-}
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      DEMO_EXTRA_LOGINS: ${DEMO_EXTRA_LOGINS:-}
     ports:
       - "127.0.0.1:8787:8080"
-    networks: [web, edge]
-    depends_on:
-      frontend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ | grep -qx 401"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-      start_interval: 1s
-    restart: unless-stopped
 
   tunnel:
     profiles: [quick]
@@ -81,6 +83,8 @@ services:
     restart: "no"
 
 networks:
+  auth:
+    internal: true
   edge:
   web:
     internal: true

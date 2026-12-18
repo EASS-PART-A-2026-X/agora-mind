@@ -12,11 +12,15 @@ import difflib
 import json
 import os
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, time
 from html import escape
 from io import BytesIO
+from pathlib import Path
+from threading import Lock
+from time import monotonic
 from typing import Any, Literal, NotRequired, TypedDict
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -24,6 +28,7 @@ import httpx
 from PIL import Image, UnidentifiedImageError
 from posthog import Posthog
 
+STYLESHEET = Path(__file__).parent / "static" / "agora.css"
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 DEMO_MODE = os.getenv("AGORA_DEMO", "") == "1"
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
@@ -479,6 +484,38 @@ def _with_next_step(detail: str, step: str) -> str:
     return f"{_sentence(detail)} {step}" if detail else step
 
 
+class _DemoWrites:
+    """Bound work triggered inside an already-open Streamlit WebSocket.
+
+    Each demo login has one frontend process. Its tabs share the same budget.
+    Keep the lock only while updating timestamps, never across a network call.
+    """
+
+    def __init__(self):
+        self.lock = Lock()
+        self.writes: deque[float] = deque()
+        self.runs: deque[float] = deque()
+
+    def admit(self, path: str) -> None:
+        needs_model = path.endswith(("/rounds", "/fork", "/feedback"))
+        with self.lock:
+            now = monotonic()
+            for events in (self.writes, self.runs):
+                while events and events[0] <= now - 60:
+                    events.popleft()
+            if len(self.writes) >= 90 or (needs_model and len(self.runs) >= 30):
+                raise BackendError(
+                    "This demo account is busy. Nothing was sent. "
+                    "Wait a minute and try again."
+                )
+            self.writes.append(now)
+            if needs_model:
+                self.runs.append(now)
+
+
+_demo_writes = _DemoWrites()
+
+
 def _request(
     method: str,
     path: str,
@@ -492,6 +529,8 @@ def _request(
     the backend's detail) for a 409. `sends_message` picks the lost-reply text.
     `statuses` gives the caller's sentence for other error statuses.
     """
+    if DEMO_MODE and method in ("POST", "PATCH", "PUT", "DELETE"):
+        _demo_writes.admit(path)
     kwargs.setdefault("timeout", TIMEOUT)
     if session := _analytics_id.get():
         kwargs["headers"] = {**kwargs.get("headers", {}), ANALYTICS_HEADER: session}

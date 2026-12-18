@@ -2,29 +2,103 @@
 	admin off
 	auto_https off
 	persist_config off
+	servers {
+		max_header_size 16KB
+		timeouts {
+			read_header 8s
+			read_body 15s
+			idle 60s
+		}
+	}
 }
 
-# The tunnel terminates public TLS. The host port binds only to loopback.
+# TLS ends at the tunnel provider. Only the loopback port is published.
 :8080 {
 	@unknown not host localhost 127.0.0.1 *.trycloudflare.com *.app.lhr.life {$DEMO_HOST}
+	@forwarded_local {
+		host localhost 127.0.0.1
+		header X-Forwarded-Proto *
+	}
+	@remote not host localhost 127.0.0.1
 	@insecure {
-		host *.trycloudflare.com *.app.lhr.life
+		not host localhost 127.0.0.1
 		not header X-Forwarded-Proto https
 	}
+	@assets path /static/* /app/static/*
+	@connect header Upgrade websocket
+	@foreign_socket {
+		header Upgrade websocket
+		expression `{http.request.header.Origin} != "https://" + {http.request.hostport} && !({http.request.host} in ["127.0.0.1", "localhost"] && {http.request.header.Origin} == "http://" + {http.request.hostport})`
+	}
+	@verify_page {
+		header X-Agora-Access verify
+		path /
+		method GET
+		not header Upgrade *
+	}
+	@factor path /_access/verify /_access/callback
+	@locked not header X-Agora-Access pass
+	@write not method GET HEAD OPTIONS
 	route {
-		respond @unknown 421
-		respond @insecure 403
 		header {
 			-Server
 			X-Content-Type-Options nosniff
 			X-Frame-Options DENY
 			Referrer-Policy no-referrer
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss:; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com"
+			Cache-Control "private, no-store"
+		}
+		respond @unknown 421
+		respond @forwarded_local 403
+		respond @insecure 403
+		header @remote Strict-Transport-Security "max-age=86400"
+		request_body {
+			max_size 512KB
+		}
+		request_header -X-Agora-Asset
+		request_header @assets X-Agora-Asset yes
+		request_header -X-Agora-Connect
+		request_header @connect X-Agora-Connect yes
+		forward_auth guard:9000 {
+			uri /check
+			header_up -Cookie
+			header_up -Upgrade
+			header_up -Connection
 		}
 		basic_auth bcrypt {
 			grader {$DEMO_PASSWORD_HASH}
+			{$DEMO_EXTRA_LOGINS}
 		}
-		reverse_proxy frontend:8501 {
+		request_header -X-Agora-Access
+		request_header X-Agora-Principal {http.auth.user.id}
+		request_header X-Agora-Host {http.request.host}
+		forward_auth guard:9000 {
+			uri /accepted
+			copy_headers X-Agora-Access
+			header_up -Upgrade
+			header_up -Connection
+		}
+		respond @foreign_socket 403
+		rewrite @verify_page /_access/verify
+		reverse_proxy @factor guard:9000 {
 			header_up -Authorization
+			header_up -Upgrade
+			header_up -Connection
+		}
+		respond @locked 403
+		# The application itself only needs GET and WebSockets.
+		respond @write 405
+		reverse_proxy ui-{http.auth.user.id}:8501 {
+			header_up -Authorization
+			header_up -X-Agora-Connect
+			header_up -X-Agora-Asset
+			header_up -X-Forwarded-User
+			header_up -X-Agora-Access
+			header_up -X-Agora-Principal
+			header_up -X-Agora-Host
+			header_up Cookie "(^|; *)__Host-agora(-state)?=[^;]*" ""
+			stream_timeout 30m
 		}
 	}
 }

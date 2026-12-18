@@ -1,0 +1,49 @@
+# Common settings for the protected demo and its isolated browser tests.
+services:
+  guard:
+    build: ./identity
+    user: "${AGORA_GUARD_UID:-10001}:10001"
+    command: ["uvicorn", "edge:app", "--host", "0.0.0.0", "--port", "9000", "--no-access-log", "--no-proxy-headers", "--workers", "1"]
+    volumes:
+      - ./guard.py:/app/guard.py:ro
+    labels:
+      agora.access-policy: "${AGORA_POLICY_VERSION:-local}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [auth]
+    mem_limit: 192m
+    pids_limit: 48
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)"]
+      interval: 20s
+      start_period: 10s
+      start_interval: 1s
+      timeout: 4s
+      retries: 3
+    restart: unless-stopped
+
+  gateway:
+    image: caddy:2.11.9-alpine
+    user: "10001:10001"
+    labels:
+      agora.access-policy: "${AGORA_POLICY_VERSION:-local}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    networks: [web, auth, edge]
+    depends_on:
+      frontend:
+        condition: service_healthy
+      guard:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ | grep -qx 401"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped

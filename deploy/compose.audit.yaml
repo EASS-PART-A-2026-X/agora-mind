@@ -1,0 +1,40 @@
+# Only over compose.yaml + compose.e2e.yaml, under the agora-e2e project.
+services:
+  frontend:
+    environment:
+      AGORA_DEMO: "1"
+      STREAMLIT_SERVER_MAX_UPLOAD_SIZE: "1"
+      STREAMLIT_SERVER_MAX_MESSAGE_SIZE: "4"
+      STREAMLIT_SERVER_DISCONNECTED_SESSION_TTL: "60"
+    networks:
+      default: {}
+      web:
+        aliases: [ui-grader]
+  guard:
+    volumes:
+      - "${AUDIT_FACTORS:?Run scripts/security-check.py}:/run/factors:ro"
+    extends:
+      file: deploy/compose.guard.yaml
+      service: guard
+  gateway:
+    user: "${AGORA_GUARD_UID:-10001}:10001"
+    volumes:
+      - "${AUDIT_TLS:?Run scripts/security-check.py}/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "${AUDIT_TLS}/cert.pem:/etc/caddy/cert.pem:ro"
+      - "${AUDIT_TLS}/key.pem:/etc/caddy/key.pem:ro"
+    extends:
+      file: deploy/compose.guard.yaml
+      service: gateway
+    environment:
+      DEMO_PASSWORD_HASH: ${AUDIT_HASH:?Run scripts/security-check.py}
+      DEMO_EXTRA_LOGINS: ${AUDIT_LOGINS:-}
+      DEMO_HOST: ""
+    ports:
+      - "127.0.0.1:8788:8080"
+      - "127.0.0.1:8789:8443"
+networks:
+  web:
+    internal: true
+  auth:
+    internal: true
+  edge: {}
