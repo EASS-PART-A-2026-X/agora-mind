@@ -1,6 +1,7 @@
 """The counterpart's rules. Pure functions: no database, no global randomness.
 
-The scripted counterpart replies when the AI service is off or fails. It can
+The scripted counterpart replies when AI_SERVICE_URL is empty (a failed AI
+call is an error, not a fallback: app.ai_client). It can
 acknowledge a range question and concedes on a fixed schedule: round 1 offers
 the start value, and the offer moves in equal steps until it reaches the hidden
 limit at round ROUNDS_TO_LIMIT.

@@ -3,13 +3,18 @@
 The backend keeps its own copy of the AI service's response models and
 validates every body: the AI service is untrusted input like any other.
 
-`/reply` and `/assess` never fail the round. A `/reply` problem returns None and
-the round falls back to the scripted reply. A `/assess` problem becomes an
-assessment: "invalid" for a 502 (the model's rating failed its validator: no
-climb), "unavailable" for anything else (the round climbs, as the old
-schedule did).
-`/feedback` has no fallback: a failure is a 503 ("AI service unavailable")
-or a 502 ("AI service returned invalid output").
+With AI_SERVICE_URL empty there are no AI calls: /reply gives None (the
+scripted reply), /assess gives "unavailable" (the old schedule). With it set,
+a failed AI call is a clear error, not a fallback answer (Lecture 9), and the
+round or fork writes nothing:
+- `/assess`: a 502 (the model's rating failed its validator, which a user's
+  text can cause) is the assessment "invalid": no climb, the round goes on to
+  /reply. Anything else (refused, DNS, any timeout, any other status, a
+  broken body) is a 503 "AI service unavailable".
+- `/reply`: a 502 is a 502 "AI service returned invalid output"; anything
+  else (refused, DNS, any timeout, any other status, a broken body) is a 503.
+- `/feedback`: a 503 ("AI service unavailable") or a 502 ("AI service
+  returned invalid output").
 Timeouts and retries follow the "Timeouts" table.
 """
 
@@ -34,7 +39,7 @@ from app.models import Assessment, FeedbackReview, Strength
 
 logger = logging.getLogger("agora.ai_client")
 
-# /reply: connect fast, and give up before the frontend's 30 s does.
+# /reply: connect fast, and give up before the frontend's 40 s does.
 REPLY_TIMEOUT = httpx.Timeout(connect=2.0, read=10.0, write=5.0, pool=2.0)
 REPLY_RETRY_DELAY = 0.5  # one retry, only when the connection itself failed
 
@@ -120,30 +125,38 @@ class AIClient:
             self._http.close()
 
     def reply(self, request: dict[str, Any]) -> str | None:
-        """The counterpart's words from /reply, or None to use the scripted ones.
+        """The counterpart's words from /reply. None only without
+        AI_SERVICE_URL (then the scripted words stand in).
 
         Tries twice only when the connection failed (refused, DNS, connect
         timeout): then nothing reached the model. A read timeout, any error
-        status or a broken body is not retried.
+        status or a broken body is not retried. A failure is an HTTPException:
+        502 for the service's 502, otherwise 503.
         """
-        message, _ = self._post_or_none(
+        if self._http is None:
+            return None
+        message, status_code = self._post_or_none(
             "reply",
             request,
             REPLY_TIMEOUT,
             lambda content: ReplyResponse.model_validate_json(content).message,
-            "using the scripted reply",
         )
-        return message
+        if message is not None:
+            return message
+        if status_code == status.HTTP_502_BAD_GATEWAY:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, AI_INVALID)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, AI_UNAVAILABLE)
 
     def assess(self, request: dict[str, Any]) -> tuple[Assessment, Strength | None]:
         """The argument's rating from /assess, as (assessment, strength).
 
-        A valid body: ("assessed", its strength). A 502 (the model's rating
-        failed the service's validator, which a user's text can cause):
-        ("invalid", None). Anything else (no AI_SERVICE_URL, refused, DNS, any
-        timeout, any other status, a body that breaks AssessOutput):
-        ("unavailable", None). The same retry rule as reply(): one retry only
-        when the connection failed. Logs the cause, never user text.
+        Without AI_SERVICE_URL: ("unavailable", None), with no call. A valid
+        body: ("assessed", its strength). A 502 (the model's rating failed the
+        service's validator, which a user's text can cause): ("invalid",
+        None). Anything else (refused, DNS, any timeout, any other status, a
+        body that breaks AssessOutput) is an HTTPException 503 "AI service
+        unavailable". The same retry rule as reply(): one retry only when the
+        connection failed. Logs the cause, never user text.
         """
         if self._http is None:
             return Assessment.unavailable, None
@@ -152,13 +165,12 @@ class AIClient:
             request,
             ASSESS_TIMEOUT,
             lambda content: AssessOutput.model_validate_json(content).strength,
-            "no rating",
         )
         if strength is not None:
             return Assessment.assessed, strength
         if status_code == status.HTTP_502_BAD_GATEWAY:
             return Assessment.invalid, None
-        return Assessment.unavailable, None
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, AI_UNAVAILABLE)
 
     def _post_or_none[T](
         self,
@@ -166,7 +178,6 @@ class AIClient:
         request: dict[str, Any],
         timeout: httpx.Timeout,
         parse: Callable[[bytes], T],
-        fallback: str,
     ) -> tuple[T | None, int | None]:
         """(the parsed body, None), or (None, the error status if there was one)."""
         if self._http is None:
@@ -183,21 +194,16 @@ class AIClient:
                     logger.warning("%s: could not connect; retrying once", endpoint)
                     sleep(REPLY_RETRY_DELAY)
                     continue
-                logger.warning("%s: could not connect; %s", endpoint, fallback)
+                logger.warning("%s: could not connect", endpoint)
             except httpx.HTTPStatusError as exc:
                 logger.warning(
-                    "%s: ai-service answered %d; %s",
-                    endpoint,
-                    exc.response.status_code,
-                    fallback,
+                    "%s: ai-service answered %d", endpoint, exc.response.status_code
                 )
                 return None, exc.response.status_code
             except httpx.HTTPError as exc:  # read/write timeouts, protocol errors
-                logger.warning("%s: %s; %s", endpoint, type(exc).__name__, fallback)
+                logger.warning("%s: %s", endpoint, type(exc).__name__)
             except ValidationError:
-                logger.warning(
-                    "%s: response broke the contract; %s", endpoint, fallback
-                )
+                logger.warning("%s: response broke the contract", endpoint)
             return None, None
         return None, None
 

@@ -1,7 +1,8 @@
 """Rounds and forks with the AI service faked by httpx.MockTransport.
 
-The AI service writes only the words. The offers stay scripted, the hidden
-limit never leaves the backend, and any AI problem means the scripted reply.
+The AI service writes only the words. The offers stay scripted and the hidden
+limit never leaves the backend. With AI_SERVICE_URL set, any AI problem is a
+503 or a 502 and writes nothing (Lecture 9: an error, not a fallback answer).
 """
 
 import json
@@ -17,6 +18,7 @@ from app.ai_client import REPLY_TIMEOUT, AIClient, get_ai_client
 from app.db import make_engine
 from app.main import create_app
 from app.models import Attempt, AttemptStatus, Round, RoundOffer
+from app.routers import attempts
 from tests.conftest import item_body, scenario_body
 from tests.test_attempts import add_rounds, new_attempt, set_limits
 
@@ -82,7 +84,14 @@ def fake_ai(client: TestClient):
 
 
 def answer(message: str = AI_WORDS):
-    return lambda request: httpx.Response(200, json={"message": message})
+    """/reply answers `message`; /assess (from round 2) rates STRONG."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/assess":
+            return httpx.Response(200, json={"strength": "STRONG", "basis": "EVIDENCE"})
+        return httpx.Response(200, json={"message": message})
+
+    return handler
 
 
 def send(client: TestClient, attempt_id: int, text: str = "Hello there"):
@@ -151,7 +160,11 @@ def test_other_kind_sends_its_own_label(client, fake_ai):
     assert json.loads(calls[0].content)["kind_label"] == "Rent talk"
 
 
-def test_final_is_true_once_every_offer_is_at_its_last_value(client, attempt, fake_ai):
+def test_final_is_true_once_every_offer_is_at_its_last_value(
+    client, attempt, fake_ai, monkeypatch
+):
+    # A roll of 0.0: every STRONG rating moves them, so each round climbs.
+    monkeypatch.setattr(attempts, "move_roll", lambda *args: 0.0)
     calls = fake_ai(answer())
     for _ in range(6):  # MEDIUM reaches the limit at round 6
         send(client, attempt["id"])
@@ -173,30 +186,28 @@ def test_the_request_never_holds_a_hidden_limit_or_the_users_numbers(
         assert "130" not in text and "440" not in text  # the hidden limits
 
 
-# --- any AI problem means the scripted reply ---
+# --- any AI problem is a 503 or a 502, and nothing is written ---
+
+UNAVAILABLE = {"detail": "AI service unavailable"}
+INVALID = {"detail": "AI service returned invalid output"}
 
 
-def assert_scripted(client, response, attempt_id):
-    assert response.status_code == 201, response.text
-    data = response.json()
-    assert data["reply_source"] == "scripted"
-    assert data["counterpart_message"].startswith("My starting offer is")
-    stored = client.get(f"/attempts/{attempt_id}").json()["rounds"][-1]
-    assert stored["reply_source"] == "scripted"
+def assert_refused(client, response, attempt_id, code=503):
+    assert response.status_code == code, response.text
+    assert response.json() == (INVALID if code == 502 else UNAVAILABLE)
+    assert client.get(f"/attempts/{attempt_id}").json()["rounds"] == []
 
 
-def test_refused_connection_retries_once_then_scripted(
-    client, attempt, fake_ai, no_wait
-):
+def test_refused_connection_retries_once_then_503(client, attempt, fake_ai, no_wait):
     calls = fake_ai(raise_(httpx.ConnectError))
-    assert_scripted(client, send(client, attempt["id"]), attempt["id"])
+    assert_refused(client, send(client, attempt["id"]), attempt["id"])
     assert len(calls) == 2
     assert no_wait == [0.5]
 
 
-def test_connect_timeout_retries_once_then_scripted(client, attempt, fake_ai):
+def test_connect_timeout_retries_once_then_503(client, attempt, fake_ai):
     calls = fake_ai(raise_(httpx.ConnectTimeout))
-    assert_scripted(client, send(client, attempt["id"]), attempt["id"])
+    assert_refused(client, send(client, attempt["id"]), attempt["id"])
     assert len(calls) == 2
 
 
@@ -214,15 +225,18 @@ def test_refused_then_answering_uses_the_ai(client, attempt, fake_ai):
 
 def test_read_timeout_is_not_retried(client, attempt, fake_ai, no_wait):
     calls = fake_ai(raise_(httpx.ReadTimeout))
-    assert_scripted(client, send(client, attempt["id"]), attempt["id"])
+    assert_refused(client, send(client, attempt["id"]), attempt["id"])
     assert len(calls) == 1
     assert no_wait == []
 
 
-@pytest.mark.parametrize("ai_status", [500, 502, 503, 504, 429, 422])
-def test_an_error_status_is_not_retried(client, attempt, fake_ai, ai_status):
+@pytest.mark.parametrize(
+    ("ai_status", "code"),
+    [(500, 503), (502, 502), (503, 503), (504, 503), (429, 503), (422, 503)],
+)
+def test_an_error_status_is_not_retried(client, attempt, fake_ai, ai_status, code):
     calls = fake_ai(lambda request: httpx.Response(ai_status))
-    assert_scripted(client, send(client, attempt["id"]), attempt["id"])
+    assert_refused(client, send(client, attempt["id"]), attempt["id"], code)
     assert len(calls) == 1
 
 
@@ -235,9 +249,9 @@ def test_an_error_status_is_not_retried(client, attempt, fake_ai, ai_status):
         pytest.param(json.dumps({"message": "x" * 401}).encode(), id="too-long"),
     ],
 )
-def test_a_broken_body_means_scripted(client, attempt, fake_ai, body):
+def test_a_broken_body_is_503(client, attempt, fake_ai, body):
     fake_ai(lambda request: httpx.Response(200, content=body))
-    assert_scripted(client, send(client, attempt["id"]), attempt["id"])
+    assert_refused(client, send(client, attempt["id"]), attempt["id"])
 
 
 def test_without_ai_service_url_no_call_is_made(monkeypatch):
@@ -340,32 +354,30 @@ def test_fork_uses_the_ai_and_copies_reply_sources(client, attempt, fake_ai):
     assert body["round_number"] == 3
     assert body["user_message"] == "A different answer"
     assert [turn["user"] for turn in body["history"]] == ["msg 1", "msg 2"]
-    # A fork of the fork copies the "ai" round as "ai"; its own new round is
-    # scripted here because the AI service is down.
+    # A fork of the fork, made while the AI service is down: a 503, and no
+    # new try.
     child = r.json()["id"]
     assert send(client, child, "round 4").json()["reply_source"] == "ai"
+    before = len(client.get("/attempts").json())
     fake_ai(raise_(httpx.ConnectError))
     r2 = client.post(
         f"/attempts/{child}/fork", json={"from_round": 4, "user_message": "Again"}
     )
-    assert r2.status_code == 201
-    assert [x["reply_source"] for x in r2.json()["rounds"]] == [
-        "scripted",
-        "scripted",
-        "ai",
-        "scripted",
-    ]
+    assert r2.status_code == 503
+    assert r2.json() == UNAVAILABLE
+    assert len(client.get("/attempts").json()) == before
 
 
-def test_fork_falls_back_to_scripted(client, attempt, fake_ai):
+def test_a_failing_fork_creates_nothing(client, attempt, fake_ai):
     add_rounds(client, attempt["id"], 2)
     fake_ai(lambda request: httpx.Response(503))
     r = client.post(
         f"/attempts/{attempt['id']}/fork",
         json={"from_round": 2, "user_message": "Another way"},
     )
-    assert r.status_code == 201
-    assert r.json()["rounds"][-1]["reply_source"] == "scripted"
+    assert r.status_code == 503
+    assert r.json() == UNAVAILABLE
+    assert [a["id"] for a in client.get("/attempts").json()] == [attempt["id"]]
 
 
 def test_parent_deleted_during_fork_call_is_404(client, attempt, fake_ai):

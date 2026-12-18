@@ -195,7 +195,9 @@ def test_feedback_request_has_exactly_the_fields_we_send(client: TestClient):
     sent: list[dict] = []
 
     def record(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/feedback":  # the round's /reply goes scripted
+        if request.url.path == "/reply":  # the round needs the AI service
+            return httpx.Response(200, json={"message": "Let's talk."})
+        if request.url.path == "/feedback":
             sent.append(json.loads(request.content))
         return httpx.Response(503)
 

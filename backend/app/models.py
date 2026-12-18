@@ -99,7 +99,7 @@ class ReplySource(StrEnum):
     """
 
     ai = "ai"  # the AI service's /reply
-    scripted = "scripted"  # app.counterpart (the fallback, and older rounds)
+    scripted = "scripted"  # app.counterpart (no AI_SERVICE_URL, and older rounds)
 
 
 class Strength(StrEnum):

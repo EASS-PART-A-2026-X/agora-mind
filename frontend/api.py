@@ -116,6 +116,23 @@ CHANGE_MAYBE_SAVED = (
 READ_NO_ANSWER = "The backend took too long to answer. Reload the page to try again."
 AI_UNAVAILABLE = "AI service is unavailable, try again in a minute."
 AI_INVALID = "The coach's answer couldn't be used. Press Get feedback to try again."
+# A round or a fork needs the AI service: on a 503 or a 502 nothing was written.
+ROUND_AI_UNAVAILABLE = (
+    "The AI counterpart is unavailable, so your message was not sent. "
+    "Try again in a minute."
+)
+ROUND_AI_INVALID = (
+    "The AI counterpart's answer couldn't be used, so your message was not sent. "
+    "Send it again."
+)
+FORK_AI_UNAVAILABLE = (
+    "The AI counterpart is unavailable, so the new try was not created. "
+    "Try again in a minute."
+)
+FORK_AI_INVALID = (
+    "The AI counterpart's answer couldn't be used, so the new try was not "
+    "created. Send it again."
+)
 SCENARIO_GONE = "That negotiation no longer exists. Pick another one from the sidebar."
 ATTEMPT_GONE = "That try no longer exists. Open the negotiation to see the others."
 NOT_THE_API = (
@@ -822,25 +839,29 @@ def delete_attempt(attempt_id: int) -> None:
 
 
 def send_round(attempt_id: int, user_message: str) -> Round:
-    """POST exactly {"user_message": ...}; the reply holds the counterpart's."""
+    """POST exactly {"user_message": ...}; the reply holds the counterpart's.
+    A 503 or a 502 (the AI service failed) wrote nothing: own words for each."""
     return _json(
         _request(
             "POST",
             f"/attempts/{attempt_id}/rounds",
             json={"user_message": user_message},
             sends_message=True,
+            statuses={503: ROUND_AI_UNAVAILABLE, 502: ROUND_AI_INVALID},
             timeout=ROUND_TIMEOUT,
         )
     )
 
 
 def fork_attempt(attempt_id: int, from_round: int, user_message: str) -> Attempt:
+    """A 503 or a 502 (the AI service failed) created nothing."""
     return _json(
         _request(
             "POST",
             f"/attempts/{attempt_id}/fork",
             json={"from_round": from_round, "user_message": user_message},
             sends_message=True,
+            statuses={503: FORK_AI_UNAVAILABLE, 502: FORK_AI_INVALID},
             timeout=ROUND_TIMEOUT,
         )
     )

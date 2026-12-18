@@ -10,7 +10,7 @@ Choose **How it works** on the overview to try a fictional salary conversation. 
 2. **Practise.** Negotiate with an AI counterpart for up to ten rounds. Branch from an earlier round to try a different answer while keeping the original conversation.
 3. **Review.** Compare the result with your targets and limits, and ask the AI coach for a round-by-round review.
 
-The backend decides every offer and keeps every rule; the AI service only writes the counterpart's words and the coach's feedback. When the AI service is down, the counterpart's replies are scripted and the app keeps working.
+The backend decides every offer and keeps every rule; the AI service only writes the counterpart's words and the coach's feedback. When the AI service is down, no message is sent and nothing is saved: the page says so and keeps your text to send again; everything else (the room, closing a try, the outcome) keeps working.
 
 [Run locally](#run) · [Verify a release](docs/release.md) · [Share a protected demo](docs/deployment-proposal.md) · [PostHog dashboard](docs/analytics.md)
 
@@ -37,8 +37,8 @@ What the model proposes and what code enforces:
 
 | The model proposes | Code enforces |
 |---|---|
-| The counterpart's sentences for a round, reacting to the backend's `reaction` (`MOVED`: say the point earned a better offer; `HEARD`: acknowledge a relevant point and hold the same offer; `HELD`: say the offer stays and invite a reason; `NONE`) | The offer itself: `counterpart_offer` in the backend, which the model only states. The ai-service validator rejects invented numbers, forbidden words ("limit", "hidden", "maximum", "ceiling"), more than 2 sentences, and a missing final line. Up to 2 retries, then the backend uses the scripted reply. |
-| The model judges how strong the user's argument is (`STRONG`/`FAIR`/`WEAK`, and its basis), from round 2 | Code decides whether that moves the offer (`MOVE_CHANCE` by strength and difficulty, and a roll hashed from the scenario, the round and the words) and how far (one step, never past the limit); without a moving argument the offer stays. The model returns two enum values, no text and no numbers; a repeat can't be `STRONG`. When the AI service can't be reached the round climbs one step, as the old schedule did; a rating the validator rejects (502) earns nothing. |
+| The counterpart's sentences for a round, reacting to the backend's `reaction` (`MOVED`: say the point earned a better offer; `HEARD`: acknowledge a relevant point and hold the same offer; `HELD`: say the offer stays and invite a reason; `NONE`) | The offer itself: `counterpart_offer` in the backend, which the model only states. The ai-service validator rejects invented numbers, forbidden words ("limit", "hidden", "maximum", "ceiling"), more than 2 sentences, and a missing final line. Up to 2 retries, then the ai-service answers 502 and the backend answers 502: the round is not saved. |
+| The model judges how strong the user's argument is (`STRONG`/`FAIR`/`WEAK`, and its basis), from round 2 | Code decides whether that moves the offer (`MOVE_CHANCE` by strength and difficulty, and a roll hashed from the scenario, the round and the words) and how far (one step, never past the limit); without a moving argument the offer stays. The model returns two enum values, no text and no numbers; a repeat can't be `STRONG`. When the AI service can't answer, the round is a 503 and is not saved; a rating the validator rejects (502) earns nothing and the round goes on. |
 | The tactic per round, strengths, misses, next step | The round numbers must match the try. Every number must come from the transcript or be a count from 0 to 10. The backend validates the body again against its own copy of the contract before storing it. |
 | Nothing about the outcome | The hidden limits, the verdicts, `above_floor`, "best" and the readiness steps are computed in the backend. The hidden limit is never sent to the AI service. |
 
@@ -101,7 +101,7 @@ cd backend && AI_SERVICE_URL=http://localhost:8001 uv run uvicorn app.main:app -
 cd frontend && uv run streamlit run streamlit_app.py
 ```
 
-The frontend reads `BACKEND_URL` (default `http://localhost:8000`). The backend reads `DATABASE_URL` (default SQLite at `backend/data/app.db`) and `AI_SERVICE_URL` (empty: no AI calls, scripted replies only, and feedback answers 503).
+The frontend reads `BACKEND_URL` (default `http://localhost:8000`). The backend reads `DATABASE_URL` (default SQLite at `backend/data/app.db`) and `AI_SERVICE_URL` (empty: no AI calls, scripted replies only on the old schedule, and feedback answers 503; Compose, the e2e stack and the demo always set it, and then a round or a fork needs the AI service).
 
 </details>
 
@@ -145,12 +145,19 @@ C="docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml"
 $C up --build -d --wait
 # In the app (http://localhost:8601): start a try and send a message.
 $C stop ai-service
-# Send another message: the reply is scripted, with the caption below. The
-# round still saves as "unavailable": it climbs one step, so the offer follows
-# the old schedule, with the scripted words.
-# Close the try and press "Get feedback": the 503 sentence below.
+# Send another message: after about a second the page says "The AI
+# counterpart is unavailable, so your message was not sent. Try again in a
+# minute." No round is added and your text stays under "Your unsent message".
+# "Try a different answer here" on round 1 says the same with "so the new try
+# was not created", and no try is added.
 $C start ai-service
-# The next message is the AI's again (no caption); "Get feedback" works.
+# "Send again" now sends the same text: the AI answers (no caption).
+$C stop ai-service
+# "Walk away" still works (closing never needs the AI service). Press "Get
+# feedback": the 503 sentence below.
+$C start ai-service
+# "Get feedback" works.
+# Start a new try for the checks below.
 # A WEAK message ("Come on, just give me a better price.") now holds the
 # offer: the same numbers as the round before.
 # On the EASY example ("Buying a used car"), a STRONG argument from round 2,
@@ -160,22 +167,29 @@ $C start ai-service
 $C down -v
 ```
 
-Observed on 4 December 2026 (offline models): round 1 `reply_source` "ai"; with ai-service stopped, round 2 "scripted" after 0.6 s; after `start`, round 3 "ai". `POST /attempts/{id}/feedback` with ai-service stopped: 503 "AI service unavailable" after 1.7 s (3 tries); after `start`: 201 with the review.
+`scripts/check-recovery.sh` runs the same drill against the API: with ai-service stopped a round is 503 `"AI service unavailable"` and the try keeps its round count; after `start` a round succeeds with `reply_source` "ai"; closing works while it is down; feedback is 503 while down and 201 after `start`.
 
-| Failure | Status inside | What the user sees (exact) | The one layer that retries |
-|---|---|---|---|
-| ai-service down or unreachable (refused, DNS) | backend → ai-service: connection error | Reply: "The AI counterpart is offline, so this reply is scripted." The round is `unavailable` and climbs one step, as the old schedule did (no message about it). Feedback: "AI service is unavailable, try again in a minute." | Backend client: `/assess` and `/reply` once each after 0.5 s; `/feedback` up to 3 tries (0.5 s, 1 s) |
-| Model too slow | ai-service 504 "AI model timed out" | Reply: the scripted caption. Feedback: "AI service is unavailable, try again in a minute." | Backend client, `/feedback` only (504 is retried) |
-| Budget used up (usage limit or `AI_DAILY_REQUEST_LIMIT`) | ai-service 429 "AI budget exceeded" | Reply: the scripted caption. Feedback: "AI service is unavailable, try again in a minute." | None |
-| Model output breaks the rules | Agent retries, then ai-service 502 "AI returned invalid output" | Reply: the scripted caption. Feedback: "The coach's answer couldn't be used. Press Get feedback to try again." | Pydantic AI agent (`retries=2`, with the validator's reason) |
-| Wrong key or provider error | ai-service 500 "AI model misconfigured" / "AI provider failed" | Reply: the scripted caption. Feedback: "AI service is unavailable, try again in a minute." | None |
-| Backend down | frontend → backend: connection refused | "Can't reach the backend at <BACKEND_URL>. Start it, then reload this page." | None (the frontend never retries) |
-| Reply lost after sending | frontend timeout (40 s round, 100 s feedback) | "Your message may have been saved. Reload the page to check before sending it again." | None |
+Observed on 4 December 2026 (offline models), before rounds needed the AI service: round 1 `reply_source` "ai"; with ai-service stopped, round 2 "scripted" after 0.6 s; after `start`, round 3 "ai". `POST /attempts/{id}/feedback` with ai-service stopped: 503 "AI service unavailable" after 1.7 s (3 tries); after `start`: 201 with the review.
+
+A round or a fork needs the AI service (Lecture 9: a failed AI call is a clear error, not a fallback answer). On any failure below the backend writes nothing: no round, no offers, no new try. Close, reads and the outcome never call it. Without `AI_SERVICE_URL` (tests, local development) rounds are scripted and none of these rows apply.
+
+| Failure | Status inside | Backend answers | What the user sees (exact) | The one layer that retries |
+|---|---|---|---|---|
+| ai-service down or unreachable (refused, DNS, connect timeout) | backend → ai-service: connection error | 503 "AI service unavailable" | Round: "The AI counterpart is unavailable, so your message was not sent. Try again in a minute." Fork: "The AI counterpart is unavailable, so the new try was not created. Try again in a minute." Feedback: "AI service is unavailable, try again in a minute." | Backend client: `/assess` and `/reply` once each after 0.5 s; `/feedback` up to 3 tries (0.5 s, 1 s) |
+| Model too slow, or no answer in time | ai-service 504 "AI model timed out", or a backend read timeout | 503 "AI service unavailable" | Round and fork: the 503 sentences above. Feedback: "AI service is unavailable, try again in a minute." | Backend client, `/feedback` only (504 and timeouts); rounds and forks: none |
+| Budget used up (usage limit or `AI_DAILY_REQUEST_LIMIT`) | ai-service 429 "AI budget exceeded" | 503 "AI service unavailable" | Round and fork: the 503 sentences above. Feedback: "AI service is unavailable, try again in a minute." | None |
+| Wrong key, provider error, crash | ai-service 500 "AI model misconfigured" / "AI provider failed" | 503 "AI service unavailable" | Round and fork: the 503 sentences above. Feedback: "AI service is unavailable, try again in a minute." | None (the provider SDK already retried) |
+| Broken contract (a body that breaks our copy of the response model, another 4xx) | ai-service 200 with the wrong shape, or 4xx | Round and fork: 503 "AI service unavailable". Feedback: 502 "AI service returned invalid output" | Round and fork: the 503 sentences above. Feedback: "The coach's answer couldn't be used. Press Get feedback to try again." | None |
+| The counterpart's words break the rules | Agent retries, then ai-service `/reply` 502 "AI returned invalid output" | 502 "AI service returned invalid output" | Round: "The AI counterpart's answer couldn't be used, so your message was not sent. Send it again." Fork: "The AI counterpart's answer couldn't be used, so the new try was not created. Send it again." | Pydantic AI agent (`retries=2`, with the validator's reason) |
+| The coach's review breaks the rules | Agent retries, then ai-service `/feedback` 502 | 502 "AI service returned invalid output" | "The coach's answer couldn't be used. Press Get feedback to try again." | Pydantic AI agent (`retries=2`) |
+| The argument's rating breaks the rules | Agent retries, then ai-service `/assess` 502 | Not an error: the round is `invalid`, the offer stays, `/reply` writes the words | Nothing special: the round appears as usual | Pydantic AI agent (`retries=2`) |
+| Backend down | frontend → backend: connection refused | — | "Can't reach the backend at <BACKEND_URL>. Start it, then reload this page." | None (the frontend never retries) |
+| Reply lost after sending | frontend timeout (40 s round, 100 s feedback) | unknown | "Your message may have been saved. Reload the page to check before sending it again." | None |
 
 For `/assess`, a 502 (the model's rating failed the validator, which the
-user's own text can cause) makes the round `invalid`: the offer stays. Every
-other failure above makes it `unavailable`: the round climbs one step, so an
-outage never freezes a negotiation.
+user's own text can cause) is not an outage: the round is `invalid`, the
+offer stays, and a message crafted to break the assessor gains nothing. Any
+other `/assess` failure stops the round with a 503 before `/reply` is called.
 
 #### Timeouts
 
@@ -185,7 +199,7 @@ up to two AI calls, one after the other: `/assess`, then `/reply`.
 | Layer | `/assess` (round ≥ 2, fork) | `/reply` (round, fork) | `/feedback` |
 |---|---|---|---|
 | ai-service deadline | 5 s → 504 | 8 s → 504 | 25 s → 504 |
-| backend client | connect 2, read 7, write 5, pool 2; one retry only if the connection failed (0.5 s); about 11.5 s at worst, then `unavailable` (the round climbs) | connect 2, read 10, write 5, pool 2; same retry rule; about 14.5 s at worst, then scripted | connect 2, read 30, write 5, pool 2; up to 3 tries; 91.5 s at worst |
+| backend client | connect 2, read 7, write 5, pool 2; one retry only if the connection failed (0.5 s); about 11.5 s at worst, then 503 (nothing saved) | connect 2, read 10, write 5, pool 2; same retry rule; about 14.5 s at worst, then 503 (nothing saved) | connect 2, read 30, write 5, pool 2; up to 3 tries; 91.5 s at worst |
 | frontend | 40 s for the whole round: 11.5 + 14.5 = 26 s of AI time plus database work | (same call) | 100 s |
 
 **Cost: two AI runs per round from round 2.** Each `/assess` run counts
@@ -248,7 +262,8 @@ uses the offline models even if a local provider is configured.
 
 | Symptom | Cause and fix |
 |---|---|
-| Every reply has "The AI counterpart is offline, so this reply is scripted." | ai-service is down or failing. `docker compose ps` and `docker compose logs ai-service` (usage counts and statuses only, never user text). |
+| Sending says "The AI counterpart is unavailable, so your message was not sent…" | ai-service is down, failing, or out of budget. `docker compose ps` and `docker compose logs ai-service` (usage counts and statuses only, never user text). Your text stays under "Your unsent message"; press "Send again" once it is back. |
+| Every reply has "The AI counterpart is offline, so this reply is scripted." | The backend runs without `AI_SERVICE_URL` (a local run without Docker). Set it in `.env` (see `.env.example`). |
 | "Get feedback" says "AI service is unavailable…" | The same, or the daily cap is used up (resets at 00:00 UTC or on restart). |
 | ai-service logs "AI model misconfigured" | The key in `.env` is wrong or missing for the `AI_MODEL` provider. |
 | A port is already in use | Another stack runs on 8000/8501 (or 8100/8601 for e2e). `docker compose ls`, then stop it. |
@@ -430,7 +445,7 @@ backup, rollback and shutdown.
 - One user per installation: there are no accounts, so everyone who can open the app sees the same negotiations.
 - The offers are steps on a fixed ladder by design; the AI changes the words, not the numbers. From round 2 an offer climbs one step only when the AI's rating of the user's argument and the backend's roll say it moved them; otherwise it stays.
 - The assessment can be wrong. A fooled assessor (or a prompt injection that gets past it) can only bring the offer to the hidden limit sooner, never past it, and the outcome then shows a deal that came early.
-- An outage (ai-service stopped, slow, out of budget) makes every round `unavailable`, and the counterpart follows the old schedule: one step a round. That is easier than a firm counterpart, but never past the limit.
+- No negotiation without the AI service: while it is stopped, slow or out of budget, no message can be sent and no try can be branched (a 503, nothing saved). Closing a try, the room and the outcome keep working.
 - A rating the validator rejects (a 502) earns nothing, so a message crafted to break the assessor gains nothing.
 - The same words in the same round of the same scenario always get the same reaction, by design (a hashed roll), so a fork is a fair "what if I'd said it differently" comparison. Rephrasing a weak point doesn't reroll a refusal unless it is rated differently.
 - The offline coach labels tactics with keyword rules (TacticAccuracy 0.95 on the drafted cases, which still need human review).

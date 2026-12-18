@@ -36,14 +36,19 @@ the unit's grid. A weak message leaves the offer exactly where it was. The
 worst case of a fooled assessor is that the counterpart climbs faster, never
 past its limit. `/reply` learns the **reaction** (`MOVED`, `HEARD`, `HELD` or
 `NONE`), so the words fit the numbers ("Fair point, so I can offer…" or "My
-offer stays at…"). **When the AI service cannot be reached** (refused,
-timeout, a busy or failing service, or `AI_SERVICE_URL` empty), the round
-climbs one step, as the game does today: otherwise an outage would freeze
-every negotiation. This also keeps every existing test that runs without the
-AI service unchanged. **When the model's rating was rejected** (the AI
-service answers 502 after its validator's retries, the one failure a user's
-text can cause), the round does not climb, so a message crafted to break the
-assessor gains nothing. The hidden limit and anything
+offer stays at…"). **When `AI_SERVICE_URL` is empty** (tests, local
+development), there are no AI calls: the round climbs one step with the
+scripted words, as the game did before, which keeps every existing test that
+runs without the AI service unchanged. **When the AI service is set but
+cannot answer** (refused, timeout, a busy or failing service, a broken body),
+there is no negotiation without it (Lecture 9: a clear error, not a fallback
+answer): the round or fork is a 503 "AI service unavailable" (a `/reply` 502
+is a 502 "AI service returned invalid output"), nothing is written, and the
+frontend keeps the user's text to send again. **When the model's rating was
+rejected** (the AI service answers `/assess` with 502 after its validator's
+retries, the one failure a user's text can cause), that is not an outage:
+the round does not climb, so a message crafted to break the assessor gains
+nothing, and it goes on to `/reply`. The hidden limit and anything
 derived from it still never reach the AI service.
 
 ## Decisions (settled on 18 Dec 2026)

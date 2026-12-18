@@ -7,13 +7,15 @@ parent stays exactly as it was.
 Every round stores the user's message, the counterpart's reply and its offer for
 each item. The offers come from app.counterpart: a ladder of steps. Round 1
 offers the start values; from round 2 a round climbs one step only when the
-argument moved the counterpart, or when the AI service could not be reached
-(then the old schedule holds); otherwise it repeats the previous offers. The
-AI service's /assess rates the argument; the backend alone decides
-(MOVE_CHANCE and a hashed roll) whether that moves the offer. The words come from /reply
-when it answers, otherwise from the scripted counterpart (reply_source says
-which). The backend owns every rule either way. A DEAL accepts the latest
-offers, so a deal is always one the counterpart offered.
+argument moved the counterpart, or when AI_SERVICE_URL is empty (then the old
+schedule holds); otherwise it repeats the previous offers. The AI service's
+/assess rates the argument; the backend alone decides (MOVE_CHANCE and a
+hashed roll) whether that moves the offer. The words come from /reply, or
+from the scripted counterpart when AI_SERVICE_URL is empty (reply_source says
+which). When AI_SERVICE_URL is set, a round or a fork needs the AI service: a
+failed call is a 503 or a 502 and nothing is written (app.ai_client). The
+backend owns every rule either way. A DEAL accepts the latest offers, so a
+deal is always one the counterpart offered.
 """
 
 from collections.abc import Sequence
@@ -332,7 +334,7 @@ def _assess(ai: AIClient, inputs: RoundInputs) -> tuple[Assessment, Strength | N
     """Round 1: "none". Every offer already at its limit (nothing left to
     earn): "skipped". Otherwise /assess decides; with no AI_SERVICE_URL, or no
     offers on the last round to show (an older database), "unavailable"
-    without a call."""
+    without a call. A failed /assess call raises 503 (see app.ai_client)."""
     if inputs.number < 2:
         return Assessment.none, None
     current = _offers_at(inputs, inputs.earlier_steps)
@@ -408,7 +410,8 @@ def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
 
 
 def _reply_for(ai: AIClient, planned: PlannedRound) -> tuple[str, ReplySource]:
-    """The AI service's words, or the scripted ones when it can't answer."""
+    """The AI service's words, or the scripted ones when AI_SERVICE_URL is
+    empty. A failed /reply call raises 503 or 502: nothing is written."""
     message = ai.reply(planned.reply_request)
     if message:
         return message, ReplySource.ai
@@ -514,9 +517,10 @@ def add_round(
     The server picks the number; the client cannot. The database work comes
     first; then, with no transaction or connection held, the AI service rates
     the argument, the backend decides the move and the offers, and the AI
-    service writes the words (or the scripted reply stands in). The message,
-    the reply, the offers, reply_source and the assessment are then saved in
-    one new transaction.
+    service writes the words (the scripted reply only when AI_SERVICE_URL is
+    empty). A failed AI call is a 503 or a 502 and writes nothing. The
+    message, the reply, the offers, reply_source and the assessment are then
+    saved in one new transaction.
     """
     attempt = _active_attempt_or_error(db, attempt_id)
     earlier = _rounds_of(db, [attempt_id])
@@ -579,7 +583,9 @@ def fork_attempt(
     It copies rounds 1..from_round-1 with both messages, their offers, their
     reply_source and their assessment (so their climbs count), then adds
     round from_round with the new user_message, assessed like any round, a fresh
-    reply (AI or scripted) and its offer. The parent is never modified.
+    reply (AI, or scripted when AI_SERVICE_URL is empty) and its offer. A
+    failed AI call is a 503 or a 502 and creates nothing. The parent is never
+    modified.
     """
     parent = get_attempt_or_404(db, attempt_id)
     parent_rounds = _rounds_of(db, [attempt_id])

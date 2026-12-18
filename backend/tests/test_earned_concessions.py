@@ -1,11 +1,13 @@
 """Earned concessions: /assess rates the argument, the backend decides the move.
 
 The counterpart moves only when it is persuaded: from round 2 a round climbs
-one step when its argument moved them, or when the AI service could not be
-reached (then the old schedule holds); otherwise it repeats the previous
-offers. The AI service is faked by httpx.MockTransport, answering /assess and
+one step when its argument moved them, or when AI_SERVICE_URL is empty (then
+the old schedule holds); otherwise it repeats the previous offers. With
+AI_SERVICE_URL set, an /assess the AI service can't answer is a 503 and
+writes nothing. The AI service is faked by httpx.MockTransport, answering /assess and
 /reply by path. The move rule itself is tested in test_counterpart.py; here:
-when the backend asks, what it sends, what it stores, and which failures climb.
+when the backend asks, what it sends, what it stores, and which failures stop
+the round.
 """
 
 import json
@@ -257,7 +259,7 @@ def test_the_same_words_get_the_same_reaction(client, fake_ai):
     assert values(outcomes[0]) == values(outcomes[1])
 
 
-# --- failures: unavailable climbs, invalid does not ---
+# --- failures: unavailable is a 503 and writes nothing, invalid does not climb ---
 
 
 def _refused(request):
@@ -289,15 +291,18 @@ def _timeout(request):
         ),
     ],
 )
-def test_an_unavailable_assessment_climbs_on_the_old_schedule(client, fake_ai, assess):
+def test_an_unavailable_assessment_is_503_and_writes_nothing(client, fake_ai, assess):
     calls = fake_ai(assess)
     attempt = new_attempt(client, make_scenario(client)["id"])
     send(client, attempt["id"], "Hello")
-    data = send(client, attempt["id"], "Comparable projects pay more.")
-    assert values(data) == EASY_STEPS[1]
-    assert marks(data) == ("unavailable", None, False)
-    assert data["reply_source"] == "ai"  # /reply still answered
-    assert "reaction" not in bodies(calls, "/reply")[-1]
+    r = client.post(
+        f"/attempts/{attempt['id']}/rounds",
+        json={"user_message": "Comparable projects pay more."},
+    )
+    assert r.status_code == 503
+    assert r.json() == {"detail": "AI service unavailable"}
+    assert client.get(f"/attempts/{attempt['id']}").json()["rounds_used"] == 1
+    assert paths(calls)[-1] == "/assess"  # /reply is not called
 
 
 def test_a_rejected_rating_is_invalid_and_does_not_climb(client, fake_ai):
@@ -317,8 +322,12 @@ def test_a_refused_assess_is_retried_once(client, fake_ai, no_wait):
     calls = fake_ai(_refused)
     attempt = new_attempt(client, make_scenario(client)["id"])
     send(client, attempt["id"], "Hello")
-    send(client, attempt["id"], "Comparable projects pay more.")
-    assert paths(calls) == ["/reply", "/assess", "/assess", "/reply"]
+    r = client.post(
+        f"/attempts/{attempt['id']}/rounds",
+        json={"user_message": "Comparable projects pay more."},
+    )
+    assert r.status_code == 503
+    assert paths(calls) == ["/reply", "/assess", "/assess"]
     assert no_wait == [0.5]
 
 
@@ -476,7 +485,19 @@ def test_offers_never_get_worse_with_mixed_answers(client, fake_ai, difficulty):
     fake_ai(lambda request: answers[next(turn) % len(answers)](request))
     scenario = make_scenario(client, difficulty)
     attempt = new_attempt(client, scenario["id"])
-    rounds = [send(client, attempt["id"], f"argument {n}") for n in range(1, 11)]
+    rounds = []
+    while len(rounds) < 10:
+        r = client.post(
+            f"/attempts/{attempt['id']}/rounds",
+            json={"user_message": f"argument {len(rounds) + 1}"},
+        )
+        if r.status_code == 503:  # the 503 answer: nothing written, send again
+            assert len(client.get(f"/attempts/{attempt['id']}").json()["rounds"]) == (
+                len(rounds)
+            )
+            continue
+        assert r.status_code == 201, r.text
+        rounds.append(r.json())
     directions = [Direction.MORE, Direction.LESS]
     starts = [100.0, 500.0]
     assert values(rounds[0]) == starts

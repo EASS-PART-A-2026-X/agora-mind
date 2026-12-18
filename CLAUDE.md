@@ -84,8 +84,8 @@ target for `docs/earned-concessions-work-orders.md`.
 | POST | `/scenarios/{id}/attempts` | 201, the attempt, status `ACTIVE` | 404 |
 | GET | `/attempts?scenario_id=&offset=&limit=` | 200, list ordered by id | 422 |
 | GET | `/attempts/{id}` | 200 | 404 |
-| POST | `/attempts/{id}/rounds` | 201, the round with the counterpart's reply and offer | 404, 409, 422 |
-| POST | `/attempts/{id}/fork` | 201, the new attempt | 404, 422 |
+| POST | `/attempts/{id}/rounds` | 201, the round with the counterpart's reply and offer | 404, 409, 422, 502, 503 |
+| POST | `/attempts/{id}/fork` | 201, the new attempt | 404, 422, 502, 503 |
 | POST | `/attempts/{id}/close` | 200, the attempt | 404, 409, 422 |
 | GET | `/attempts/{id}/outcome` | 200, list of outcome rows | 404, 409 while `ACTIVE` |
 | POST | `/attempts/{id}/feedback` | 201, the feedback (replaces an earlier one) | 404, 409, 502, 503 |
@@ -197,7 +197,8 @@ never recomputes it.
 **Round** as returned: `id`, `attempt_id`, `number` (1..10), `user_message`,
 `counterpart_message`, `counterpart_offer` (a list of
 `{item_id, value, above_floor}`, one per item, ordered by item `position`),
-`reply_source` (`"ai"` or `"scripted"`: who wrote `counterpart_message`),
+`reply_source` (`"ai"` or `"scripted"`: who wrote `counterpart_message`;
+`"scripted"` only when `AI_SERVICE_URL` is empty, and on older rounds),
 `assessment`, `argument_strength`, `argument_moved` (see the vocabulary
 below), `created_at`.
 
@@ -212,7 +213,7 @@ below), `created_at`.
   climbing round moves one equal step toward the hidden limit, which it
   reaches after 3 (`EASY`), 5 (`MEDIUM`) or 7 (`HARD`) climbing rounds and
   then stays there. A round that does not climb repeats the previous round's
-  offers. Without the AI service every round from 2 on climbs, which is
+  offers. With `AI_SERVICE_URL` empty every round from 2 on climbs, which is
   exactly the old schedule. Offers are on the unit's step grid (10 for
   `CURRENCY`, 0.5 for `DAYS`, `HOURS`, `PERCENT`, 1 for `COUNT` and `CUSTOM`), rounded
   toward the start, never past the limit, never worse than the round before.
@@ -220,7 +221,7 @@ below), `created_at`.
 
   | Term | Values | Meaning |
   |---|---|---|
-  | `assessment` (stored per round) | `none`, `skipped`, `unavailable`, `invalid`, `assessed` | `none`: round 1. `skipped`: every offer was already at its limit, so `/assess` was not called. `unavailable`: `AI_SERVICE_URL` empty, or no usable answer for a reason the user's text cannot cause (refused, DNS, timeout, any status other than 502, or a body that breaks the contract). `invalid`: the AI service answered 502, meaning the model's rating failed its validator even after the retries. `assessed`: a valid rating came back. |
+  | `assessment` (stored per round) | `none`, `skipped`, `unavailable`, `invalid`, `assessed` | `none`: round 1. `skipped`: every offer was already at its limit, so `/assess` was not called. `unavailable`: no call was made because `AI_SERVICE_URL` is empty, or because the previous round has no saved offers (an older database). With `AI_SERVICE_URL` set, an `/assess` with no usable answer (refused, DNS, any timeout, any status other than 502, or a body that breaks the contract) is never stored: the round is a 503 and nothing is written. `invalid`: the AI service answered 502, meaning the model's rating failed its validator even after the retries. `assessed`: a valid rating came back. |
   | `argument_strength` (stored) | `STRONG`, `FAIR`, `WEAK`, null | The rating; null unless `assessment` is `assessed`. |
   | `argument_moved` (stored) | bool | The rating and the roll moved the counterpart this round. |
   | climbed (derived) | bool | `argument_moved` is true, or `assessment` is `unavailable`. |
@@ -249,7 +250,9 @@ below), `created_at`.
   empty (`unavailable`), or when the previous round has no saved offers (an
   older database: there is no `offers_on_table` to send; `unavailable`).
 - The words come from the AI service's `POST /reply` (see "Calling the AI
-  service" below), with `scripted_message` as the fallback. Either way, when
+  service" below); `scripted_message` writes them only when `AI_SERVICE_URL`
+  is empty. A failed AI call is a 503 or a 502 and writes nothing. Either
+  way, when
   every offer is final the reply ends with "This is as far as I can go."
   Replies are 1–2 English sentences and never say "limit", "hidden", "maximum"
   or "ceiling" (an AI reply may repeat one that is part of an item name or a
@@ -266,7 +269,9 @@ the parent's number of rounds (422 otherwise, `loc == ["body", "from_round"]`).
 The new attempt is `ACTIVE`, on the same scenario, with `parent_attempt_id` and
 `forked_at_round` set. It copies rounds 1..`from_round`-1 with both messages and
 their offers, then adds round `from_round` with the new message, a fresh reply
-(AI or scripted, as for a round) and an offer computed as for a round. Each
+(AI, or scripted when `AI_SERVICE_URL` is empty, as for a round) and an offer
+computed as for a round. A failed AI call is a 503 or a 502, as for a round,
+and creates nothing: no attempt, no rounds. Each
 copied round keeps its `reply_source`, `assessment`, `argument_strength` and
 `argument_moved`, so the new round's steps count the copied rounds' climbs;
 the new round gets its own and is assessed like any other. The parent may be
@@ -323,9 +328,15 @@ order), `strengths` (1–3 strings), `missed` (0–3 strings), `next_try`, `mode
 **Calling the AI service** (rounds, forks, feedback)
 
 - Backend env `AI_SERVICE_URL`, default empty: no AI calls, scripted replies
-  only (so tests never reach a local ai-service), and feedback answers 503.
-  Compose sets `http://ai-service:8001`; `.env.example` shows
-  `http://localhost:8001` for a run without Docker.
+  only, `assessment` `"unavailable"` and the old schedule (so tests and local
+  development never need a local ai-service), and feedback answers 503.
+  Compose, the e2e stack and the demo always set it (`http://ai-service:8001`);
+  `.env.example` shows `http://localhost:8001` for a run without Docker.
+- No negotiation without the AI service (Lecture 9: a failed AI call is a
+  clear error, not a fallback answer). When `AI_SERVICE_URL` is set, `POST
+  /attempts/{id}/rounds` and `/fork` need it, and a failure writes nothing
+  (no round, no offers, no fork). Close, reads, the outcome, scenarios and
+  every other endpoint never need it.
 - `POST /attempts/{id}/rounds` and `/fork`: the backend plans the round (the
   database reads), ends the session's work, calls `/assess` (when the rules
   above allow), decides the move, computes the offers, calls `/reply` (see
@@ -340,13 +351,19 @@ order), `strengths` (1–3 strings), `missed` (0–3 strings), `next_try`, `mode
   checks again that the attempt exists and is still `ACTIVE` (the existing
   404 and 409 sentences), since it may have been closed or deleted during the
   call.
-- Refused, timeout, 5xx, 429 or a broken body from `/reply` → the scripted
-  reply, never an error to the user.
-- No failure of `/assess` is ever an error to the user: it only sets
-  `assessment`. A 502 → `"invalid"` (the round does not climb, so a message
-  crafted to break the assessor gains nothing). Refused, DNS, any timeout,
-  any other status (429, 500, 503, 504, other 4xx) or a broken body →
-  `"unavailable"` (the round climbs one step, as the old schedule did).
+- `/assess`: a 502 → `"invalid"`: not an outage (the model's rating failed
+  its validator, which a user's text can cause). The round does not climb, so
+  a message crafted to break the assessor gains nothing, and it goes on to
+  `/reply`. Refused, DNS, any timeout, any other status (429, 500, 503, 504,
+  other 4xx) or a broken body → 503 `"AI service unavailable"`; `/reply` is
+  not called.
+- `/reply`: a 502 → 502 `"AI service returned invalid output"`. Refused,
+  DNS, any timeout, any other status (429, 500, 503, 504, other 4xx) or a
+  broken body → 503 `"AI service unavailable"`. The same detail strings as
+  `/feedback`.
+- Retries: one retry for each call, only when the connection failed
+  (refused, DNS, connect timeout), after 0.5 s; nothing else is retried by
+  the backend, and the frontend never retries.
 - The `/assess` body's `offers_on_table` is the previous round's offers,
   formatted like `offers_text`. Neither body ever holds `hidden_limit`,
   `walk_away_value`, `target_value` or a value derived from them.
@@ -613,7 +630,7 @@ other: `/assess`, then `/reply`.
 | Layer | `/assess` (round ≥ 2, fork) | `/reply` (round, fork) | `/feedback` |
 |---|---|---|---|
 | ai-service deadline (`asyncio.timeout`) | 5 s → 504 | 8 s → 504 | 25 s → 504 |
-| backend client | connect 2, read 7, write 5, pool 2; one retry, only if the connection failed, after 0.5 s; worst case about 11.5 s, then `unavailable` | connect 2, read 10, write 5, pool 2; one retry, only if the connection failed, after 0.5 s; worst case about 14.5 s, then scripted | connect 2, read 30, write 5, pool 2; up to 3 tries for refused/DNS/timeout/503/504, 0.5 s then 1 s; worst case 91.5 s |
+| backend client | connect 2, read 7, write 5, pool 2; one retry, only if the connection failed, after 0.5 s; worst case about 11.5 s, then 503 | connect 2, read 10, write 5, pool 2; one retry, only if the connection failed, after 0.5 s; worst case about 14.5 s, then 503 | connect 2, read 30, write 5, pool 2; up to 3 tries for refused/DNS/timeout/503/504, 0.5 s then 1 s; worst case 91.5 s |
 | frontend call | `httpx.Timeout(40.0, connect=2.0)` for the whole round: 11.5 + 14.5 = 26 s of AI time plus database work | (same call) | `httpx.Timeout(100.0, connect=2.0)` |
 
 Every other frontend call keeps `httpx.Timeout(10.0, connect=2.0)`. The
@@ -1201,7 +1218,9 @@ bottom. From top to bottom:
     "<item> <value>"; later rounds "<item> +<change>" / "<item> −<change>" or
     "<item>, no move". When `reply_source` is `"scripted"`, a muted caption
     under it: "The AI counterpart is offline, so this reply is scripted." A
-    round without `reply_source` shows no caption.
+    round without `reply_source` shows no caption. (`"scripted"` now appears
+    only when `AI_SERVICE_URL` is empty, and on older rounds; the caption
+    stays for those.)
 - Under the conversation, one row of quick replies (container key
   `quick-replies`) that scrolls sideways and never wraps:
   - `st.pills("Your arguments:", …)` with the argument texts in the backend's
@@ -1326,6 +1345,16 @@ closed try in the tree, and `GET /attempts/{id}/feedback` (404: none yet).
 - A failed send: the error, then the text shown back in a text area "Your
   unsent message" (key `unsent_<attempt id>`) with a button "Send again" (key
   `resend_<attempt id>`). Nothing typed is lost.
+- The AI service failed while sending a round (the backend wrote nothing, so
+  no round is added): 503 "The AI counterpart is unavailable, so your message
+  was not sent. Try again in a minute."; 502 "The AI counterpart's answer
+  couldn't be used, so your message was not sent. Send it again." The text
+  stays in "Your unsent message", as for any failed send.
+- The same for a fork (no try is created, the dialog stays open with its
+  text): 503 "The AI counterpart is unavailable, so the new try was not
+  created. Try again in a minute."; 502 "The AI counterpart's answer couldn't
+  be used, so the new try was not created. Send it again." A read timeout on
+  a round or a fork keeps the "may have been saved" sentence above.
 - 404 on the open scenario or try: "That negotiation no longer exists. Pick
   another one from the sidebar." or "That try no longer exists. Open the
   negotiation to see the others.", and the params are cleared.
