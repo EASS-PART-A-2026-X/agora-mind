@@ -91,8 +91,28 @@ def test_the_events_of_one_practice(client, fake):
             {"kind": "JOB_TERMS", "item_count": 2, "difficulty": "MEDIUM"},
         ),
         ("attempt_started", SESSION, {}),
-        ("round_sent", SESSION, {"round_number": 1, "reply_source": "scripted"}),
-        ("round_sent", SESSION, {"round_number": 2, "reply_source": "scripted"}),
+        (
+            "round_sent",
+            SESSION,
+            {
+                "round_number": 1,
+                "reply_source": "scripted",
+                "assessment": "none",
+                "argument_moved": False,
+                "argument_strength": None,
+            },
+        ),
+        (
+            "round_sent",
+            SESSION,
+            {
+                "round_number": 2,
+                "reply_source": "scripted",
+                "assessment": "unavailable",
+                "argument_moved": False,
+                "argument_strength": None,
+            },
+        ),
         ("attempt_forked", SESSION, {}),
         (
             "attempt_closed",

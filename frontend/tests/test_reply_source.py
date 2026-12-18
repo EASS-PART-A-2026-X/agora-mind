@@ -9,7 +9,7 @@ import api
 
 SCRIPTED = "The AI counterpart is offline, so this reply is scripted."
 AI_PLAYS = "The AI counterpart plays them this way when it's online."
-ROUND_TIMEOUT = {"connect": 2.0, "read": 30.0, "write": 30.0, "pool": 30.0}
+ROUND_TIMEOUT = {"connect": 2.0, "read": 40.0, "write": 40.0, "pool": 40.0}
 
 
 def with_source(rnd: dict, source: str | None) -> dict:
@@ -78,16 +78,16 @@ def test_no_role_and_no_traits_show_only_the_caption(backend):
     assert has_text(at, AI_PLAYS)
 
 
-# --- api.py: a round and a fork wait 30 s, everything else 10 s ---
+# --- api.py: a round and a fork wait 40 s, everything else 10 s ---
 
 
-def test_send_round_waits_30_seconds(mock):
+def test_send_round_waits_40_seconds(mock):
     route = mock.post("/attempts/12/rounds").respond(201, json=round_(201, 12, 1, "Hi"))
     api.send_round(12, "Hi")
     assert route.calls.last.request.extensions["timeout"] == ROUND_TIMEOUT
 
 
-def test_fork_waits_30_seconds(mock):
+def test_fork_waits_40_seconds(mock):
     route = mock.post("/attempts/12/fork").respond(201, json=attempt(15, []))
     api.fork_attempt(12, 1, "Hi")
     assert route.calls.last.request.extensions["timeout"] == ROUND_TIMEOUT

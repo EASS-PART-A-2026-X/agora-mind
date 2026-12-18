@@ -5,11 +5,15 @@ single round. To "edit" a past answer, fork the attempt from that round; the
 parent stays exactly as it was.
 
 Every round stores the user's message, the counterpart's reply and its offer for
-each item. The offers always come from the scripted counterpart in
-app.counterpart; the words come from the AI service's /reply when it answers,
-otherwise from the scripted counterpart too (reply_source says which). The
-backend owns every rule either way. A DEAL accepts the latest offers, so a deal
-is always one the counterpart offered.
+each item. The offers come from app.counterpart: a ladder of steps. Round 1
+offers the start values; from round 2 a round climbs one step only when the
+argument moved the counterpart, or when the AI service could not be reached
+(then the old schedule holds); otherwise it repeats the previous offers. The
+AI service's /assess rates the argument; the backend alone decides
+(MOVE_CHANCE and a hashed roll) whether that moves the offer. The words come from /reply
+when it answers, otherwise from the scripted counterpart (reply_source says
+which). The backend owns every rule either way. A DEAL accepts the latest
+offers, so a deal is always one the counterpart offered.
 """
 
 from collections.abc import Sequence
@@ -22,18 +26,29 @@ from sqlmodel import Session, col, func, select
 
 from app.ai_client import AIClient, AIClientDep
 from app.analytics import TrackerDep
-from app.counterpart import format_offers, scripted_message, scripted_offer
+from app.counterpart import (
+    Reaction,
+    climbed,
+    counterpart_offer,
+    decide_move,
+    format_offers,
+    move_roll,
+    reaction_for,
+    scripted_message,
+)
 from app.db import DbSession
 from app.limits import above_floor, is_better_or_equal, item_verdict
 from app.models import (
     MAX_ROUNDS,
     AgreedValue,
+    Assessment,
     Attempt,
     AttemptFeedback,
     AttemptPublic,
     AttemptStatus,
     CloseCreate,
     ClosedAttemptPublic,
+    Difficulty,
     Direction,
     ForkCreate,
     HistoryResult,
@@ -48,6 +63,8 @@ from app.models import (
     Scenario,
     ScenarioItem,
     ScenarioKind,
+    Strength,
+    Unit,
     utc_now,
 )
 from app.routers.scenarios import get_scenario_or_404, items_by_scenario
@@ -188,13 +205,48 @@ def _within_limit(item: ScenarioItem, value: float) -> bool:
 
 
 @dataclass(frozen=True)
+class ItemFacts:
+    """What the round needs of one item, as plain values."""
+
+    id: int
+    name: str
+    unit: Unit
+    unit_label: str
+    direction: Direction
+    start_value: float
+    hidden_limit: float
+
+
+@dataclass(frozen=True)
+class RoundInputs:
+    """Everything read from the database before the AI calls: plain values
+    only, no ORM objects, so the session can be closed while the AI service
+    thinks. The AI requests built from it never hold a hidden limit."""
+
+    scenario_id: int
+    number: int
+    user_message: str
+    counterpart: str
+    counterpart_role: str
+    counterpart_traits: list[str]
+    kind_words: str
+    difficulty: Difficulty
+    items: list[ItemFacts]  # in item position order
+    history: list[dict[str, str]]  # the last HISTORY_TURNS rounds
+    earlier_steps: int  # earlier rounds of this attempt that climbed
+    previous_offers_text: str  # the last round's offers, "" if none
+
+
+@dataclass(frozen=True)
 class PlannedRound:
-    """A round decided before the AI call: plain values only, no ORM objects,
-    so the session can be closed while the AI service thinks."""
+    """A round decided after /assess and before /reply."""
 
     number: int
     user_message: str
     offers: list[tuple[int, float]]  # (item_id, value) in item position order
+    assessment: Assessment
+    argument_strength: Strength | None
+    argument_moved: bool
     scripted_reply: str
     reply_request: dict[str, Any]  # the /reply body: never a hidden limit
 
@@ -206,59 +258,150 @@ def _changed_meanwhile(attempt_id: int) -> HTTPException:
     )
 
 
-def _plan_round(
+def _read_round_inputs(
     db: Session,
     scenario_id: int,
     number: int,
     user_message: str,
     earlier: Sequence[Round],
-) -> PlannedRound:
-    """The offers (scripted, as always), the scripted reply as a fallback, and
-    the /reply request for the AI service's words."""
+) -> RoundInputs:
+    """The database work for a new round. `earlier` are the rounds before it,
+    in order (for a fork: the copied ones)."""
     scenario = db.get(Scenario, scenario_id)
-    items = _items_of(db, scenario_id)
-    offers = [
+    items = [
+        ItemFacts(
+            id=item.id,
+            name=item.name,
+            unit=Unit(item.unit),
+            unit_label=item.unit_label,
+            direction=Direction(item.direction),
+            start_value=item.start_value,
+            hidden_limit=item.hidden_limit,
+        )
+        for item in _items_of(db, scenario_id)
+    ]
+    previous_offers_text = ""
+    if earlier:
+        last = earlier[-1]
+        previous_offers_text = format_offers(
+            [
+                (item.name, item.unit, offer.value, item.unit_label)
+                for offer, item in _offers_of(db, [last.id])[last.id]
+            ]
+        )
+    return RoundInputs(
+        scenario_id=scenario_id,
+        number=number,
+        user_message=user_message,
+        counterpart=scenario.counterpart,
+        counterpart_role=scenario.counterpart_role,
+        counterpart_traits=list(scenario.counterpart_traits),
+        kind_words=KIND_WORDS.get(ScenarioKind(scenario.kind), scenario.kind_label),
+        difficulty=Difficulty(scenario.difficulty),
+        items=items,
+        history=[
+            {"user": r.user_message, "counterpart": (r.counterpart_message or "")[:400]}
+            for r in list(earlier)[-HISTORY_TURNS:]
+        ],
+        # Round 1 never climbs, even a row older code saved with the SQL default.
+        earlier_steps=sum(
+            climbed(r.assessment, r.argument_moved) for r in earlier if r.number > 1
+        ),
+        previous_offers_text=previous_offers_text,
+    )
+
+
+def _offers_at(inputs: RoundInputs, steps: int) -> list[tuple[ItemFacts, float]]:
+    return [
         (
             item,
-            scripted_offer(
+            counterpart_offer(
                 item.start_value,
                 item.hidden_limit,
                 item.direction,
                 item.unit,
-                number,
-                scenario.difficulty,
+                steps,
+                inputs.difficulty,
             ),
         )
-        for item in items
+        for item in inputs.items
     ]
+
+
+def _assess(ai: AIClient, inputs: RoundInputs) -> tuple[Assessment, Strength | None]:
+    """Round 1: "none". Every offer already at its limit (nothing left to
+    earn): "skipped". Otherwise /assess decides; with no AI_SERVICE_URL, or no
+    offers on the last round to show (an older database), "unavailable"
+    without a call."""
+    if inputs.number < 2:
+        return Assessment.none, None
+    current = _offers_at(inputs, inputs.earlier_steps)
+    if all(value == item.hidden_limit for item, value in current):
+        return Assessment.skipped, None
+    if not inputs.previous_offers_text:
+        return Assessment.unavailable, None
+    return ai.assess(_assess_request(inputs))
+
+
+def _assess_request(inputs: RoundInputs) -> dict[str, Any]:
+    """The /assess body: words and what the user has already seen. Never a
+    hidden limit, a floor, a target or anything derived from them."""
+    return {
+        "counterpart": inputs.counterpart,
+        "counterpart_role": inputs.counterpart_role,
+        "counterpart_traits": inputs.counterpart_traits,
+        "kind_label": inputs.kind_words,
+        "difficulty": str(inputs.difficulty),
+        "round_number": inputs.number,
+        "user_message": inputs.user_message,
+        "history": inputs.history,
+        "offers_on_table": inputs.previous_offers_text,
+    }
+
+
+def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
+    """Assess the argument (when allowed), decide the move, compute the offers,
+    the scripted reply as a fallback, and the /reply request."""
+    assessment, strength = _assess(ai, inputs)
+    moved = assessment is Assessment.assessed and decide_move(
+        strength,
+        inputs.difficulty,
+        move_roll(inputs.scenario_id, inputs.number, inputs.user_message),
+    )
+    steps = inputs.earlier_steps + climbed(assessment, moved)
+    offers = _offers_at(inputs, steps)
     offers_text = format_offers([(i.name, i.unit, v, i.unit_label) for i, v in offers])
     final = all(value == item.hidden_limit for item, value in offers)
+    reaction = reaction_for(assessment, strength, moved)
     scripted = scripted_message(
-        number,
+        inputs.number,
         at_limit=final,
-        counterpart=scenario.counterpart,
-        user_message=user_message,
+        counterpart=inputs.counterpart,
+        user_message=inputs.user_message,
         offers_text=offers_text,
+        reaction=reaction,
     )
     request = {
-        "counterpart": scenario.counterpart,
-        "counterpart_role": scenario.counterpart_role,
-        "counterpart_traits": list(scenario.counterpart_traits),
-        "kind_label": KIND_WORDS.get(ScenarioKind(scenario.kind), scenario.kind_label),
-        "difficulty": str(scenario.difficulty),
-        "round_number": number,
+        "counterpart": inputs.counterpart,
+        "counterpart_role": inputs.counterpart_role,
+        "counterpart_traits": inputs.counterpart_traits,
+        "kind_label": inputs.kind_words,
+        "difficulty": str(inputs.difficulty),
+        "round_number": inputs.number,
         "final": final,
-        "user_message": user_message,
-        "history": [
-            {"user": r.user_message, "counterpart": (r.counterpart_message or "")[:400]}
-            for r in list(earlier)[-HISTORY_TURNS:]
-        ],
+        "user_message": inputs.user_message,
+        "history": inputs.history,
         "offers_text": offers_text,
     }
+    if reaction is not Reaction.NONE:  # omitted otherwise: round 1 is unchanged
+        request["reaction"] = str(reaction)
     return PlannedRound(
-        number=number,
-        user_message=user_message,
+        number=inputs.number,
+        user_message=inputs.user_message,
         offers=[(item.id, value) for item, value in offers],
+        assessment=assessment,
+        argument_strength=strength,
+        argument_moved=moved,
         scripted_reply=scripted,
         reply_request=request,
     )
@@ -285,6 +428,9 @@ def _write_round(
         user_message=planned.user_message,
         counterpart_message=message,
         reply_source=source,
+        assessment=planned.assessment,
+        argument_strength=planned.argument_strength,
+        argument_moved=planned.argument_moved,
     )
     db.add(new_round)
     db.flush()  # assigns new_round.id inside the same transaction
@@ -365,10 +511,12 @@ def add_round(
 ) -> RoundPublic:
     """Append the next round with the counterpart's reply and offers.
 
-    The server picks the number; the client cannot. The offers are decided
-    first; then, with no transaction or connection held, the AI service writes
-    the words (or the scripted reply stands in). The message, the reply, the
-    offers and reply_source are then saved in one transaction.
+    The server picks the number; the client cannot. The database work comes
+    first; then, with no transaction or connection held, the AI service rates
+    the argument, the backend decides the move and the offers, and the AI
+    service writes the words (or the scripted reply stands in). The message,
+    the reply, the offers, reply_source and the assessment are then saved in
+    one new transaction.
     """
     attempt = _active_attempt_or_error(db, attempt_id)
     earlier = _rounds_of(db, [attempt_id])
@@ -378,11 +526,12 @@ def add_round(
             status.HTTP_409_CONFLICT,
             f"Attempt {attempt_id} already has {MAX_ROUNDS} rounds; close it",
         )
-    planned = _plan_round(
+    inputs = _read_round_inputs(
         db, attempt.scenario_id, used + 1, payload.user_message, earlier
     )
     db.close()  # end the read: nothing is held while the AI service answers
 
+    planned = _plan_round(ai, inputs)
     message, source = _reply_for(ai, planned)
 
     # A new transaction. The attempt may have been closed, deleted or given
@@ -398,7 +547,18 @@ def add_round(
         db.rollback()
         raise _changed_meanwhile(attempt_id) from None
     db.refresh(new_round)
-    track("round_sent", round_number=new_round.number, reply_source=str(source))
+    track(
+        "round_sent",
+        round_number=new_round.number,
+        reply_source=str(source),
+        assessment=str(planned.assessment),
+        argument_moved=planned.argument_moved,
+        argument_strength=(
+            None
+            if planned.argument_strength is None
+            else str(planned.argument_strength)
+        ),
+    )
     return _round_public(new_round, _offers_of(db, [new_round.id])[new_round.id])
 
 
@@ -416,9 +576,10 @@ def fork_attempt(
 ) -> AttemptPublic:
     """A new ACTIVE attempt on the same scenario (so the same hidden limits).
 
-    It copies rounds 1..from_round-1 with both messages, their offers and their
-    reply_source, then adds round from_round with the new user_message, a fresh
-    reply (AI or scripted) and a scripted offer. The parent is never modified.
+    It copies rounds 1..from_round-1 with both messages, their offers, their
+    reply_source and their assessment (so their climbs count), then adds
+    round from_round with the new user_message, assessed like any round, a fresh
+    reply (AI or scripted) and its offer. The parent is never modified.
     """
     parent = get_attempt_or_404(db, attempt_id)
     parent_rounds = _rounds_of(db, [attempt_id])
@@ -438,16 +599,20 @@ def fork_attempt(
                 user_message=r.user_message,
                 counterpart_message=r.counterpart_message,
                 reply_source=r.reply_source,
+                assessment=r.assessment,
+                argument_strength=r.argument_strength,
+                argument_moved=r.argument_moved,
             ),
             [(o.item_id, o.value) for o, _ in parent_offers[r.id]],
         )
         for r in kept
     ]
-    planned = _plan_round(
+    inputs = _read_round_inputs(
         db, scenario_id, payload.from_round, payload.user_message, kept
     )
     db.close()  # end the read: nothing is held while the AI service answers
 
+    planned = _plan_round(ai, inputs)
     message, source = _reply_for(ai, planned)
 
     get_attempt_or_404(db, attempt_id)  # deleted while we waited?

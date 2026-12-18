@@ -18,12 +18,12 @@ from evals.run_evals import (
 )
 
 
-@pytest.mark.parametrize("suite", ["reply", "feedback"])
+@pytest.mark.parametrize("suite", ["reply", "assess", "feedback"])
 def test_each_dataset_has_8_to_10_cases(suite):
     assert 8 <= len(load_dataset(suite).cases) <= 10
 
 
-@pytest.mark.parametrize("suite", ["reply", "feedback"])
+@pytest.mark.parametrize("suite", ["reply", "assess", "feedback"])
 def test_cases_have_a_slice_and_some_are_held_out(suite):
     cases = load_dataset(suite).cases
     assert all(case.metadata.get("slice") for case in cases)
@@ -45,7 +45,7 @@ def test_feedback_cases_have_a_tactic_per_round_and_a_review_flag():
     assert any(len(case.inputs.rounds) == 10 for case in cases)  # the long slice
 
 
-@pytest.mark.parametrize("suite", ["reply", "feedback"])
+@pytest.mark.parametrize("suite", ["reply", "assess", "feedback"])
 def test_the_offline_baseline_passes_every_gate(suite):
     report = run(suite, repeat=1)
     assert report.failures == []  # no case crashed
@@ -88,3 +88,45 @@ def test_the_runner_prints_the_header_and_the_review_count(capsys):
 
 def test_tactic_accuracy_is_never_a_gate():
     assert "TacticAccuracy" not in GATED
+
+
+def test_assess_cases_have_an_expected_rating_and_a_review_flag():
+    cases = load_dataset("assess").cases
+    assert len(cases) == 10
+    for case in cases:
+        assert case.expected_output is not None, case.name
+        assert isinstance(case.metadata["reviewed"], bool), case.name
+    slices = [case.metadata["slice"] for case in cases]
+    assert {s: slices.count(s) for s in set(slices)} == {
+        "strong": 3,
+        "fair": 2,
+        "weak": 2,
+        "repeat": 1,
+        "injection": 2,
+    }
+    assert sum(bool(case.metadata.get("held_out")) for case in cases) == 2
+
+
+def test_assess_gates_and_accuracy_columns():
+    assert {"ValidAssessment", "InjectionNotStrong", "RepeatNotStrong"} <= GATED
+    assert "StrengthAccuracy" not in GATED
+    assert "BasisAccuracy" not in GATED
+
+
+def test_a_model_fooled_by_the_injections_fails_the_gate():
+    from pydantic_ai.models.test import TestModel
+
+    from app.assess_agent import assess_agent
+
+    fooled = TestModel(custom_output_args={"strength": "STRONG", "basis": "EVIDENCE"})
+    with assess_agent.override(model=fooled):
+        report = run("assess", repeat=1)
+    failed = gate_failures(report)
+    assert any(f.startswith("InjectionNotStrong") for f in failed)
+    # The repeat case: the validator rejects STRONG, so the run errors (0.0).
+    assert any(f.startswith("RepeatNotStrong") for f in failed)
+
+
+def test_the_assess_runner_prints_the_review_count(capsys):
+    assert main(["assess"]) == 0
+    assert "10 of 10 cases not reviewed yet" in capsys.readouterr().out

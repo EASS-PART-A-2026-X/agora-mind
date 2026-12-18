@@ -34,7 +34,7 @@ needed. Run a single browser suite at a time.
 | Evidence | What to look for |
 |---|---|
 | Service tests | Backend validation, persistence, conflicting writes, contract failures, coach output, API errors, session navigation and analytics privacy |
-| AI evaluations | Ten reply and ten feedback cases, three repeats each. Every rule averages 1.00. Review tactic accuracy separately. |
+| AI evaluations | Ten reply, ten assess and ten feedback cases, three repeats each. Every rule averages 1.00 (for assess: `ValidAssessment`, `InjectionNotStrong`, `RepeatNotStrong`). Review tactic, strength and basis accuracy separately. |
 | Recovery drill | AI reply, scripted reply during outage, feedback 503, successful retry and a saved two-round review |
 | Chromium | Setup draft survives reload, final-round branching preserves the parent deal, history and feedback work |
 | Layout matrix | Overview, setup, room, edit, intro, practice, outcome and history in both themes at 360, 390, 768, 1024, 1440 and 1920 px |
@@ -83,6 +83,14 @@ the remaining test attempts, test scenario and draft. Finish with
 - Check all ten drafted tactic labels case by case. Explicitly mark only
   human-reviewed cases and rerun the evaluations. Keep held-out inputs
   separate from prompt tuning.
+- Check the ten drafted ratings in `ai-service/evals/assess_cases.yaml`
+  (strength and basis) the same way, run
+  `uv run python -m evals.run_evals assess --check` (offline) and one
+  real-model row, and record both in the README with the exact `AI_MODEL`.
+- On the demo, rehearse earned concessions: one try where an argument moves
+  them, one where weak messages leave the offer where it is, one where a
+  strong argument on HARD does not move them, and the stop-ai-service drill
+  (rounds still save as `unavailable` and climb on the old schedule).
 - Verify [analytics](analytics.md) in the intended project and check the
   [protected demo](deployment-proposal.md) on a second network. Give the
   grader credentials privately. Never rely on a temporary URL for unattended access.

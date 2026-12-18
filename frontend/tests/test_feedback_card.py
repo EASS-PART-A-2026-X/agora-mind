@@ -215,3 +215,132 @@ def test_get_feedback_uses_the_normal_timeout(mock):
     route = mock.get("/attempts/11/feedback").respond(200, json=feedback())
     assert api.get_feedback(11) == feedback()
     assert route.calls.last.request.extensions["timeout"]["read"] == 10.0
+
+
+# --- which rounds moved them (earned concessions) ---
+
+
+def assessed_try(backend, moved: list[bool], assessment: str = "assessed") -> None:
+    """Try 1 (id 11), closed. Round 1 is "none"; round n >= 2 has `assessment`
+    and is marked moved when moved[n - 2]."""
+    rows = [round_(501, 11, 1, "Message 1") | {"assessment": "none"}] + [
+        round_(500 + n, 11, n, f"Message {n}")
+        | {
+            "assessment": assessment,
+            "argument_strength": (
+                None if assessment != "assessed" else "STRONG" if m else "WEAK"
+            ),
+            "argument_moved": m,
+        }
+        for n, m in enumerate(moved, start=2)
+    ]
+    backend.attempts = [attempt(11, rows, status="DEAL")]
+    backend.outcomes[11] = [
+        outcome_row(SALARY, 19200.0, 19940.0, "LEFT_ON_TABLE"),
+        outcome_row(VACATION, 16.0, 16.0, "MAXED_OUT"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("moved", "caption"),
+    [
+        ([False, False, False], "None of your arguments moved them this time."),
+        ([True, False], "Your arguments moved them in 1 of 2 rounds."),
+        ([True, True, True], "Your arguments moved them in 3 of 3 rounds."),
+        ([True], "Your arguments moved them in 1 of 1 rounds."),
+    ],
+)
+def test_the_moved_caption(backend, moved, caption):
+    assessed_try(backend, moved)
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert has_text(at, caption)
+
+
+def test_the_caption_counts_only_assessed_rounds(backend):
+    """M counts the "assessed" rounds: skipped, unavailable and invalid rounds
+    are not part of it."""
+    assessed_try(backend, [True, False])
+    rows = backend.attempts[0]["rounds"]
+    rows += [
+        round_(500 + n, 11, n, f"Message {n}") | {"assessment": kind}
+        for n, kind in ((4, "unavailable"), (5, "invalid"), (6, "skipped"))
+    ]
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert has_text(at, "Your arguments moved them in 1 of 2 rounds.")
+
+
+@pytest.mark.parametrize("assessment", ["unavailable", "invalid", "skipped"])
+def test_no_moved_caption_when_no_round_was_assessed(backend, assessment):
+    assessed_try(backend, [False, False], assessment=assessment)
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert not has_text(at, "moved them")
+
+
+def test_no_moved_caption_with_one_round(backend):
+    assessed_try(backend, [])
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert not has_text(at, "moved them")
+
+
+def test_a_moved_round_is_marked_in_the_feedback(backend):
+    assessed_try(backend, [True])
+    backend.feedback[11] = feedback()
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert has_text(at, "Round 1 · Asked a question")
+    assert not has_text(at, "Round 1 · Asked a question · Moved them")
+    assert has_text(at, "Round 2 · Named a number · Moved them")
+
+
+def test_an_unmoved_round_has_no_marker(backend):
+    assessed_try(backend, [False])
+    backend.feedback[11] = feedback()
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert has_text(at, "Round 2 · Named a number")
+    assert not has_text(at, "Moved them")
+
+
+def test_rounds_without_the_new_fields_still_work(backend):
+    """An older backend sends no assessment, argument_strength or argument_moved:
+    nothing was assessed, so there is no caption and no marker."""
+    closed_try(backend, rounds=3)
+    backend.feedback[11] = feedback(
+        rounds=[
+            {"number": n, "tactic": "QUESTION", "note": "A note."} for n in (1, 2, 3)
+        ]
+    )
+    at = run_app(attempt=11)
+    assert not at.exception
+    assert not has_text(at, "moved them")
+    assert not has_text(at, "Moved them")
+
+
+def test_api_reads_the_new_fields_with_defaults():
+    old = round_(1, 11, 2, "Hi")
+    assert api.assessment(old) is None
+    assert api.argument_moved(old) is False
+    assert api.argument_strength(old) is None
+    new = old | {
+        "assessment": "assessed",
+        "argument_strength": "FAIR",
+        "argument_moved": True,
+    }
+    assert api.assessment(new) == "assessed"
+    assert api.argument_moved(new) is True
+    assert api.argument_strength(new) == "FAIR"
+    rounds = [
+        round_(1, 11, 1, "x") | {"assessment": "none"},
+        round_(2, 11, 2, "x") | {"assessment": "assessed", "argument_moved": True},
+        round_(3, 11, 3, "x") | {"assessment": "assessed"},
+        round_(4, 11, 4, "x") | {"assessment": "unavailable"},
+    ]
+    assert api.moved_count(attempt(11, rounds, status="DEAL")) == (1, 2)
+
+
+def test_rounds_and_forks_wait_40_seconds():
+    assert api.ROUND_TIMEOUT == httpx.Timeout(40.0, connect=2.0)

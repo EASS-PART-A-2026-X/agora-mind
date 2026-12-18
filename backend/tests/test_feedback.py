@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlmodel import Session, select
 
 from app import ai_client
@@ -183,18 +184,27 @@ def test_the_request_body_is_exactly_this(client, closed, fake_ai):
                 "user_message": "msg 1",
                 "counterpart_message": messages[0],
                 "offers_text": "Rate 100, Coaching 2 sessions",
+                "assessment": "none",
+                "argument_strength": None,
+                "moved": False,
             },
             {
                 "number": 2,
                 "user_message": "msg 2",
                 "counterpart_message": messages[1],
                 "offers_text": "Rate 100, Coaching 2 sessions",
+                "assessment": "unavailable",
+                "argument_strength": None,
+                "moved": False,
             },
             {
                 "number": 3,
                 "user_message": "msg 3",
                 "counterpart_message": messages[2],
                 "offers_text": "Rate 110, Coaching 2 sessions",
+                "assessment": "unavailable",
+                "argument_strength": None,
+                "moved": False,
             },
         ],
     }
@@ -430,3 +440,49 @@ def test_an_older_database_gets_the_table(tmp_path: Path) -> None:
         attempt_id = new_attempt(client, scenario["id"])["id"]
         r = client.get(f"/attempts/{attempt_id}/feedback")
     assert r.status_code == 404  # the table exists again; there is just no row
+
+
+def test_the_body_carries_each_rounds_assessment(client, scen, fake_ai):
+    """Rounds sent with the AI on: round 2 is rated STRONG and moves (EASY)."""
+    client.patch(f"/scenarios/{scen['id']}", json={"difficulty": "EASY"})
+
+    def during_the_try(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/assess":
+            return httpx.Response(200, json={"strength": "STRONG", "basis": "TRADE"})
+        return httpx.Response(200, json={"message": "Fine. Rate 100."})
+
+    fake_ai(during_the_try)
+    attempt = new_attempt(client, scen["id"])
+    add_rounds(client, attempt["id"], 2)
+    client.post(f"/attempts/{attempt['id']}/close", json={"outcome": "NO_DEAL"})
+    calls = fake_ai(ok(review(numbers=(1, 2))))
+    calls.clear()
+    assert ask(client, attempt["id"]).status_code == 201
+    rounds = json.loads(calls[0].content)["rounds"]
+    assert [(r["assessment"], r["argument_strength"], r["moved"]) for r in rounds] == [
+        ("none", None, False),
+        ("assessed", "STRONG", True),
+    ]
+
+
+def test_an_older_round_sends_its_migrated_values(client, scen, fake_ai):
+    attempt = new_attempt(client, scen["id"])
+    add_rounds(client, attempt["id"], 2)
+    with Session(client.app.state.engine) as db:  # as the upgrade leaves it
+        db.exec(
+            text(
+                "UPDATE rounds SET argument_strength = NULL, argument_moved = 0, "
+                "assessment = CASE WHEN number = 1 THEN 'none' "
+                "ELSE 'unavailable' END "
+                f"WHERE attempt_id = {attempt['id']}"
+            )
+        )
+        db.commit()
+    client.post(f"/attempts/{attempt['id']}/close", json={"outcome": "NO_DEAL"})
+    calls = fake_ai(ok(review(numbers=(1, 2))))
+    assert ask(client, attempt["id"]).status_code == 201
+    rounds = json.loads(calls[0].content)["rounds"]
+    assert [(r["assessment"], r["argument_strength"], r["moved"]) for r in rounds] == [
+        ("none", None, False),
+        ("unavailable", None, False),
+    ]

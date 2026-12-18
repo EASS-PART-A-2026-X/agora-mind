@@ -112,6 +112,15 @@ def _feedback_request(db: Session, attempt_id: int) -> dict[str, Any]:
                     :MAX_COUNTERPART_MESSAGE
                 ],
                 "offers_text": offers_text[:MAX_OFFERS_TEXT],
+                # An older round has what the upgrade gave it: "none" (round
+                # 1) or "unavailable", then null and false.
+                "assessment": str(rnd.assessment),
+                "argument_strength": (
+                    None
+                    if rnd.argument_strength is None
+                    else str(rnd.argument_strength)
+                ),
+                "moved": rnd.argument_moved,
             }
         )
     return {

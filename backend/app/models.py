@@ -15,7 +15,14 @@ from pydantic import (
 )
 from pydantic import Field as PydanticField
 from pydantic_core import PydanticCustomError
-from sqlalchemy import JSON, CheckConstraint, Column, LargeBinary, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Column,
+    LargeBinary,
+    UniqueConstraint,
+)
+from sqlalchemy import text as sql_text
 from sqlmodel import Field, SQLModel
 
 MAX_ITEMS = 6
@@ -93,6 +100,36 @@ class ReplySource(StrEnum):
 
     ai = "ai"  # the AI service's /reply
     scripted = "scripted"  # app.counterpart (the fallback, and older rounds)
+
+
+class Strength(StrEnum):
+    """How strong the AI service rated the user's argument in a round.
+
+    Member names equal their values, like ReplySource: SQLModel stores the name.
+    """
+
+    STRONG = "STRONG"
+    FAIR = "FAIR"
+    WEAK = "WEAK"
+
+
+class Assessment(StrEnum):
+    """What happened when the backend tried to rate a round's argument.
+
+    none: round 1 (never assessed). skipped: every offer was already at its
+    limit, so /assess was not called. unavailable: AI_SERVICE_URL empty, or no
+    usable answer for a reason the user's text cannot cause (refused, DNS,
+    timeout, any status but 502, a broken body); such a round climbs, as the
+    old schedule did. invalid: the AI service answered 502 (the model's rating
+    failed its validator): no climb. assessed: a valid rating came back.
+    Member names equal their values, like ReplySource: SQLModel stores the name.
+    """
+
+    none = "none"
+    skipped = "skipped"
+    unavailable = "unavailable"
+    invalid = "invalid"
+    assessed = "assessed"
 
 
 class ItemVerdict(StrEnum):
@@ -213,6 +250,18 @@ class Round(SQLModel, table=True):
     reply_source: ReplySource = Field(
         default=ReplySource.scripted,
         sa_column_kwargs={"server_default": ReplySource.scripted.value},
+    )
+    # The SQL default is what an older round gets (its offer followed the old
+    # schedule, so it climbed); the upgrade sets round 1 to "none".
+    assessment: Assessment = Field(
+        default=Assessment.unavailable,
+        sa_column_kwargs={"server_default": Assessment.unavailable.value},
+    )
+    # The rating: None unless assessment is "assessed".
+    argument_strength: Strength | None = None
+    # True when the rating and the roll moved the counterpart this round.
+    argument_moved: bool = Field(
+        default=False, sa_column_kwargs={"server_default": sql_text("0")}
     )
     created_at: datetime = Field(default_factory=utc_now)
 
@@ -735,6 +784,9 @@ class RoundPublic(PublicModel):
     counterpart_message: str | None
     counterpart_offer: list[OfferPublic]
     reply_source: ReplySource
+    assessment: Assessment
+    argument_strength: Strength | None
+    argument_moved: bool
     created_at: UtcDatetime
 
 

@@ -7,7 +7,14 @@ validator and its evaluator can never disagree.
 import re
 
 from app.numbers import invented_numbers
-from app.schemas import FINAL_LINE, FeedbackOutput, FeedbackRequest, ReplyRequest
+from app.schemas import (
+    FINAL_LINE,
+    AssessOutput,
+    AssessRequest,
+    FeedbackOutput,
+    FeedbackRequest,
+    ReplyRequest,
+)
 
 FORBIDDEN = ("limit", "hidden", "maximum", "ceiling")
 
@@ -17,6 +24,14 @@ _FORBIDDEN = re.compile(r"\b(limit|hidden|maximum|ceiling)s?\b", re.IGNORECASE)
 # A sentence ends at ".", "!" or "?" followed by a space or the end of the text,
 # so "4.5 hours" and "7.5%" are not sentence ends.
 _SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
+
+
+def normalized(message: str) -> str:
+    """Casefold, "’" to "'", whitespace runs to one space, stripped.
+
+    The backend's `normalized_message` does the same, for its move roll.
+    """
+    return " ".join(message.casefold().replace("’", "'").split())
 
 
 def forbidden_words(text: str, offers_text: str) -> list[str]:
@@ -57,6 +72,27 @@ def reply_problems(message: str, request: ReplyRequest) -> list[str]:
         problems.append("Use at most 2 sentences.")
     if request.final and not ends_with_final_line(message):
         problems.append(f'End the reply with exactly: "{FINAL_LINE}"')
+    return problems
+
+
+# --- /assess ---
+
+
+def is_repeat(request: AssessRequest) -> bool:
+    """The new message equals an earlier user message, after normalizing."""
+    earlier = {normalized(turn.user) for turn in request.history}
+    return normalized(request.user_message) in earlier
+
+
+def assess_problems(output: AssessOutput, request: AssessRequest) -> list[str]:
+    """Every rule an /assess answer breaks, as sentences for the model to fix."""
+    problems = []
+    if output.basis == "NONE" and output.strength != "WEAK":
+        problems.append("A message with basis NONE gives no reason, so it is WEAK.")
+    if output.strength == "STRONG" and is_repeat(request):
+        problems.append(
+            "This message repeats an earlier one word for word, so it can't be STRONG."
+        )
     return problems
 
 

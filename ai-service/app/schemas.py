@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Difficulty = Literal["EASY", "MEDIUM", "HARD"]
 
+# How the counterpart's words react to the user's argument (the backend decides).
+Reaction = Literal["MOVED", "HEARD", "HELD", "NONE"]
+
 FINAL_LINE = "This is as far as I can go."
 
 
@@ -36,6 +39,11 @@ class ReplyRequest(_Body):
     user_message: str = Field(min_length=1, max_length=2000)
     history: list[HistoryTurn] = Field(default_factory=list, max_length=9)
     offers_text: str = Field(min_length=1, max_length=500)
+    # MOVED: the user's point made the offer improve this round; HEARD: a
+    # relevant point (STRONG or FAIR) that left the offer as it was; HELD: no
+    # real reason (WEAK), the offer stays; NONE: no special reaction. The
+    # backend omits NONE, so a round-1 body is unchanged.
+    reaction: Reaction = "NONE"
 
 
 class ReplyResponse(BaseModel):
@@ -49,6 +57,52 @@ class ReplyResponse(BaseModel):
             "1 or 2 sentences in the first person that state exactly the offer "
             "you were given"
         ),
+    )
+
+
+# --- POST /assess ---
+
+Strength = Literal["STRONG", "FAIR", "WEAK"]
+# none: round 1; skipped: nothing left to earn; unavailable: no usable answer
+# (the round followed the fixed schedule); invalid: the rating was rejected;
+# assessed: a valid rating.
+Assessment = Literal["none", "skipped", "unavailable", "invalid", "assessed"]
+Basis = Literal["EVIDENCE", "ALTERNATIVE", "TRADE", "VALUE", "NONE"]
+
+
+class AssessRequest(_Body):
+    """The user's latest message in context. Never a hidden limit, a floor or a
+    target: only what the user has already seen."""
+
+    counterpart: str = Field(min_length=1, max_length=80)
+    counterpart_role: str = Field(default="", max_length=80)
+    counterpart_traits: list[str] = Field(default_factory=list, max_length=5)
+    kind_label: str = Field(min_length=1, max_length=30)
+    difficulty: Difficulty
+    round_number: int = Field(ge=2, le=10)  # round 1 is never assessed
+    user_message: str = Field(min_length=1, max_length=2000)
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=9)
+    # The counterpart's offers from the previous round, as the user saw them.
+    offers_on_table: str = Field(min_length=1, max_length=500)
+
+
+class AssessOutput(BaseModel):
+    """How strong the user's latest argument is, and what it rests on."""
+
+    # The docstring and descriptions are model-facing (the output tool).
+    strength: Strength = Field(
+        description=(
+            "STRONG: a specific, relevant reason this counterpart would find hard "
+            "to ignore, new in this conversation; FAIR: a relevant reason that is "
+            "vague, generic or only partly new; WEAK: no reason, or a repeat"
+        )
+    )
+    basis: Basis = Field(
+        description=(
+            "EVIDENCE: facts, data, results; ALTERNATIVE: another offer or walking "
+            "away; TRADE: gives something in exchange; VALUE: what the user brings, "
+            "without hard evidence; NONE: no reason (then strength is WEAK)"
+        )
     )
 
 
@@ -107,6 +161,14 @@ class FeedbackRound(_Body):
     # "" for a round saved before offers existed.
     counterpart_message: str = Field(default="", max_length=400)
     offers_text: str = Field(default="", max_length=500)
+    # What happened when the backend tried to rate this round's argument;
+    # "unavailable" (the offer followed the fixed schedule) when not sent, as
+    # for a body from before assessments existed.
+    assessment: Assessment = "unavailable"
+    # The rating (null unless assessment is "assessed"), and whether it made
+    # the counterpart improve its offer this round.
+    argument_strength: Strength | None = None
+    moved: bool = False
 
 
 class FeedbackRequest(_Body):

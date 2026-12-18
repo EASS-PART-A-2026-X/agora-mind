@@ -3635,6 +3635,18 @@ def ask_for_feedback(aid: int) -> None:
     st.rerun()  # the review in the card is the confirmation
 
 
+def moved_caption(attempt: api.Attempt) -> None:
+    """How many of the rounds the backend assessed it marked as moved; nothing
+    when it assessed none (no AI service, or a single round)."""
+    moved, rated = api.moved_count(attempt)
+    if rated == 0:
+        return
+    if moved == 0:
+        st.caption("None of your arguments moved them this time.")
+    else:
+        st.caption(f"Your arguments moved them in {moved} of {rated} rounds.")
+
+
 def feedback_card(attempt: api.Attempt) -> None:
     aid = attempt["id"]
     with st.container(border=True, key=f"feedback-{aid}"):
@@ -3648,9 +3660,11 @@ def feedback_card(attempt: api.Attempt) -> None:
             if st.button("Get feedback", key=f"feedback_get_{aid}", type="primary"):
                 ask_for_feedback(aid)
             return
+        moved = {r["number"] for r in attempt["rounds"] if api.argument_moved(r)}
         for note in feedback["rounds"]:
             words = TACTIC_WORDS.get(note["tactic"], "Other")
-            st.markdown(f"**Round {note['number']} · {words}**")
+            marker = " · Moved them" if note["number"] in moved else ""
+            st.markdown(f"**Round {note['number']} · {words}{marker}**")
             st.markdown(plain(note["note"]))
         st.markdown("**What worked**")
         st.markdown("\n".join(f"- {plain(line)}" for line in feedback["strengths"]))
@@ -3841,6 +3855,7 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
     parent_number = numbers.get(parent["id"]) if parent else None
     revealed_card(rows, parent_rows, parent_number)
     outcome_table(rows)
+    moved_caption(attempt)
     feedback_card(attempt)
 
     again_col, branch_col, _ = st.columns([1.3, 1.7, 2])

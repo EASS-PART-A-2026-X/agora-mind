@@ -66,6 +66,17 @@ ADDED_COLUMNS: list[tuple[str, str, str, str | None]] = [
     ),
     # Rounds saved before the AI service existed were all scripted.
     ("rounds", "reply_source", "VARCHAR(8) NOT NULL DEFAULT 'scripted'", None),
+    # Rounds saved before earned concessions followed the old schedule: every
+    # round from 2 on climbed one step, as an "unavailable" round does now.
+    # Round 1 is never assessed. They were never rated and never moved.
+    (
+        "rounds",
+        "assessment",
+        "VARCHAR(11) NOT NULL DEFAULT 'unavailable'",
+        "UPDATE rounds SET assessment = 'none' WHERE number = 1",
+    ),
+    ("rounds", "argument_strength", "VARCHAR(6)", None),
+    ("rounds", "argument_moved", "BOOLEAN NOT NULL DEFAULT 0", None),
 ]
 
 

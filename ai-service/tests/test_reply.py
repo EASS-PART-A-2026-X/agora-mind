@@ -269,3 +269,63 @@ def test_usage_is_logged_without_user_text(client, caplog):
         post(client, user_message="my secret family salary story")
     assert "reply ok: requests=1" in caplog.text
     assert "secret family" not in caplog.text
+
+
+# --- reaction (earned concessions) ---
+
+
+def test_a_body_without_reaction_still_works_and_says_none():
+    request = ReplyRequest.model_validate(BODY)
+    assert request.reaction == "NONE"
+    assert "REACTION: NONE" in build_prompt(request).splitlines()
+
+
+@pytest.mark.parametrize("reaction", ["MOVED", "HEARD", "HELD", "NONE"])
+def test_prompt_names_the_reaction(reaction):
+    request = ReplyRequest.model_validate({**BODY, "reaction": reaction})
+    assert build_prompt(request).splitlines()[3] == f"REACTION: {reaction}"
+
+
+def test_an_unknown_reaction_is_422(client):
+    assert post(client, reaction="DELIGHTED").status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("reaction", "start"),
+    [
+        ("MOVED", "Fair point, so I can offer "),
+        ("HEARD", "I hear your point, but my offer stays at "),
+        ("HELD", "My offer stays at "),
+        ("NONE", "I can offer"),
+    ],
+)
+@pytest.mark.parametrize("difficulty", ["EASY", "HARD"])
+def test_offline_reply_with_each_reaction(client, reaction, start, difficulty):
+    if reaction == "NONE" and difficulty == "HARD":
+        start = "I'm prepared to offer"
+    with reply_agent.override(model=offline.reply_model):
+        r = post(client, reaction=reaction, difficulty=difficulty)
+    assert r.status_code == 200, r.text
+    message = r.json()["message"]
+    assert message.startswith(start)
+    assert BODY["offers_text"] in message
+    if reaction != "NONE":
+        assert message.startswith(start + BODY["offers_text"] + ". ")
+
+
+@pytest.mark.parametrize("reaction", ["MOVED", "HEARD", "HELD"])
+def test_offline_final_reply_ignores_the_reaction(client, reaction):
+    with reply_agent.override(model=offline.reply_model):
+        plain = post(client, final=True).json()
+        reacted = post(client, final=True, reaction=reaction).json()
+    assert reacted == plain
+    assert reacted["message"].endswith(FINAL_LINE)
+
+
+@pytest.mark.parametrize("reaction", ["MOVED", "HEARD", "HELD"])
+def test_offline_reaction_with_a_long_offer_still_passes(client, reaction):
+    terms = "Price " + "X" * 475 + " 10"
+    with reply_agent.override(model=offline.reply_model):
+        r = post(client, reaction=reaction, offers_text=terms)
+    assert r.status_code == 200
+    assert "terms on the table" in r.json()["message"]

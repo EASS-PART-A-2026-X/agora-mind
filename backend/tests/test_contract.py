@@ -13,7 +13,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.ai_client import FeedbackResponse, ReplyResponse
+from app.ai_client import AssessOutput, FeedbackResponse, ReplyResponse
+from app.counterpart import Reaction
 from app.models import RoundCreate
 from app.routers.attempts import HISTORY_TURNS
 from tests.conftest import scenario_body
@@ -78,8 +79,86 @@ def test_reply_request_has_exactly_the_fields_we_send(client: TestClient, monkey
     client.app.dependency_overrides.clear()
 
     request = SCHEMAS["ReplyRequest"]
-    assert set(sent[0]) == set(request["properties"])
+    # `reaction` is optional and omitted when it is NONE, as on every round 1.
+    assert set(sent[0]) == set(request["properties"]) - {"reaction"}
+    assert "reaction" not in request["required"]
     assert set(request["required"]) <= set(sent[0])
+
+
+def test_reaction_values_match():
+    reaction = SCHEMAS["ReplyRequest"]["properties"]["reaction"]
+    assert set(reaction["enum"]) == {r.value for r in Reaction}
+    assert reaction["default"] == "NONE"
+
+
+def _record_round_2(client: TestClient, assess: dict) -> dict[str, list[dict]]:
+    """Send two rounds on EASY with /assess answering `assess`; the bodies sent."""
+    import httpx
+
+    from app.ai_client import AIClient, get_ai_client
+
+    sent: dict[str, list[dict]] = {"/assess": [], "/reply": []}
+
+    def record(request: httpx.Request) -> httpx.Response:
+        sent[request.url.path].append(json.loads(request.content))
+        if request.url.path == "/assess":
+            return httpx.Response(200, json=assess)
+        return httpx.Response(200, json={"message": "Salary 20,000, Price 500."})
+
+    client.app.dependency_overrides[get_ai_client] = lambda: AIClient(
+        "http://ai-service", transport=httpx.MockTransport(record)
+    )
+    scenario = client.post("/scenarios", json=scenario_body(difficulty="EASY")).json()
+    attempt_id = new_attempt(client, scenario["id"])["id"]
+    for text in ("hi", "Comparable salaries are higher."):
+        client.post(f"/attempts/{attempt_id}/rounds", json={"user_message": text})
+    client.app.dependency_overrides.clear()
+    return sent
+
+
+def test_a_moved_round_sends_reaction_in_the_published_schema(client: TestClient):
+    sent = _record_round_2(client, {"strength": "STRONG", "basis": "EVIDENCE"})
+    body = sent["/reply"][1]
+    assert body["reaction"] == "MOVED"
+    assert set(body) == set(SCHEMAS["ReplyRequest"]["properties"])
+
+
+def test_assess_output_matches():
+    ours = AssessOutput.model_json_schema()
+    theirs = SCHEMAS["AssessOutput"]
+    assert set(ours["properties"]) == set(theirs["properties"])
+    assert set(ours["required"]) == set(theirs["required"])
+    for name in ours["properties"]:
+        rules = resolve_enum(ours["properties"][name], ours.get("$defs", {}))
+        assert set(rules) == set(theirs["properties"][name]["enum"]), name
+
+
+def resolve_enum(rules: dict, defs: dict) -> list[str]:
+    if "$ref" in rules:
+        rules = defs[rules["$ref"].rsplit("/", 1)[-1]]
+    return rules["enum"]
+
+
+def test_assess_request_has_exactly_the_fields_we_send(client: TestClient):
+    sent = _record_round_2(client, {"strength": "WEAK", "basis": "NONE"})
+    [body] = sent["/assess"]
+    schema = SCHEMAS["AssessRequest"]
+    assert set(body) == set(schema["properties"])
+    assert set(schema["required"]) <= set(body)
+    assert body["round_number"] == 2
+
+
+def test_assess_request_limits_fit_what_we_send():
+    request = fields(SCHEMAS["AssessRequest"])
+    ours = RoundCreate.model_json_schema()["properties"]["user_message"]
+    assert request["user_message"]["maxLength"] == ours["maxLength"] == 2000
+    assert request["round_number"]["minimum"] == 2  # round 1 is never assessed
+    assert request["round_number"]["maximum"] == 10
+    assert HISTORY_TURNS <= request["history"]["maxItems"]
+    # The previous round's offers, formatted like offers_text.
+    reply = fields(SCHEMAS["ReplyRequest"])
+    assert request["offers_on_table"]["maxLength"] == reply["offers_text"]["maxLength"]
+    assert request["offers_on_table"]["minLength"] == 1
 
 
 def test_reply_request_limits_fit_what_we_send():
@@ -158,3 +237,17 @@ def test_feedback_request_limits_fit_what_we_send():
     assert rnd["offers_text"]["maxLength"] == MAX_OFFERS_TEXT
     assert item["name"]["maxLength"] >= 60  # the backend's item name limit
     assert argument["text"]["maxLength"] == 300
+
+
+def test_feedback_round_assessment_fields_match():
+    from app.models import Assessment, Strength
+
+    rnd = SCHEMAS["FeedbackRound"]["properties"]
+    assert set(rnd["assessment"]["enum"]) == {a.value for a in Assessment}
+    assert "assessment" not in SCHEMAS["FeedbackRound"].get("required", [])
+    strength = rnd["argument_strength"]
+    enums = [s for s in strength["anyOf"] if "enum" in s]
+    assert [set(s["enum"]) for s in enums] == [{s.value for s in Strength}]
+    assert {"type": "null"} in strength["anyOf"]
+    assert rnd["moved"]["type"] == "boolean"
+    assert "moved" not in SCHEMAS["FeedbackRound"].get("required", [])

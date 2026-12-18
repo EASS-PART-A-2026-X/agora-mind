@@ -421,6 +421,39 @@ def test_coach_feedback_on_a_closed_try(page: Page) -> None:
     expect(page.get_by_text(re.compile(r"^Deleted Try \d+\.$"))).to_be_visible()
 
 
+def test_a_strong_argument_moves_them(page: Page) -> None:
+    """Earned concessions: on the EASY example, a round-2 message the offline
+    assessor rates STRONG (an alternative, in at least 12 words) always earns a
+    step, and the Outcome says so. The try is deleted afterwards."""
+    page.goto("/")
+    sidebar = page.get_by_test_id("stSidebar")
+    sidebar.get_by_role("button", name="Buying a used car", exact=True).click()
+    button(page, "Start practice chat").click()
+    enter_practice(page)
+    composer = page.get_by_test_id("stChatInput").locator("textarea")
+    composer.fill("Hello, I'm interested in the car.")
+    composer.press("Enter")
+    expect(text(page, "Round 2")).to_be_visible()
+    composer.fill(
+        "I have a competing offer from another seller with a better price, "
+        "so I need you to move closer to it."
+    )
+    composer.press("Enter")
+    expect(text(page, "Round 3")).to_be_visible()
+
+    button(page, "Accept this offer").click()
+    expect(text(page, "You accepted the offer.")).to_be_visible()
+    expect(text(page, "Your arguments moved them in 1 of 1 rounds.")).to_be_visible()
+
+    remove = button(page, "Delete this try")
+    expect(remove).to_have_count(1)
+    remove.click()
+    page.get_by_role("dialog", name="Delete this try?").get_by_role(
+        "button", name="Delete permanently", exact=True
+    ).click()
+    expect(page.get_by_text(re.compile(r"^Deleted Try \d+\.$"))).to_be_visible()
+
+
 def test_profile_avatar_selection_and_persistence(page: Page) -> None:
     page.set_viewport_size({"width": 800, "height": 800})
     page.goto("/")

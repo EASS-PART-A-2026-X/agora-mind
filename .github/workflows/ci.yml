@@ -46,13 +46,15 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
       # Lecture 9: the offline baseline. Deterministic, so the rule evaluators
-      # must average 1.0 (--check); TacticAccuracy is printed, never a gate.
+      # must average 1.0 (--check); TacticAccuracy, StrengthAccuracy and
+      # BasisAccuracy are printed, never a gate.
       - name: Evals (offline baseline)
         if: matrix.service == 'ai-service'
         env:
           PYDANTIC_AI_NO_BANNER: "1"
         run: |
           uv run python -m evals.run_evals reply --check
+          uv run python -m evals.run_evals assess --check
           uv run python -m evals.run_evals feedback --check
 
   compose:

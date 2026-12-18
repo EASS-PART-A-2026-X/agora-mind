@@ -32,9 +32,10 @@ STYLESHEET = Path(__file__).parent / "static" / "agora.css"
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 DEMO_MODE = os.getenv("AGORA_DEMO", "") == "1"
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
-# A round or a fork waits for the AI service's words (the backend gives up and
-# uses the scripted reply after about 14.5 s), so it gets longer than a read.
-ROUND_TIMEOUT = httpx.Timeout(30.0, connect=2.0)
+# A round or a fork waits for the AI service twice: /assess (the backend gives
+# up after about 11.5 s) and /reply (about 14.5 s, then the scripted reply),
+# so it gets longer than a read: 26 s of AI time plus the database work.
+ROUND_TIMEOUT = httpx.Timeout(40.0, connect=2.0)
 # Feedback: the backend may try the AI service 3 times (about 91.5 s at worst).
 FEEDBACK_TIMEOUT = httpx.Timeout(100.0, connect=2.0)
 PAGE_SIZE = 100  # the backend's largest `limit`
@@ -243,6 +244,12 @@ class Round(TypedDict):
     counterpart_message: str | None
     counterpart_offer: list[Offer]
     reply_source: NotRequired[Literal["ai", "scripted"]]  # who wrote the reply
+    # The backend's assessment of the argument (missing from an older backend).
+    assessment: NotRequired[
+        Literal["none", "skipped", "unavailable", "invalid", "assessed"]
+    ]
+    argument_strength: NotRequired[Literal["STRONG", "FAIR", "WEAK"] | None]
+    argument_moved: NotRequired[bool]
     created_at: str
 
 
@@ -837,6 +844,30 @@ def fork_attempt(attempt_id: int, from_round: int, user_message: str) -> Attempt
             timeout=ROUND_TIMEOUT,
         )
     )
+
+
+def assessment(rnd: Round) -> str | None:
+    """What the backend says happened when it rated the round's argument, or
+    None (an older backend didn't say)."""
+    return rnd.get("assessment")
+
+
+def argument_strength(rnd: Round) -> str | None:
+    """The round's assessment, or None (not assessed, or an older backend)."""
+    return rnd.get("argument_strength")
+
+
+def argument_moved(rnd: Round) -> bool:
+    """Whether the backend says this round's argument moved them (False if an
+    older backend didn't say)."""
+    return bool(rnd.get("argument_moved", False))
+
+
+def moved_count(attempt: Attempt) -> tuple[int, int]:
+    """(assessed rounds the backend marked moved, rounds it assessed). Counts
+    the backend's fields; it never decides whether a round moved them."""
+    rated = [r for r in attempt["rounds"] if assessment(r) == "assessed"]
+    return sum(argument_moved(r) for r in rated), len(rated)
 
 
 def get_feedback(attempt_id: int) -> Feedback | None:

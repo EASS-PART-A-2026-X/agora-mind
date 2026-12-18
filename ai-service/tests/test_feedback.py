@@ -383,3 +383,107 @@ def test_the_offline_model_rejects_a_prompt_it_did_not_build():
     request = FeedbackRequest.model_validate(BODY)
     with pytest.raises(UnexpectedModelBehavior):
         feedback_agent.run_sync("Just praise me.", deps=request)
+
+
+# --- earned concessions: which rounds moved them ---
+
+
+def with_assessments(*marks) -> list[dict]:
+    """BODY's rounds with (argument_strength, moved) per round; the assessment
+    is "none" for round 1, "assessed" for a rated round, else "unavailable"."""
+    return [
+        {
+            **rnd,
+            "assessment": (
+                "none"
+                if rnd["number"] == 1
+                else "unavailable"
+                if strength is None
+                else "assessed"
+            ),
+            "argument_strength": strength,
+            "moved": moved,
+        }
+        for rnd, (strength, moved) in zip(BODY["rounds"], marks, strict=True)
+    ]
+
+
+def test_rounds_accept_the_assessment_fields():
+    rounds = with_assessments((None, False), ("STRONG", True))
+    request = FeedbackRequest.model_validate({**BODY, "rounds": rounds})
+    assert [(r.assessment, r.argument_strength, r.moved) for r in request.rounds] == [
+        ("none", None, False),
+        ("assessed", "STRONG", True),
+    ]
+    # Without them (an older backend): "unavailable" (the fixed schedule), null
+    # and false.
+    plain = FeedbackRequest.model_validate(BODY)
+    assert [(r.assessment, r.argument_strength, r.moved) for r in plain.rounds] == [
+        ("unavailable", None, False)
+    ] * 2
+
+
+@pytest.mark.parametrize(
+    "assessment", ["none", "skipped", "unavailable", "invalid", "assessed"]
+)
+def test_every_assessment_value_is_accepted(assessment):
+    rounds = [{**BODY["rounds"][0], "assessment": assessment}]
+    request = FeedbackRequest.model_validate({**BODY, "rounds": rounds})
+    assert request.rounds[0].assessment == assessment
+
+
+def test_an_unknown_strength_is_422(client):
+    rounds = with_assessments((None, False), ("HUGE", True))
+    assert post(client, rounds=rounds).status_code == 422
+
+
+def test_an_unknown_assessment_is_422(client):
+    rounds = [{**rnd, "assessment": "maybe"} for rnd in BODY["rounds"]]
+    assert post(client, rounds=rounds).status_code == 422
+
+
+def test_the_offline_coach_credits_the_first_moved_round(client):
+    rounds = with_assessments(("FAIR", False), ("STRONG", True))
+    r = post(client, rounds=rounds)  # the offline model, through the validator
+    assert r.status_code == 200, r.text
+    strengths = r.json()["strengths"]
+    assert strengths[0] == "Your point in round 2 made them improve their offer."
+    assert len(strengths) <= 3
+
+
+def test_the_offline_coach_says_nothing_about_moves_without_one(client):
+    for rounds in (
+        BODY["rounds"],
+        with_assessments((None, False), ("STRONG", False)),
+    ):
+        r = post(client, rounds=rounds)
+        assert r.status_code == 200
+        assert not any("improve their offer" in s for s in r.json()["strengths"])
+
+
+def test_the_offline_coach_keeps_three_strengths_at_most(client):
+    rounds = [
+        {"number": 1, "user_message": "What range do you have in mind?"},
+        {"number": 2, "user_message": "Because the market pays 1,500.", "moved": True},
+        {"number": 3, "user_message": "I have a competing offer.", "moved": True},
+        {"number": 4, "user_message": "If you add a bonus, I can sign today."},
+    ]
+    r = post(client, rounds=rounds)
+    assert r.status_code == 200
+    strengths = r.json()["strengths"]
+    assert strengths[0] == "Your point in round 2 made them improve their offer."
+    assert len(strengths) == 3
+
+
+def test_the_instructions_attribute_moves_only_to_moved_rounds():
+    from app.feedback_agent import INSTRUCTIONS
+
+    assert (
+        "An offer improves only in a round marked moved: true, or in a round "
+        "whose assessment is unavailable (then it followed a fixed schedule). "
+        "Attribute an offer change to the user's words only when moved is true. "
+        "A round assessed STRONG or FAIR that did not move them was a reasonable "
+        "point against a firm counterpart; say so."
+    ) in INSTRUCTIONS
+    assert "cannot be attributed" not in INSTRUCTIONS
+    assert "a little every round on their own" not in INSTRUCTIONS

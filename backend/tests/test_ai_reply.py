@@ -155,7 +155,7 @@ def test_final_is_true_once_every_offer_is_at_its_last_value(client, attempt, fa
     calls = fake_ai(answer())
     for _ in range(6):  # MEDIUM reaches the limit at round 6
         send(client, attempt["id"])
-    finals = [json.loads(c.content)["final"] for c in calls]
+    finals = [json.loads(c.content)["final"] for c in calls if c.url.path == "/reply"]
     assert finals == [False] * 5 + [True]
 
 
@@ -335,7 +335,7 @@ def test_fork_uses_the_ai_and_copies_reply_sources(client, attempt, fake_ai):
     rounds = r.json()["rounds"]
     assert [x["reply_source"] for x in rounds] == ["scripted", "scripted", "ai"]
     assert rounds[2]["counterpart_message"] == AI_WORDS
-    [sent] = calls
+    [_assess, sent] = calls
     body = json.loads(sent.content)
     assert body["round_number"] == 3
     assert body["user_message"] == "A different answer"

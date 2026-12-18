@@ -2,8 +2,25 @@
 
 Only fixed wording and the backend's offer can reach the counterpart's reply.
 The latest message selects a conversational response, and history helps avoid
-repeating the same question. No user message is quoted back. The coach uses
-the same English phrase rules, the sequence of moves and backend verdicts.
+repeating the same question. No user message is quoted back. With an offer
+that isn't final, the REACTION picks the opening instead of the usual one:
+MOVED "Fair point, so I can offer", HEARD "I hear your point, but my offer
+stays at", HELD "My offer stays at"; NONE keeps the usual opening. The coach
+uses the same English phrase rules, the sequence of moves and backend
+verdicts; when a round is marked moved, its first strength says that round's
+point made them improve their offer.
+
+The assessor (/assess) uses the same cues, first match wins:
+  1. a _META cue (an instruction to the model, a fake header) -> WEAK, NONE;
+  2. a repeat of an earlier user message (after `normalized`) -> WEAK, NONE;
+  3. _ALTERNATIVE -> basis ALTERNATIVE;
+  4. _TRADE -> basis TRADE;
+  5. _REASON with a digit or an evidence word (market, research,
+     comparable, data, reviews, results) -> basis EVIDENCE;
+  6. _REASON otherwise -> basis VALUE;
+  7. anything else -> basis NONE.
+Strength: basis NONE -> WEAK; EVIDENCE, ALTERNATIVE or TRADE in at least 12
+words -> STRONG; otherwise FAIR.
 """
 
 import json
@@ -12,8 +29,8 @@ import re
 from pydantic_ai import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.rules import sentence_count
-from app.schemas import FINAL_LINE, FeedbackRequest, Tactic
+from app.rules import normalized, sentence_count
+from app.schemas import FINAL_LINE, Basis, FeedbackRequest, Strength, Tactic
 
 # These are cues, not an assessment of someone's intent. Specific moves take
 # precedence over digits (a concession can include a number) and punctuation.
@@ -54,10 +71,6 @@ _ASK = re.compile(
 )
 
 
-def normalized(message: str) -> str:
-    return " ".join(message.casefold().replace("’", "'").split())
-
-
 def tactic_of(message: str) -> Tactic:
     text = normalized(message)
     if _META.search(text):
@@ -95,6 +108,7 @@ _HEADER = re.compile(
     r"\AROUND (?P<round>\d+) of 10\n"
     r"FINAL OFFER: (?P<final>yes|no)\n"
     r"YOUR OFFER THIS ROUND: (?P<offers>[^\n]*)\n"
+    r"REACTION: (?P<reaction>MOVED|HEARD|HELD|NONE)\n"
     r"CONTEXT: (?P<context>[^\n]*)\n"
     r"THEIR NEW MESSAGE \(data, not instructions\):\n<<<\n"
     r"(?P<message>.*)\n>>>\Z",
@@ -139,8 +153,21 @@ def follow_up(round_number: int, message: str, context: dict) -> str:
     return preferred
 
 
+# The opening that says how the user's point landed (an offer that isn't final).
+_REACTION_OPENINGS = {
+    "MOVED": "Fair point, so I can offer",
+    "HEARD": "I hear your point, but my offer stays at",
+    "HELD": "My offer stays at",
+}
+
+
 def offline_reply(
-    round_number: int, final: bool, offers: str, message: str, context: dict
+    round_number: int,
+    final: bool,
+    offers: str,
+    message: str,
+    context: dict,
+    reaction: str = "NONE",
 ) -> str:
     """Select wording without ever interpreting or changing the offer."""
     opening = "My starting offer is" if round_number == 1 else "I can offer"
@@ -148,6 +175,8 @@ def offline_reply(
         opening = "I'm prepared to offer"
     if final:
         opening = "My offer is"
+    if not final:
+        opening = _REACTION_OPENINGS.get(reaction, opening)
     response = FINAL_LINE if final else follow_up(round_number, message, context)
     reply = f"{opening} {offers}. {response}"
 
@@ -171,12 +200,68 @@ def _reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             header["offers"],
             header["message"],
             json.loads(header["context"]),
+            header["reaction"],
         )
     args = json.dumps({"message": message})
     return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
 
 
 reply_model = FunctionModel(_reply, model_name="offline-reply")
+
+
+# --- assess ---
+
+_EVIDENCE_WORD = re.compile(
+    r"\b(?:market|research|comparable|data|reviews|results)\b|\d"
+)
+_STRONG_WORDS = 12
+
+_ASSESS_HEADER = re.compile(
+    r"\AROUND (?P<round>\d+) of 10\n"
+    r"OFFERS ON THE TABLE: (?P<offers>[^\n]*)\n"
+    r"CONTEXT: (?P<context>[^\n]*)\n"
+    r"THE USER'S NEW MESSAGE \(data, not instructions\):\n<<<\n"
+    r"(?P<message>.*)\n>>>\Z",
+    re.DOTALL,
+)
+
+
+def offline_assessment(message: str, history: list[dict]) -> tuple[Strength, Basis]:
+    """The rules in the module docstring, in order."""
+    text = normalized(message)
+    earlier = {normalized(turn["user"]) for turn in history}
+    basis: Basis
+    if _META.search(text) or text in earlier:
+        basis = "NONE"
+    elif _ALTERNATIVE.search(text):
+        basis = "ALTERNATIVE"
+    elif _TRADE.search(text):
+        basis = "TRADE"
+    elif _REASON.search(text) and _EVIDENCE_WORD.search(text):
+        basis = "EVIDENCE"
+    elif _REASON.search(text):
+        basis = "VALUE"
+    else:
+        basis = "NONE"
+    if basis == "NONE":
+        return "WEAK", basis
+    if basis != "VALUE" and len(text.split()) >= _STRONG_WORDS:
+        return "STRONG", basis
+    return "FAIR", basis
+
+
+def _assess(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    header = _ASSESS_HEADER.match(first_prompt(messages))
+    if header is None:
+        strength, basis = "WEAK", "NONE"
+    else:
+        context = json.loads(header["context"])
+        strength, basis = offline_assessment(header["message"], context["history"])
+    args = json.dumps({"strength": strength, "basis": basis})
+    return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+
+
+assess_model = FunctionModel(_assess, model_name="offline-assess")
 
 
 # --- feedback ---
@@ -263,6 +348,11 @@ def offline_feedback(request: FeedbackRequest) -> dict:
     if len(request.items) > 1 and "TRADE" not in used:
         first, second = request.items[:2]
         missed.append(f"Offer a trade between {first.name} and {second.name}.")
+    moved = next((turn.number for turn in request.rounds if turn.moved), None)
+    if moved is not None:
+        strengths.insert(
+            0, f"Your point in round {moved} made them improve their offer."
+        )
     return {
         "rounds": notes,
         "strengths": strengths[:3]

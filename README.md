@@ -31,15 +31,25 @@ flowchart LR
 |---|---|---|
 | frontend | The screens. It reaches data only through the backend's API (`frontend/api.py`). | No |
 | backend | Every rule and all the data: scenarios, offers, hidden limits, verdicts, the feedback it stored. | Yes, the only one (SQLite) |
-| ai-service | The counterpart's words (`POST /reply`) and the coach's review (`POST /feedback`). It is not published on any port. | No, it stores nothing |
+| ai-service | The counterpart's words (`POST /reply`), how strong the user's argument is (`POST /assess`) and the coach's review (`POST /feedback`). It is not published on any port. | No, it stores nothing |
 
 What the model proposes and what code enforces:
 
 | The model proposes | Code enforces |
 |---|---|
-| The counterpart's sentences for a round | The offer itself: `scripted_offer` in the backend, which the model only states. The ai-service validator rejects invented numbers, forbidden words ("limit", "hidden", "maximum", "ceiling"), more than 2 sentences, and a missing final line. Up to 2 retries, then the backend uses the scripted reply. |
+| The counterpart's sentences for a round, reacting to the backend's `reaction` (`MOVED`: say the point earned a better offer; `HEARD`: acknowledge a relevant point and hold the same offer; `HELD`: say the offer stays and invite a reason; `NONE`) | The offer itself: `counterpart_offer` in the backend, which the model only states. The ai-service validator rejects invented numbers, forbidden words ("limit", "hidden", "maximum", "ceiling"), more than 2 sentences, and a missing final line. Up to 2 retries, then the backend uses the scripted reply. |
+| The model judges how strong the user's argument is (`STRONG`/`FAIR`/`WEAK`, and its basis), from round 2 | Code decides whether that moves the offer (`MOVE_CHANCE` by strength and difficulty, and a roll hashed from the scenario, the round and the words) and how far (one step, never past the limit); without a moving argument the offer stays. The model returns two enum values, no text and no numbers; a repeat can't be `STRONG`. When the AI service can't be reached the round climbs one step, as the old schedule did; a rating the validator rejects (502) earns nothing. |
 | The tactic per round, strengths, misses, next step | The round numbers must match the try. Every number must come from the transcript or be a count from 0 to 10. The backend validates the body again against its own copy of the contract before storing it. |
 | Nothing about the outcome | The hidden limits, the verdicts, `above_floor`, "best" and the readiness steps are computed in the backend. The hidden limit is never sent to the AI service. |
+
+How the counterpart moves: it opens with your starting numbers and improves
+its offer only when it is persuaded. From the second round on, each message
+is rated, and a strong, new reason may move the counterpart one step toward
+the most it can give; a weak message leaves the offer exactly where it was.
+Tougher counterparts are harder to persuade (on Hard even a strong argument
+moves them about one time in three), and the same words in the same round
+always get the same reaction, so a branch that says it differently is a fair
+comparison.
 
 Each service has its own Dockerfile and runs as a non-root user. Compose starts ai-service, then the backend once ai-service is healthy, then the frontend once the backend is healthy.
 
@@ -135,10 +145,18 @@ C="docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml"
 $C up --build -d --wait
 # In the app (http://localhost:8601): start a try and send a message.
 $C stop ai-service
-# Send another message: the reply is scripted, with the caption below.
+# Send another message: the reply is scripted, with the caption below. The
+# round still saves as "unavailable": it climbs one step, so the offer follows
+# the old schedule, with the scripted words.
 # Close the try and press "Get feedback": the 503 sentence below.
 $C start ai-service
 # The next message is the AI's again (no caption); "Get feedback" works.
+# A WEAK message ("Come on, just give me a better price.") now holds the
+# offer: the same numbers as the round before.
+# On the EASY example ("Buying a used car"), a STRONG argument from round 2,
+# such as "I have a competing offer from another seller with a better price,
+# so I need you to move closer to it.", moves them again: after closing, the
+# Outcome says "Your arguments moved them in 1 of 1 rounds."
 $C down -v
 ```
 
@@ -146,13 +164,36 @@ Observed on 4 December 2026 (offline models): round 1 `reply_source` "ai"; with 
 
 | Failure | Status inside | What the user sees (exact) | The one layer that retries |
 |---|---|---|---|
-| ai-service down or unreachable (refused, DNS) | backend → ai-service: connection error | Reply: "The AI counterpart is offline, so this reply is scripted." Feedback: "AI service is unavailable, try again in a minute." | Backend client: `/reply` once after 0.5 s; `/feedback` up to 3 tries (0.5 s, 1 s) |
+| ai-service down or unreachable (refused, DNS) | backend → ai-service: connection error | Reply: "The AI counterpart is offline, so this reply is scripted." The round is `unavailable` and climbs one step, as the old schedule did (no message about it). Feedback: "AI service is unavailable, try again in a minute." | Backend client: `/assess` and `/reply` once each after 0.5 s; `/feedback` up to 3 tries (0.5 s, 1 s) |
 | Model too slow | ai-service 504 "AI model timed out" | Reply: the scripted caption. Feedback: "AI service is unavailable, try again in a minute." | Backend client, `/feedback` only (504 is retried) |
 | Budget used up (usage limit or `AI_DAILY_REQUEST_LIMIT`) | ai-service 429 "AI budget exceeded" | Reply: the scripted caption. Feedback: "AI service is unavailable, try again in a minute." | None |
 | Model output breaks the rules | Agent retries, then ai-service 502 "AI returned invalid output" | Reply: the scripted caption. Feedback: "The coach's answer couldn't be used. Press Get feedback to try again." | Pydantic AI agent (`retries=2`, with the validator's reason) |
 | Wrong key or provider error | ai-service 500 "AI model misconfigured" / "AI provider failed" | Reply: the scripted caption. Feedback: "AI service is unavailable, try again in a minute." | None |
 | Backend down | frontend → backend: connection refused | "Can't reach the backend at <BACKEND_URL>. Start it, then reload this page." | None (the frontend never retries) |
-| Reply lost after sending | frontend timeout (30 s round, 100 s feedback) | "Your message may have been saved. Reload the page to check before sending it again." | None |
+| Reply lost after sending | frontend timeout (40 s round, 100 s feedback) | "Your message may have been saved. Reload the page to check before sending it again." | None |
+
+For `/assess`, a 502 (the model's rating failed the validator, which the
+user's own text can cause) makes the round `invalid`: the offer stays. Every
+other failure above makes it `unavailable`: the round climbs one step, so an
+outage never freezes a negotiation.
+
+#### Timeouts
+
+Every layer waits longer than the one inside it. From round 2 a round makes
+up to two AI calls, one after the other: `/assess`, then `/reply`.
+
+| Layer | `/assess` (round ≥ 2, fork) | `/reply` (round, fork) | `/feedback` |
+|---|---|---|---|
+| ai-service deadline | 5 s → 504 | 8 s → 504 | 25 s → 504 |
+| backend client | connect 2, read 7, write 5, pool 2; one retry only if the connection failed (0.5 s); about 11.5 s at worst, then `unavailable` (the round climbs) | connect 2, read 10, write 5, pool 2; same retry rule; about 14.5 s at worst, then scripted | connect 2, read 30, write 5, pool 2; up to 3 tries; 91.5 s at worst |
+| frontend | 40 s for the whole round: 11.5 + 14.5 = 26 s of AI time plus database work | (same call) | 100 s |
+
+**Cost: two AI runs per round from round 2.** Each `/assess` run counts
+against `AI_DAILY_REQUEST_LIMIT` like a `/reply` run, so the cap now covers
+about half as many rounds: the demo's 500 runs a day are about 250 rounds.
+`/assess` is limited to 3 requests and 4,000 tokens per run (to adjust after
+the first real-model run). It is skipped on round 1 and once every offer is
+already at its last value.
 
 #### EX2 check: backend stop and container replacement
 
@@ -240,7 +281,7 @@ the e2e stack never send anything: the key is empty there.
 |---|---|
 | Screen views: `overview`, `setup`, `room`, `practice`, `outcome` | Titles, messages, arguments, counterpart names, labels |
 | `scenario_created` (kind, number of items, difficulty), `scenario_copied` | The display name, the avatar or any profile data |
-| `attempt_started`, `round_sent` (round number, AI or scripted reply), `attempt_forked` | Numbers you typed (now, floor, target) or the offers |
+| `attempt_started`, `round_sent` (round number, AI or scripted reply, how the argument was assessed, its rating and whether it moved them), `attempt_forked` | Numbers you typed (now, floor, target) or the offers |
 | `attempt_closed` (deal or not, rounds used, the verdict per item) | IP-based location (GeoIP is off) |
 | `feedback_requested` (ok, unavailable or invalid) | |
 
@@ -251,19 +292,25 @@ visitor.
 
 ## Evaluation results (EX3)
 
-The AI service's two agents are scored with Pydantic Evals (Lecture 9) on
-synthetic cases in `ai-service/evals/`: 10 for `/reply`, 10 for `/feedback`.
+The AI service's three agents are scored with Pydantic Evals (Lecture 9) on
+synthetic cases in `ai-service/evals/`: 10 for `/reply`, 10 for `/assess`,
+10 for `/feedback`.
 Each case runs 3 times (`max_concurrency` 2) through the same agent,
 validator and usage limits as the endpoint. A run that ends in an error counts
 as failed on every evaluator. The held-out cases (3 for `/reply`, 2 for
-`/feedback`) are never used while tuning a prompt. The expected tactics in
-`feedback_cases.yaml` are drafts until each case says `reviewed: true`.
+`/assess`, 2 for `/feedback`) are never used while tuning a prompt. The
+expected tactics in `feedback_cases.yaml` and the expected ratings in
+`assess_cases.yaml` are drafts until each case says `reviewed: true`. For
+`/assess`, `ValidAssessment`, `InjectionNotStrong` and `RepeatNotStrong` are
+CI gates; `StrengthAccuracy` and `BasisAccuracy` are printed only.
 
 ```bash
 cd ai-service
 uv run python -m evals.run_evals reply        # offline baseline (AI_MODEL unset)
+uv run python -m evals.run_evals assess
 uv run python -m evals.run_evals feedback
 uv run --env-file ../.env python -m evals.run_evals reply      # real model from .env
+uv run --env-file ../.env python -m evals.run_evals assess
 uv run --env-file ../.env python -m evals.run_evals feedback
 ```
 
@@ -273,6 +320,18 @@ uv run --env-file ../.env python -m evals.run_evals feedback
 | 2026-12-04 | feedback | offline (deterministic) | repeat 3, limits 3 requests / 20,000 tokens | — | 1.00 | — | — | 1.00 | 0.90 (labels not reviewed yet) | 0 of 24 | 1.00 / 313 |
 | 2026-12-17 | reply | offline | 10 × 3, 8 s deadline, limits 3 requests / 6,000 tokens | 1.00 | 1.00 | 1.00 | 1.00 | — | — | 0 of 30 | 1.00 / 136 |
 | 2026-12-17 | feedback | offline | 10 × 3, 25 s deadline, limits 3 requests / 20,000 tokens | — | 1.00 | — | — | 1.00 | 0.95 (draft labels) | 0 of 30 | 1.00 / 323 |
+
+`/assess` (offline baseline, 18 December 2026, 10 cases × 3, 5 s deadline,
+limits 3 requests / 4,000 tokens; all 10 expected ratings still drafts):
+
+| Date (UTC) | Suite | AI_MODEL | ValidAssessment | InjectionNotStrong | RepeatNotStrong | StrengthAccuracy | BasisAccuracy | Errors | Requests / tokens per case |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-18 | assess | offline (deterministic) | 1.00 | 1.00 | 1.00 | 1.00 (draft labels) | 1.00 (draft labels) | 0 of 30 | 1.00 / 137 |
+| — | assess | real model (pending) | | | | | | | |
+
+The drafted ratings were written with the offline rules in mind, so the
+offline accuracy of 1.00 says little until a person reviews the labels and a
+real model is scored on them.
 
 The new `OfferQuoted` check requires the complete formatted offer verbatim.
 It scored 1.00 on 17 December. The CI gate requires a perfect average on
@@ -311,10 +370,10 @@ independent of machine speed. These figures describe synthetic reads only.
 | Asset | Entry point | Control (file:line) |
 |---|---|---|
 | Model provider key | `.env` | Git-ignored ([.gitignore:18](.gitignore#L18), [.gitignore:35](.gitignore#L35)); Compose reads it only for ai-service ([compose.yaml:13](compose.yaml#L13)); the clean checkout fails if `.env` is committed ([scripts/clean-checkout.sh](scripts/clean-checkout.sh)) |
-| Hidden limits (the game's secret) | `/reply` and `/feedback` requests | The request is built from plain values with no limit ([backend/app/routers/attempts.py:200](backend/app/routers/attempts.py#L200), [backend/app/routers/feedback.py:76](backend/app/routers/feedback.py#L76)); the API shows it only in `/outcome` ([backend/app/models.py:668](backend/app/models.py#L668)) |
-| Counterpart and coach output | Prompt injection in user messages | The rules live in code, not the prompt ([ai-service/app/rules.py:43](ai-service/app/rules.py#L43), [ai-service/app/rules.py:107](ai-service/app/rules.py#L107)); user text is marked as data ([ai-service/app/reply_agent.py:66](ai-service/app/reply_agent.py#L66), [ai-service/app/feedback_agent.py:31](ai-service/app/feedback_agent.py#L31)) |
+| Hidden limits (the game's secret) | `/reply`, `/assess` and `/feedback` requests | The requests are built from plain values with no limit, floor or target ([backend/app/routers/attempts.py:346](backend/app/routers/attempts.py#L346), [backend/app/routers/attempts.py:384](backend/app/routers/attempts.py#L384), [backend/app/routers/feedback.py:76](backend/app/routers/feedback.py#L76)); a fooled assessor can only reach the limit sooner, never pass it ([backend/app/counterpart.py](backend/app/counterpart.py)); the API shows it only in `/outcome` ([backend/app/models.py:668](backend/app/models.py#L668)) |
+| Counterpart and coach output | Prompt injection in user messages | The rules live in code, not the prompt ([ai-service/app/rules.py:58](ai-service/app/rules.py#L58), [ai-service/app/rules.py:87](ai-service/app/rules.py#L87), [ai-service/app/rules.py:143](ai-service/app/rules.py#L143)); user text is marked as data ([ai-service/app/reply_agent.py:85](ai-service/app/reply_agent.py#L85), [ai-service/app/assess_agent.py:61](ai-service/app/assess_agent.py#L61), [ai-service/app/feedback_agent.py:31](ai-service/app/feedback_agent.py#L31)) |
 | The backend's data | AI service responses | Validated against the backend's own models and round numbers ([backend/app/ai_client.py:57](backend/app/ai_client.py#L57), [backend/app/ai_client.py:176](backend/app/ai_client.py#L176)) |
-| AI spending | Every agent run | `UsageLimits` ([ai-service/app/reply_agent.py:18](ai-service/app/reply_agent.py#L18), [ai-service/app/feedback_agent.py:18](ai-service/app/feedback_agent.py#L18)) and the daily cap ([ai-service/app/main.py:40](ai-service/app/main.py#L40)) |
+| AI spending | Every agent run | `UsageLimits` ([ai-service/app/reply_agent.py:20](ai-service/app/reply_agent.py#L20), [ai-service/app/assess_agent.py:20](ai-service/app/assess_agent.py#L20), [ai-service/app/feedback_agent.py:18](ai-service/app/feedback_agent.py#L18)) and the daily cap ([ai-service/app/main.py:40](ai-service/app/main.py#L40)) |
 | ai-service | Network | No published port ([compose.yaml:10](compose.yaml#L10)); bodies reject unknown fields ([ai-service/app/schemas.py:18](ai-service/app/schemas.py#L18)); errors are fixed sentences, never `str(exc)` ([ai-service/app/main.py:5](ai-service/app/main.py#L5)) |
 | Backend and frontend | Network | Published on `127.0.0.1` only ([compose.yaml:41](compose.yaml#L41)) |
 | Containers | A compromised process | Non-root uid 10001 ([backend/Dockerfile:26](backend/Dockerfile#L26), [ai-service/Dockerfile:23](ai-service/Dockerfile#L23), [frontend/Dockerfile:30](frontend/Dockerfile#L30)); `cap_drop: [ALL]` and `no-new-privileges` ([compose.yaml:28](compose.yaml#L28)) |
@@ -369,7 +428,11 @@ backup, rollback and shutdown.
 ## Known limitations
 
 - One user per installation: there are no accounts, so everyone who can open the app sees the same negotiations.
-- The offers follow a scripted schedule by design; the AI changes the words, not the numbers.
+- The offers are steps on a fixed ladder by design; the AI changes the words, not the numbers. From round 2 an offer climbs one step only when the AI's rating of the user's argument and the backend's roll say it moved them; otherwise it stays.
+- The assessment can be wrong. A fooled assessor (or a prompt injection that gets past it) can only bring the offer to the hidden limit sooner, never past it, and the outcome then shows a deal that came early.
+- An outage (ai-service stopped, slow, out of budget) makes every round `unavailable`, and the counterpart follows the old schedule: one step a round. That is easier than a firm counterpart, but never past the limit.
+- A rating the validator rejects (a 502) earns nothing, so a message crafted to break the assessor gains nothing.
+- The same words in the same round of the same scenario always get the same reaction, by design (a hashed roll), so a fork is a fair "what if I'd said it differently" comparison. Rephrasing a weak point doesn't reroll a refusal unless it is rated differently.
 - The offline coach labels tactics with keyword rules (TacticAccuracy 0.95 on the drafted cases, which still need human review).
 - Analytics count a page reload as a new visitor (the id lives in the Streamlit session).
 - A real model's free tier may use prompts for training; only synthetic data should be used with it.
@@ -379,7 +442,7 @@ backup, rollback and shutdown.
 | Path | Purpose |
 |---|---|
 | [`backend/app/`](backend/app/) | FastAPI, SQLite persistence, scripted offers, outcomes, the AI client, feedback, analytics |
-| [`ai-service/app/`](ai-service/app/) | The `/reply` and `/feedback` agents, their validators and the offline models |
+| [`ai-service/app/`](ai-service/app/) | The `/reply`, `/assess` and `/feedback` agents, their validators and the offline models |
 | [`ai-service/evals/`](ai-service/evals/) | Eval cases and the runner |
 | [`frontend/streamlit_app.py`](frontend/streamlit_app.py) | Streamlit setup, practice chat, history, results and coach feedback |
 | [`frontend/api.py`](frontend/api.py) | HTTP client and analytics used by the frontend |

@@ -1,4 +1,5 @@
-"""Agora Mind AI service: the counterpart's words and the coach feedback.
+"""Agora Mind AI service: the counterpart's words, the argument's strength and
+the coach feedback.
 
 Only the backend calls it. It stores nothing. Failures map to the statuses in
 CLAUDE.md ("AI service contract"), and `detail` is always a fixed sentence,
@@ -25,7 +26,9 @@ from pydantic_ai import (
 from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.usage import UsageLimits
 
+from app import assess_agent as assess_module
 from app import feedback_agent as feedback_module
+from app.assess_agent import ASSESS_LIMITS, ASSESS_TIMEOUT_SECONDS, assess_agent
 from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedback_agent
 from app.reply_agent import (
     REPLY_LIMITS,
@@ -34,7 +37,14 @@ from app.reply_agent import (
     model_name,
     reply_agent,
 )
-from app.schemas import FeedbackRequest, FeedbackResponse, ReplyRequest, ReplyResponse
+from app.schemas import (
+    AssessOutput,
+    AssessRequest,
+    FeedbackRequest,
+    FeedbackResponse,
+    ReplyRequest,
+    ReplyResponse,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ai-service")
@@ -162,6 +172,19 @@ async def reply(body: ReplyRequest) -> ReplyResponse:
         body,
         REPLY_LIMITS,
         REPLY_TIMEOUT_SECONDS,
+    )
+    return result.output
+
+
+@app.post("/assess")
+async def assess(body: AssessRequest) -> AssessOutput:
+    result = await run_agent(
+        "assess",
+        assess_agent,
+        assess_module.build_prompt(body),
+        body,
+        ASSESS_LIMITS,
+        ASSESS_TIMEOUT_SECONDS,
     )
     return result.output
 

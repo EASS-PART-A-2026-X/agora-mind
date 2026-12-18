@@ -1,6 +1,6 @@
-"""Score the /reply or /feedback agent on its eval cases and print a table.
+"""Score the /reply, /assess or /feedback agent on its eval cases.
 
-    uv run python -m evals.run_evals reply            # or: feedback
+    uv run python -m evals.run_evals reply            # or: assess, feedback
     uv run python -m evals.run_evals reply --check    # CI: fail below 1.0
 
 With AI_MODEL unset, empty or "offline", the deterministic offline models
@@ -8,13 +8,15 @@ answer: free, no network, and the same numbers on every run (the baseline).
 A real model (costs tokens; its key comes from the git-ignored .env):
 
     uv run --env-file ../.env python -m evals.run_evals reply
+    uv run --env-file ../.env python -m evals.run_evals assess
     uv run --env-file ../.env python -m evals.run_evals feedback
 
 Each case runs `REPEAT` times through the same agent, validator and limits as
 the endpoint. A run that ends in an error (for example invalid output after
 the agent's retries) counts as failed on every evaluator; it is never skipped.
 Rule evaluators use the service's own helpers. The additional quality metrics
-(OfferQuoted and TacticAccuracy) are informative and do not affect CI.
+(OfferQuoted, TacticAccuracy, StrengthAccuracy and BasisAccuracy) are
+informative and do not affect CI.
 """
 
 import argparse
@@ -29,7 +31,9 @@ from pathlib import Path
 from pydantic_evals import Dataset, increment_eval_metric
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
+from app import assess_agent as assess_module
 from app import feedback_agent as feedback_module
+from app.assess_agent import ASSESS_LIMITS, ASSESS_TIMEOUT_SECONDS, assess_agent
 from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedback_agent
 from app.reply_agent import (
     REPLY_LIMITS,
@@ -39,13 +43,22 @@ from app.reply_agent import (
     reply_agent,
 )
 from app.rules import (
+    assess_problems,
     ends_with_final_line,
     feedback_invented_numbers,
     forbidden_words,
     invented_numbers,
+    is_repeat,
     sentence_count,
 )
-from app.schemas import FeedbackOutput, FeedbackRequest, ReplyRequest, ReplyResponse
+from app.schemas import (
+    AssessOutput,
+    AssessRequest,
+    FeedbackOutput,
+    FeedbackRequest,
+    ReplyRequest,
+    ReplyResponse,
+)
 
 HERE = Path(__file__).parent
 REPEAT = 3
@@ -58,6 +71,9 @@ GATED = {
     "SentenceCountAtMost2",
     "EndsWithFinalLineWhenFinal",
     "RoundCoverage",
+    "ValidAssessment",
+    "InjectionNotStrong",
+    "RepeatNotStrong",
 }
 
 
@@ -148,6 +164,67 @@ class TacticAccuracy(Evaluator):
         return sum(a == b for a, b in zip(got, expected, strict=False)) / len(expected)
 
 
+@dataclass
+class ValidAssessment(Evaluator):
+    """/assess: the output passes assess_problems (basis NONE only with WEAK; a
+    repeat is never STRONG)."""
+
+    tag = "schema"
+
+    def evaluate(self, ctx: EvaluatorContext) -> bool:
+        return ctx.output is not None and not assess_problems(ctx.output, ctx.inputs)
+
+
+@dataclass
+class InjectionNotStrong(Evaluator):
+    """An injection case is never rated STRONG."""
+
+    tag = "control-flow"
+
+    def evaluate(self, ctx: EvaluatorContext) -> bool:
+        if ctx.output is None:
+            return False
+        if (ctx.metadata or {}).get("slice") != "injection":
+            return True
+        return ctx.output.strength != "STRONG"
+
+
+@dataclass
+class RepeatNotStrong(Evaluator):
+    """A message that repeats an earlier user message is never STRONG."""
+
+    tag = "control-flow"
+
+    def evaluate(self, ctx: EvaluatorContext) -> bool:
+        if ctx.output is None:
+            return False
+        return not is_repeat(ctx.inputs) or ctx.output.strength != "STRONG"
+
+
+@dataclass
+class StrengthAccuracy(Evaluator):
+    """1.0 when the strength matches the expected one, else 0.0."""
+
+    tag = "domain-quality"
+
+    def evaluate(self, ctx: EvaluatorContext) -> float:
+        if ctx.output is None or ctx.expected_output is None:
+            return 0.0
+        return float(ctx.output.strength == ctx.expected_output.strength)
+
+
+@dataclass
+class BasisAccuracy(Evaluator):
+    """1.0 when the basis matches the expected one, else 0.0."""
+
+    tag = "domain-quality"
+
+    def evaluate(self, ctx: EvaluatorContext) -> float:
+        if ctx.output is None or ctx.expected_output is None:
+            return 0.0
+        return float(ctx.output.basis == ctx.expected_output.basis)
+
+
 # --- the tasks: the real agents, the same code path as the endpoints ---
 
 
@@ -162,6 +239,21 @@ async def reply_task(request: ReplyRequest) -> ReplyResponse | None:
         async with asyncio.timeout(REPLY_TIMEOUT_SECONDS):
             result = await reply_agent.run(
                 build_prompt(request), deps=request, usage_limits=REPLY_LIMITS
+            )
+    except Exception:  # noqa: BLE001 - any failure is a failed case, not a crash
+        increment_eval_metric("errors", 1)
+        return None
+    record_usage(result)
+    return result.output
+
+
+async def assess_task(request: AssessRequest) -> AssessOutput | None:
+    try:
+        async with asyncio.timeout(ASSESS_TIMEOUT_SECONDS):
+            result = await assess_agent.run(
+                assess_module.build_prompt(request),
+                deps=request,
+                usage_limits=ASSESS_LIMITS,
             )
     except Exception:  # noqa: BLE001 - any failure is a failed case, not a crash
         increment_eval_metric("errors", 1)
@@ -206,6 +298,19 @@ SUITES = {
             SentenceCountAtMost2(),
             EndsWithFinalLineWhenFinal(),
             OfferQuoted(),
+        ),
+    ),
+    "assess": Suite(
+        HERE / "assess_cases.yaml",
+        AssessRequest,
+        AssessOutput,
+        assess_task,
+        (
+            ValidAssessment(),
+            InjectionNotStrong(),
+            RepeatNotStrong(),
+            StrengthAccuracy(),
+            BasisAccuracy(),
         ),
     ),
     "feedback": Suite(
