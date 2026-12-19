@@ -6,7 +6,7 @@ parent stays exactly as it was.
 
 Every round stores the user's message, the counterpart's reply and its offer for
 each item. The offers come from app.counterpart: a ladder of steps. Round 1
-offers the start values; from round 2 a round climbs one step only when the
+offers the start values; from round 2 a round climbs one or two steps when the
 argument moved the counterpart, or when AI_SERVICE_URL is empty (then the old
 schedule holds); otherwise it repeats the previous offers. The AI service's
 /assess rates the argument; the backend alone decides (MOVE_CHANCE and a
@@ -249,6 +249,7 @@ class PlannedRound:
     assessment: Assessment
     argument_strength: Strength | None
     argument_moved: bool
+    concession_steps: int
     scripted_reply: str
     reply_request: dict[str, Any]  # the /reply body: never a hidden limit
 
@@ -307,7 +308,11 @@ def _read_round_inputs(
         ],
         # Round 1 never climbs, even a row older code saved with the SQL default.
         earlier_steps=sum(
-            climbed(r.assessment, r.argument_moved) for r in earlier if r.number > 1
+            r.concession_steps
+            if r.concession_steps is not None
+            else int(climbed(r.assessment, r.argument_moved))
+            for r in earlier
+            if r.number > 1
         ),
         previous_offers_text=previous_offers_text,
     )
@@ -370,7 +375,10 @@ def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
         inputs.difficulty,
         move_roll(inputs.scenario_id, inputs.number, inputs.user_message),
     )
-    steps = inputs.earlier_steps + climbed(assessment, moved)
+    earned = (
+        2 if moved and strength is Strength.STRONG else int(climbed(assessment, moved))
+    )
+    steps = inputs.earlier_steps + earned
     offers = _offers_at(inputs, steps)
     offers_text = format_offers([(i.name, i.unit, v, i.unit_label) for i, v in offers])
     final = all(value == item.hidden_limit for item, value in offers)
@@ -404,6 +412,7 @@ def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
         assessment=assessment,
         argument_strength=strength,
         argument_moved=moved,
+        concession_steps=earned,
         scripted_reply=scripted,
         reply_request=request,
     )
@@ -434,6 +443,7 @@ def _write_round(
         assessment=planned.assessment,
         argument_strength=planned.argument_strength,
         argument_moved=planned.argument_moved,
+        concession_steps=planned.concession_steps,
     )
     db.add(new_round)
     db.flush()  # assigns new_round.id inside the same transaction
@@ -608,6 +618,7 @@ def fork_attempt(
                 assessment=r.assessment,
                 argument_strength=r.argument_strength,
                 argument_moved=r.argument_moved,
+                concession_steps=r.concession_steps,
             ),
             [(o.item_id, o.value) for o, _ in parent_offers[r.id]],
         )

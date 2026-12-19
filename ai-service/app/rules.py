@@ -34,6 +34,14 @@ def normalized(message: str) -> str:
     return " ".join(message.casefold().replace("’", "'").split())
 
 
+def brief_answer(message: str) -> str:
+    """An acknowledgement on its own cannot justify changing the terms."""
+    answer = normalized(message).strip(" .?!,")
+    if answer in {"yes", "yeah", "yep", "ok", "okay", "no", "nope"}:
+        return answer
+    return ""
+
+
 def forbidden_words(text: str, offers_text: str) -> list[str]:
     """Forbidden words in `text`, except those `offers_text` also uses.
 
@@ -89,6 +97,11 @@ def assess_problems(output: AssessOutput, request: AssessRequest) -> list[str]:
     problems = []
     if output.basis == "NONE" and output.strength != "WEAK":
         problems.append("A message with basis NONE gives no reason, so it is WEAK.")
+    if brief_answer(request.user_message) or len(request.user_message.strip()) == 1:
+        if output.strength != "WEAK" or output.basis != "NONE":
+            problems.append(
+                "This message offers no argument. Rate it WEAK with basis NONE."
+            )
     if output.strength == "STRONG" and is_repeat(request):
         problems.append(
             "This message repeats an earlier one word for word, so it can't be STRONG."

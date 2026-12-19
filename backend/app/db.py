@@ -77,6 +77,7 @@ ADDED_COLUMNS: list[tuple[str, str, str, str | None]] = [
     ),
     ("rounds", "argument_strength", "VARCHAR(6)", None),
     ("rounds", "argument_moved", "BOOLEAN NOT NULL DEFAULT 0", None),
+    ("rounds", "concession_steps", "INTEGER", None),
 ]
 
 

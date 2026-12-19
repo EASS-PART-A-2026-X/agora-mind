@@ -572,6 +572,32 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 :is(.st-key-label-room,.st-key-label-outcome) p { color:var(--clay); }
 [class*="st-key-feedback-"] { background:var(--paper); border-radius:22px; border-top:4px solid var(--sea); }
 .st-key-box-reflection { border-left:5px solid var(--sea); }
+.st-key-coach-next {
+  border-inline-start: 3px solid var(--sea);
+  background: color-mix(in srgb, var(--sea) 8%, transparent);
+  border-radius: 0 12px 12px 0;
+  padding: .85rem 1rem;
+  gap: .25rem;
+}
+[class*="st-key-coach-round-"] {
+  border-block-end: 1px solid var(--rule);
+  padding-block: .5rem .85rem;
+  gap: .3rem;
+}
+[class*="st-key-result-terms-"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: .5rem;
+}
+[class*="st-key-term-value-"] {
+  border-top: 2px solid var(--rule);
+  padding-block: .5rem;
+  gap: .12rem;
+}
+[class*="st-key-term-value-"] [data-testid="stMarkdownContainer"] > p {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .st-key-dialogue-heading [data-testid="stColumn"] { gap: .2rem; }
 .st-key-round-clock, .st-key-round-clock-late { gap: .55rem; }
 .st-key-practice-workspace .st-key-track { gap:.55rem; }

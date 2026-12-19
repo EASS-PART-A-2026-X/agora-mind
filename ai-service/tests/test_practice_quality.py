@@ -7,6 +7,7 @@ from pydantic_ai import ModelResponse, NativeOutput, TextPart, UserError, models
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 
+from app.assess_agent import assess_agent
 from app.offline import tactic_of
 from app.reply_agent import reply_agent, structured_output
 from app.schemas import FINAL_LINE, FeedbackOutput, ReplyResponse
@@ -53,6 +54,67 @@ def test_no_repeated_questions_within_a_short_exchange(client):
         answers.add(answer.split(". ")[-1])
         history.append({"user": message, "counterpart": answer})
     assert len(answers) == 4
+
+
+def test_leave_conversation_distinguishes_reasons_from_short_replies(client):
+    history = []
+    messages = [
+        ("i have a wedding soon so i need all week vacation", None, "wedding"),
+        ("i dont take sick days and barely use vacations", "FAIR", "coverage"),
+        ("h", "WEAK", "say a little more"),
+        ("no", "WEAK", "doesn't work"),
+        ("yes", "WEAK", "did you mean"),
+        ("yes", "WEAK", None),
+        (
+            "I can cover the weekend in exchange for the time off I need.",
+            "STRONG",
+            "handover",
+        ),
+    ]
+    terms = "Days off 0 days"
+    for n, (message, strength, detail) in enumerate(messages, start=1):
+        if strength:
+            rating = client.post(
+                "/assess",
+                json={
+                    "counterpart": "Manager",
+                    "kind_label": "Job terms",
+                    "difficulty": "HARD",
+                    "round_number": n,
+                    "history": history,
+                    "user_message": message,
+                    "offers_on_table": terms,
+                },
+            )
+            assert rating.status_code == 200
+            assert rating.json()["strength"] == strength
+        response = reply(
+            client, message, history=history, round_number=n, offers_text=terms
+        )
+        assert terms in response
+        if detail:
+            assert detail in response
+        history.append({"user": message, "counterpart": response})
+    notes = coach(client, [turn["user"] for turn in history])["rounds"]
+    assert "wedding" in notes[0]["note"]
+    assert notes[1]["tactic"] == "JUSTIFY" and "attendance" in notes[1]["note"]
+    assert "round 5" in notes[5]["note"]
+    assert notes[6]["tactic"] == "TRADE"
+
+
+def test_market_comparison_gets_a_follow_up_about_the_comparison(client):
+    message = "Comparable cars in the market have a longer warranty."
+    assert "comparison" in reply(client, message, offers_text="Warranty 6 months")
+
+
+@pytest.mark.parametrize("message", ["h", "yes!", "No."])
+def test_a_provider_cannot_award_a_concession_for_a_bare_reply(client, message):
+    from tests.test_assess import BODY
+
+    generous = TestModel(custom_output_args={"strength": "FAIR", "basis": "VALUE"})
+    with assess_agent.override(model=generous):
+        result = client.post("/assess", json={**BODY, "user_message": message})
+    assert result.status_code == 502
 
 
 def test_newlines_in_role_and_history_cannot_replace_the_turn(client):

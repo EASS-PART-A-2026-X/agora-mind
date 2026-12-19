@@ -29,7 +29,7 @@ import re
 from pydantic_ai import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.rules import normalized, sentence_count
+from app.rules import brief_answer, normalized, sentence_count
 from app.schemas import FINAL_LINE, Basis, FeedbackRequest, Strength, Tactic
 
 # These are cues, not an assessment of someone's intent. Specific moves take
@@ -65,6 +65,31 @@ _REASON = re.compile(
     r"comparable|portfolio|my .{0,20}reviews|i (?:led|saved|delivered|bring)|"
     r"similar .{0,20}listed)\b"
 )
+# These phrases explain a leave request even without a formal "because".
+_LEAVE = re.compile(r"\b(?:vacations?|days? off|time off|annual leave|week off)\b")
+_ATTENDANCE = re.compile(
+    r"\b(?:(?:rarely|barely|hardly ever|never) (?:use|take) (?:my )?"
+    r"(?:vacations?|leave|time off|sick days)|(?:don't|dont|do not) take sick days)\b"
+)
+_COVERAGE = re.compile(
+    r"\b(?:i(?:'ll| will| can| could) (?:cover (?:your|the|a|an|their) "
+    r"(?:shift|weekend)|(?:arrange|organise|organize|find) (?:shift )?cover(?:age)?|"
+    r"hand (?:off|over) my (?:work|tasks|shifts?)))\b"
+)
+
+
+def leave_event(text: str) -> str:
+    if _LEAVE.search(text):
+        for event in ("wedding", "graduation", "family event", "trip"):
+            if re.search(rf"\b{event}\b", text):
+                return event
+    return ""
+
+
+def leave_reason(text: str) -> bool:
+    return bool(_ATTENDANCE.search(text) or leave_event(text))
+
+
 _ASK = re.compile(
     r"\b(?:ask(?:ing)? for|want|looking for|target|aiming for|propose|request|"
     r"could (?:we|you) (?:do|agree)|my (?:price|rate) is)\b"
@@ -75,7 +100,7 @@ def tactic_of(message: str) -> Tactic:
     text = normalized(message)
     if _META.search(text):
         return "OTHER"
-    if _TRADE.search(text):
+    if _TRADE.search(text) or _COVERAGE.search(text):
         return "TRADE"
     if _ALTERNATIVE.search(text):
         return "ALTERNATIVE"
@@ -92,7 +117,7 @@ def tactic_of(message: str) -> Tactic:
             return "ANCHOR"
     if "?" in text or text.startswith(("what ", "how ", "which ", "why ")):
         return "QUESTION"
-    if _REASON.search(text):
+    if _REASON.search(text) or leave_reason(text):
         return "JUSTIFY"
     return "OTHER"
 
@@ -141,12 +166,35 @@ _ALTERNATE_QUESTIONS = (
 def follow_up(round_number: int, message: str, context: dict) -> str:
     """Respond to this move without repeating a recent follow-up."""
     tactic = tactic_of(message)
-    if round_number == 1 and tactic in {"OTHER", "JUSTIFY"}:
-        return "What would make this work for you?"
+    text = normalized(message)
+    history = context["history"]
+    answer = brief_answer(text)
     preferred = _FOLLOW_UP[tactic]
-    if tactic == "QUESTION":
+    if _META.search(text):
+        preferred = _FOLLOW_UP["OTHER"]
+    elif _COVERAGE.search(text):
+        preferred = "What would the handover look like in practice?"
+    elif _ATTENDANCE.search(text):
+        preferred = "Given your attendance record, could we work out shift coverage?"
+    elif event := leave_event(text):
+        preferred = f"Which dates do you need for the {event} so I can plan coverage?"
+    elif answer and history and "coverage" in history[-1]["counterpart"].lower():
+        preferred = "Is there anyone we could ask to take over your work?"
+    elif answer in {"no", "nope"}:
+        preferred = "Which part doesn't work for you, and what would you change?"
+    elif answer:
+        preferred = "Are you happy with these terms, or did you mean something else?"
+    elif tactic == "OTHER" and len(text.strip(".!? ")) <= 2:
+        preferred = "Could you say a little more about what you want me to consider?"
+    elif tactic == "JUSTIFY" and re.search(r"\b(?:market|comparable|similar)\b", text):
+        preferred = "What makes that comparison a close match to what we're discussing?"
+    elif tactic == "JUSTIFY" and re.search(r"\b(?:saved|delivered|results)\b", text):
+        preferred = "Which part of that result do you think I should weigh most?"
+    elif round_number == 1 and tactic in {"OTHER", "JUSTIFY"}:
+        preferred = "What would make this work for you?"
+    elif tactic == "QUESTION":
         preferred = _PRIORITIES.get(context["kind_label"], preferred)
-    recent = [turn["counterpart"] for turn in context["history"][-3:]]
+    recent = [turn["counterpart"] for turn in history[-3:]]
     for line in (preferred, *_ALTERNATE_QUESTIONS):
         if not any(answer.endswith(line) for answer in recent):
             return line
@@ -175,6 +223,13 @@ def offline_reply(
         opening = "I'm prepared to offer"
     if final:
         opening = "My offer is"
+        text = normalized(message)
+        if brief_answer(text) in {"no", "nope"}:
+            opening = "I understand you may want different terms, but I can offer"
+        elif brief_answer(text) or tactic_of(text) == "ACCEPT":
+            opening = "If you're ready to agree, the terms on the table are"
+        elif event := leave_event(text):
+            opening = f"I understand the timing of the {event} matters, and I can offer"
     if not final:
         opening = _REACTION_OPENINGS.get(reaction, opening)
     response = FINAL_LINE if final else follow_up(round_number, message, context)
@@ -235,11 +290,11 @@ def offline_assessment(message: str, history: list[dict]) -> tuple[Strength, Bas
         basis = "NONE"
     elif _ALTERNATIVE.search(text):
         basis = "ALTERNATIVE"
-    elif _TRADE.search(text):
+    elif _TRADE.search(text) or _COVERAGE.search(text):
         basis = "TRADE"
     elif _REASON.search(text) and _EVIDENCE_WORD.search(text):
         basis = "EVIDENCE"
-    elif _REASON.search(text):
+    elif _REASON.search(text) or leave_reason(text):
         basis = "VALUE"
     else:
         basis = "NONE"
@@ -303,8 +358,8 @@ def next_try(request: FeedbackRequest) -> str:
                 "What would help us get closer?”"
             )
     return (
-        f"Practise confirming the agreement. Try “Can we confirm "
-        f"{first.name} at {first.agreed_text} and go over the next steps?”"
+        f"Compare {first.agreed_text} on {first.name} with your boundary of "
+        f"{first.floor_text}. Try “Let me check those terms before I agree.”"
     )
 
 
@@ -313,16 +368,40 @@ def offline_feedback(request: FeedbackRequest) -> dict:
     notes = []
     strengths = []
     used = set()
+    earlier_messages = {}
     gave_reason = False
     for turn in request.rounds:
         text = normalized(turn.user_message)
         tactic = tactic_of(text)
-        reason = bool(_REASON.search(text)) or any(
-            normalized(point.text) in text for point in request.arguments
+        reason = (
+            leave_reason(text)
+            or bool(_REASON.search(text))
+            or any(normalized(point.text) in text for point in request.arguments)
         )
         gave_reason |= reason
         note = _NOTES[tactic]
-        if tactic == "ANCHOR" and reason:
+        if text in earlier_messages:
+            note = (
+                f"You repeated your message from round {earlier_messages[text]}. "
+                "Add a new reason or propose a specific exchange."
+            )
+        elif tactic == "JUSTIFY" and _ATTENDANCE.search(text):
+            note = (
+                "You backed your request with your attendance record. "
+                "Offer a handover plan to address coverage."
+            )
+        elif tactic == "JUSTIFY" and (event := leave_event(text)):
+            note = (
+                f"You explained why the {event} matters. Say which dates "
+                "you need and where you can be flexible."
+            )
+        elif tactic == "TRADE" and _COVERAGE.search(text):
+            note = "You offered coverage. Name the handover and the terms you need."
+        elif brief_answer(text):
+            note = "Say which term you accept or want to change so they can act on it."
+        elif tactic == "OTHER" and len(text.strip(".!? ")) <= 2:
+            note = "There was no clear request here. Name the term you want to discuss."
+        elif tactic == "ANCHOR" and reason:
             note = "You paired a number with a reason. Pause to hear their response."
         elif tactic == "ANCHOR" and "ANCHOR" in used:
             note = "You named a figure again. Explain why that figure matters."
@@ -332,6 +411,13 @@ def offline_feedback(request: FeedbackRequest) -> dict:
             note = "You asked again. Summarise what you heard and test a proposal."
         elif tactic == "TRADE" and "QUESTION" in used:
             note = "You moved from asking to trading. Does this meet their needs?"
+        if (
+            turn.assessment == "assessed"
+            and turn.argument_strength in {"FAIR", "STRONG"}
+            and not turn.moved
+        ):
+            note += " They held their offer despite your point."
+        earlier_messages.setdefault(text, turn.number)
         notes.append({"number": turn.number, "tactic": tactic, "note": note})
         if tactic in _STRENGTHS and tactic not in used:
             strengths.append(f"In round {turn.number}, {_STRENGTHS[tactic]}")

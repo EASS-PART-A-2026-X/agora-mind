@@ -30,6 +30,77 @@ def action(page, name):
     return page.get_by_role("button", name=name, exact=True)
 
 
+def test_leave_request_moves_only_after_a_reason_and_reviews_the_exchange(page):
+    scenario = api.create_scenario(
+        title="Fictional leave negotiation",
+        counterpart="Manager",
+        kind="JOB_TERMS",
+        difficulty="EASY",
+        items=[
+            {
+                "name": "Days off",
+                "unit": "DAYS",
+                "direction": "MORE",
+                "start_value": 0,
+                "target_value": 5,
+                "walk_away_value": 5,
+            }
+        ],
+    )
+    aid = None
+    try:
+        aid = api.create_attempt(scenario["id"])["id"]
+        opening = api.send_round(aid, "I need time off for my wedding.")
+        assert "wedding" in opening["counterpart_message"]
+        reason = api.send_round(aid, "I barely use vacations and dont take sick days.")
+        assert reason["argument_strength"] == "FAIR"
+        page.goto(f"/?attempt={aid}")
+        action(page, "Enter practice chat").click()
+        field = page.get_by_test_id("stChatInput").locator("textarea")
+        field.fill("h")
+        field.press("Enter")
+        expect(page.get_by_text("No round was used.", exact=False)).to_be_visible()
+        assert api.get_attempt(aid)["rounds_used"] == 2
+        for message in ("no", "yes", "yes"):
+            held = api.send_round(aid, message)
+            assert held["argument_strength"] == "WEAK"
+            assert held["counterpart_offer"] == reason["counterpart_offer"]
+        trade = api.send_round(
+            aid, "I can cover the weekend in exchange for the time off I need."
+        )
+        assert trade["argument_moved"]
+        assert (
+            trade["counterpart_offer"][0]["value"]
+            > reason["counterpart_offer"][0]["value"]
+        )
+        api.close_attempt(aid, "DEAL")
+        page.goto(f"/?attempt={aid}")
+        boundary_summary = (
+            "Every agreed term met the boundary"
+            if trade["counterpart_offer"][0]["above_floor"]
+            else "Your walk-away point was 5 days."
+        )
+        expect(
+            page.get_by_text(boundary_summary, exact=False)
+        ).to_be_visible()
+        action(page, "Get feedback").click()
+        expect(page.get_by_text("Next time", exact=True)).to_be_visible()
+        review = page.get_by_text("Review your messages by round", exact=True)
+        quote = page.get_by_text(
+            "You wrote “I need time off for my wedding.”", exact=True
+        )
+        expect(quote).to_be_hidden()
+        review.click()
+        expect(quote).to_be_visible()
+        expect(
+            page.get_by_text("You repeated your message from round 4.", exact=False)
+        ).to_be_visible()
+    finally:
+        if aid is not None:
+            api.delete_attempt(aid)
+        api.delete_scenario(scenario["id"])
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_layout(page: Page, example, theme):
     """Check all eight views with real data, including a two-term price negotiation."""

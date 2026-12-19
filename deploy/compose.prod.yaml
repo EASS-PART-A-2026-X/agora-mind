@@ -12,7 +12,7 @@ services:
     environment: !override
       AI_MODEL: offline
       AI_DAILY_REQUEST_LIMIT: "500"
-    networks: [model]
+    networks: !override [model]
     restart: unless-stopped
 
   backend:

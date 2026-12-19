@@ -31,9 +31,12 @@ from app import feedback_agent as feedback_module
 from app.assess_agent import ASSESS_LIMITS, ASSESS_TIMEOUT_SECONDS, assess_agent
 from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedback_agent
 from app.reply_agent import (
+    OFF_TOPIC,
     REPLY_LIMITS,
     REPLY_TIMEOUT_SECONDS,
     build_prompt,
+    conversation_agent,
+    conversation_history,
     model_name,
     reply_agent,
 )
@@ -121,8 +124,15 @@ async def run_agent(
         logger.warning("%s refused: daily cap reached", endpoint)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "AI budget exceeded")
     try:
+        # The local model processes long transcripts on the host. The Compose
+        # profile gives the backend and UI correspondingly longer deadlines.
+        if os.getenv("AI_LOCAL_INFERENCE") == "1":
+            timeout = {"reply": 45, "assess": 30, "feedback": 120}[endpoint]
         async with asyncio.timeout(timeout):
-            result = await agent.run(prompt, deps=deps, usage_limits=limits)
+            history = conversation_history(deps) if agent is conversation_agent else None
+            result = await agent.run(
+                prompt, message_history=history, deps=deps, usage_limits=limits
+            )
     except UsageLimitExceeded as exc:  # 429 is the contract's budget signal
         logger.warning("%s refused: usage limit", endpoint)
         raise HTTPException(
@@ -165,15 +175,19 @@ async def run_agent(
 
 @app.post("/reply")
 async def reply(body: ReplyRequest) -> ReplyResponse:
+    local = model_name().startswith("ollama:")
     result = await run_agent(
         "reply",
-        reply_agent,
-        build_prompt(body),
+        conversation_agent if local else reply_agent,
+        body.user_message if local else build_prompt(body),
         body,
         REPLY_LIMITS,
         REPLY_TIMEOUT_SECONDS,
     )
-    return result.output
+    message = result.output if local else result.output.message
+    if message == OFF_TOPIC:
+        raise HTTPException(422, "message_not_relevant")
+    return ReplyResponse(message=message)
 
 
 @app.post("/assess")

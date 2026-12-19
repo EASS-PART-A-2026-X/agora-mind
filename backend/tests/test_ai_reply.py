@@ -166,10 +166,10 @@ def test_final_is_true_once_every_offer_is_at_its_last_value(
     # A roll of 0.0: every STRONG rating moves them, so each round climbs.
     monkeypatch.setattr(attempts, "move_roll", lambda *args: 0.0)
     calls = fake_ai(answer())
-    for _ in range(6):  # MEDIUM reaches the limit at round 6
+    for _ in range(6):  # Three strong arguments reach the five-step limit.
         send(client, attempt["id"])
     finals = [json.loads(c.content)["final"] for c in calls if c.url.path == "/reply"]
-    assert finals == [False] * 5 + [True]
+    assert finals == [False] * 3 + [True] * 3
 
 
 def test_the_request_never_holds_a_hidden_limit_or_the_users_numbers(

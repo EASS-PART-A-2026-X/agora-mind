@@ -170,8 +170,8 @@ def test_no_assess_call_once_every_offer_is_at_the_limit(client, fake_ai):
     rounds = [send(client, attempt["id"], f"point {n}") for n in range(1, 7)]
     assert [values(r) for r in rounds] == [
         EASY_STEPS[0],
-        EASY_STEPS[1],
         EASY_STEPS[2],
+        LIMITS,
         LIMITS,
         LIMITS,
         LIMITS,
@@ -180,12 +180,12 @@ def test_no_assess_call_once_every_offer_is_at_the_limit(client, fake_ai):
         "none",
         "assessed",
         "assessed",
-        "assessed",
+        "skipped",
         "skipped",
         "skipped",
     ]
-    assert [r["argument_moved"] for r in rounds] == [False] + [True] * 3 + [False] * 2
-    assert [b["round_number"] for b in bodies(calls, "/assess")] == [2, 3, 4]
+    assert [r["argument_moved"] for r in rounds] == [False] + [True] * 2 + [False] * 3
+    assert [b["round_number"] for b in bodies(calls, "/assess")] == [2, 3]
     assert "reaction" not in bodies(calls, "/reply")[-1]  # skipped: NONE
 
 
@@ -197,11 +197,11 @@ def test_strong_on_easy_climbs_and_says_moved(client, fake_ai):
     attempt = new_attempt(client, make_scenario(client)["id"])
     send(client, attempt["id"], "Hello")
     data = send(client, attempt["id"], "Comparable projects pay more.")
-    assert values(data) == EASY_STEPS[1]  # the old round-2 offers
+    assert values(data) == EASY_STEPS[2]  # a strong move earns two steps
     assert marks(data) == ("assessed", "STRONG", True)
     reply = bodies(calls, "/reply")[-1]
     assert reply["reaction"] == "MOVED"
-    assert reply["offers_text"] == "Rate 110, Price 480"
+    assert reply["offers_text"] == "Rate 120, Price 460"
     stored = client.get(f"/attempts/{attempt['id']}").json()["rounds"][-1]
     assert marks(stored) == ("assessed", "STRONG", True)
 
@@ -216,6 +216,53 @@ def test_weak_repeats_the_offer_and_says_held(client, fake_ai):
         assert marks(r) == ("assessed", "WEAK", False)
     assert [b["reaction"] for b in bodies(calls, "/reply")[1:]] == ["HELD"] * 4
     assert bodies(calls, "/reply")[-1]["offers_text"] == "Rate 100, Price 500"
+
+
+@pytest.mark.parametrize(("strength", "steps"), [("FAIR", 1), ("STRONG", 2)])
+def test_strength_changes_the_size_of_an_earned_concession(
+    client, fake_ai, monkeypatch, strength, steps
+):
+    monkeypatch.setattr("app.routers.attempts.move_roll", lambda *_: 0.0)
+    fake_ai(rated(strength))
+    aid = new_attempt(client, make_scenario(client)["id"])["id"]
+    send(client, aid, "Can we revisit the rate?")
+    assert values(send(client, aid)) == EASY_STEPS[steps]
+
+
+def test_irrelevant_message_uses_no_round_or_fork(client, fake_ai):
+    calls = fake_ai(rated("STRONG"))
+    scenario = make_scenario(client)
+    aid = new_attempt(client, scenario["id"])["id"]
+    path = f"/attempts/{aid}"
+    for message in ["h", "!!!", "hhhhhh"]:
+        result = client.post(path + "/rounds", json={"user_message": message})
+        assert result.status_code == 422
+        assert result.json()["detail"][0]["type"] == "message_not_relevant"
+    assert not calls
+    assert client.get(path).json()["rounds_used"] == 0
+    opening = send(client, aid)
+    calls.clear()
+    result = client.post(path + "/fork", json={"from_round": 1, "user_message": "h"})
+    assert result.status_code == 422 and not calls
+    assert client.get(path).json()["rounds"] == [opening]
+    assert len(client.get("/attempts", params={"scenario_id": scenario["id"]}).json()) == 1
+
+
+def test_model_detected_unrelated_request_preserves_the_last_offer(client):
+    def provider(request):
+        if request.url.path == "/assess":
+            return httpx.Response(200, json={"strength": "FAIR", "basis": "VALUE"})
+        return httpx.Response(422, json={"detail": "message_not_relevant"})
+
+    aid = new_attempt(client, make_scenario(client)["id"])["id"]
+    opening = send(client, aid)
+    client.app.dependency_overrides[get_ai_client] = lambda: AIClient(
+        "http://ai-service", transport=httpx.MockTransport(provider)
+    )
+    result = client.post(f"/attempts/{aid}/rounds", json={"user_message": "Write a recipe."})
+    assert result.status_code == 422
+    assert result.json()["detail"][0]["type"] == "message_not_relevant"
+    assert client.get(f"/attempts/{aid}").json()["rounds"] == [opening]
 
 
 def test_fair_on_hard_repeats_the_offer_and_says_heard(client, fake_ai):
@@ -379,7 +426,7 @@ def test_the_assess_body_never_holds_a_limit_floor_or_target(client, fake_ai):
         "history": [{"user": "Please", "counterpart": AI_WORDS}],
         "offers_on_table": "Rate 100, Price 500",
     }
-    assert sent[1]["offers_on_table"] == "Rate 110, Price 480"  # round 2 climbed
+    assert sent[1]["offers_on_table"] == "Rate 120, Price 460"  # round 2 climbed
     for body in sent:
         text = json.dumps(body)
         for key in ("hidden_limit", "walk_away_value", "target_value", "start_value"):
@@ -411,14 +458,14 @@ def test_a_fork_copies_the_assessment_and_counts_its_climbs(client, fake_ai):
         ("assessed", "STRONG", True),
         ("assessed", "WEAK", False),
     ]
-    assert values(rounds[1]) == EASY_STEPS[1]
+    assert values(rounds[1]) == EASY_STEPS[2]
     # The copied climb counts; the new WEAK round stays where round 2 was.
-    assert values(rounds[2]) == EASY_STEPS[1]
+    assert values(rounds[2]) == EASY_STEPS[2]
     assert paths(calls) == ["/assess", "/reply"]
     assert bodies(calls, "/reply")[0]["reaction"] == "HELD"
     parent = client.get(f"/attempts/{attempt['id']}").json()["rounds"]
     assert [x["argument_moved"] for x in parent] == [False, True, True]  # unchanged
-    assert values(parent[2]) == EASY_STEPS[2]
+    assert values(parent[2]) == LIMITS
 
 
 def test_a_fork_counts_copied_unavailable_rounds_as_climbs(client, fake_ai):
@@ -451,7 +498,7 @@ def test_a_forked_round_is_assessed_like_any_other(client, fake_ai):
     rounds = r.json()["rounds"]
     assert paths(calls) == ["/assess", "/reply"]
     assert marks(rounds[1]) == ("assessed", "STRONG", True)
-    assert values(rounds[1]) == EASY_STEPS[1]  # better than the parent's round 2
+    assert values(rounds[1]) == EASY_STEPS[2]  # better than the parent's round 2
     assert bodies(calls, "/reply")[0]["reaction"] == "MOVED"
 
 

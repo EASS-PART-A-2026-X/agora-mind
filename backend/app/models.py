@@ -263,6 +263,8 @@ class Round(SQLModel, table=True):
     argument_moved: bool = Field(
         default=False, sa_column_kwargs={"server_default": sql_text("0")}
     )
+    # NULL means this row predates variable concessions and used at most one step.
+    concession_steps: int | None = Field(default=None, ge=0, le=2)
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -691,8 +693,27 @@ class ArgumentUpdate(PartialUpdate):
     priority: ArgumentPriority | None = None
 
 
+REPHRASE_MESSAGE = (
+    "Tell the other side what you want, give a reason, or ask a question "
+    "about the offer. No round was used."
+)
+
+
+def check_message(text: str) -> str:
+    # Short answers and figures can be meaningful ("no", "5?"). A stray
+    # letter, punctuation or a key held down cannot communicate an argument.
+    content = "".join(c for c in text.casefold() if c.isalnum())
+    if not content or (
+        content.isascii() and content.isalpha() and len(set(content)) == 1
+    ):
+        raise PydanticCustomError("message_not_relevant", REPHRASE_MESSAGE)
+    return text
+
+
 UserMessage = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+    AfterValidator(check_message),
 ]
 
 

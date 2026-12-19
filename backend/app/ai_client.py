@@ -35,7 +35,7 @@ from tenacity import (
     wait_fixed,
 )
 
-from app.models import Assessment, FeedbackReview, Strength
+from app.models import REPHRASE_MESSAGE, Assessment, FeedbackReview, Strength
 
 logger = logging.getLogger("agora.ai_client")
 
@@ -49,7 +49,12 @@ ASSESS_TIMEOUT = httpx.Timeout(connect=2.0, read=7.0, write=5.0, pool=2.0)
 
 # /feedback: the model may think for up to 25 s; the read waits a little more.
 FEEDBACK_TIMEOUT = httpx.Timeout(connect=2.0, read=30.0, write=5.0, pool=2.0)
-FEEDBACK_TRIES = 3
+LOCAL_INFERENCE = os.getenv("AI_LOCAL_INFERENCE") == "1"
+if LOCAL_INFERENCE:
+    ASSESS_TIMEOUT = httpx.Timeout(connect=2.0, read=33.0, write=5.0, pool=2.0)
+    REPLY_TIMEOUT = httpx.Timeout(connect=2.0, read=48.0, write=5.0, pool=2.0)
+    FEEDBACK_TIMEOUT = httpx.Timeout(connect=2.0, read=125.0, write=5.0, pool=2.0)
+FEEDBACK_TRIES = 1 if LOCAL_INFERENCE else 3
 FEEDBACK_WAITS = (0.5, 1.0)  # before the 2nd and the 3rd try
 # Worth another try: nothing came back, or the service said "busy" / "slow".
 RETRY_STATUSES = {503, 504}
@@ -187,6 +192,24 @@ class AIClient:
                 response = self._http.post(
                     f"/{endpoint}", json=request, timeout=timeout
                 )
+                if endpoint == "reply" and response.status_code == 422:
+                    try:
+                        unrelated = response.json() == {
+                            "detail": "message_not_relevant"
+                        }
+                    except ValueError:
+                        unrelated = False
+                    if unrelated:
+                        raise HTTPException(
+                            422,
+                            [
+                                {
+                                    "loc": ["body", "user_message"],
+                                    "msg": REPHRASE_MESSAGE,
+                                    "type": "message_not_relevant",
+                                }
+                            ],
+                        )
                 response.raise_for_status()
                 return parse(response.content), None
             except (httpx.ConnectError, httpx.ConnectTimeout):

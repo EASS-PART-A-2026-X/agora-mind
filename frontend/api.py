@@ -38,6 +38,9 @@ TIMEOUT = httpx.Timeout(10.0, connect=2.0)
 ROUND_TIMEOUT = httpx.Timeout(40.0, connect=2.0)
 # Feedback: the backend may try the AI service 3 times (about 91.5 s at worst).
 FEEDBACK_TIMEOUT = httpx.Timeout(100.0, connect=2.0)
+if os.getenv("AI_LOCAL_INFERENCE") == "1":
+    ROUND_TIMEOUT = httpx.Timeout(105.0, connect=2.0)
+    FEEDBACK_TIMEOUT = httpx.Timeout(140.0, connect=2.0)
 PAGE_SIZE = 100  # the backend's largest `limit`
 
 # --- anonymous analytics (PostHog), off unless POSTHOG_API_KEY is set ---

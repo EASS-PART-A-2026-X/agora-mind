@@ -335,7 +335,8 @@ def test_seed_offers_never_go_beyond_the_hidden_limit(client: TestClient) -> Non
 
 def test_round_of_2000_chars_is_accepted(client: TestClient, attempt) -> None:
     response = client.post(
-        f"/attempts/{attempt['id']}/rounds", json={"user_message": "x" * 2000}
+        f"/attempts/{attempt['id']}/rounds",
+        json={"user_message": "Rate " * 399 + "terms"},
     )
     assert response.status_code == 201
 
@@ -448,13 +449,18 @@ def test_fork_from_round_10_keeps_the_cap(client: TestClient, attempt) -> None:
 def test_fork_of_a_fork(client: TestClient, attempt) -> None:
     add_rounds(client, attempt["id"], 3)
     child = client.post(
-        f"/attempts/{attempt['id']}/fork", json={"from_round": 3, "user_message": "b"}
+        f"/attempts/{attempt['id']}/fork",
+        json={"from_round": 3, "user_message": "Better timing?"},
     ).json()
     grandchild = client.post(
-        f"/attempts/{child['id']}/fork", json={"from_round": 2, "user_message": "c"}
+        f"/attempts/{child['id']}/fork",
+        json={"from_round": 2, "user_message": "Could you cover travel?"},
     ).json()
     assert grandchild["parent_attempt_id"] == child["id"]
-    assert [r["user_message"] for r in grandchild["rounds"]] == ["msg 1", "c"]
+    assert [r["user_message"] for r in grandchild["rounds"]] == [
+        "msg 1",
+        "Could you cover travel?",
+    ]
 
 
 @pytest.mark.parametrize("outcome", ["DEAL", "NO_DEAL"])
@@ -491,7 +497,7 @@ def test_fork_from_round_out_of_range_is_422(
     add_rounds(client, attempt["id"], rounds)
     response = client.post(
         f"/attempts/{attempt['id']}/fork",
-        json={"from_round": from_round, "user_message": "x"},
+        json={"from_round": from_round, "user_message": "Why?"},
     )
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", "from_round"]
@@ -502,10 +508,10 @@ def test_fork_from_round_out_of_range_is_422(
     "body",
     [
         {"from_round": 1},
-        {"user_message": "x"},
+        {"user_message": "Why?"},
         {"from_round": 1, "user_message": ""},
-        {"from_round": 1, "user_message": "x", "extra": 1},
-        {"from_round": "one", "user_message": "x"},
+        {"from_round": 1, "user_message": "Why?", "extra": 1},
+        {"from_round": "one", "user_message": "Why?"},
     ],
 )
 def test_fork_rejects_invalid_body(client: TestClient, attempt, body) -> None:
@@ -556,7 +562,8 @@ def test_deal_stores_exactly_the_latest_offers(
 def test_deal_after_fork_takes_the_fork_offers(client, scen, attempt) -> None:
     add_rounds(client, attempt["id"], 6)
     child = client.post(
-        f"/attempts/{attempt['id']}/fork", json={"from_round": 2, "user_message": "b"}
+        f"/attempts/{attempt['id']}/fork",
+        json={"from_round": 2, "user_message": "Better timing?"},
     ).json()
     assert close(client, child["id"], DEAL).status_code == 200
     rows = client.get(f"/attempts/{child['id']}/outcome").json()
@@ -850,7 +857,8 @@ def test_hidden_limit_only_in_outcome_after_close(client: TestClient, scen) -> N
         client.get(f"/attempts/{a['id']}"),
         client.get("/attempts"),
         client.post(
-            f"/attempts/{a['id']}/fork", json={"from_round": 2, "user_message": "b"}
+            f"/attempts/{a['id']}/fork",
+            json={"from_round": 2, "user_message": "Better timing?"},
         ),
         client.get(f"/attempts/{a['id']}/outcome"),  # 409 while ACTIVE
         close(client, a["id"], {"outcome": "DEAL", "agreed": []}),  # 422
@@ -943,7 +951,8 @@ def test_delete_closed_attempt_removes_agreed_values(client, scen, attempt) -> N
 def test_delete_attempt_with_forks_is_409(client: TestClient, attempt) -> None:
     add_rounds(client, attempt["id"], 2)
     child = client.post(
-        f"/attempts/{attempt['id']}/fork", json={"from_round": 1, "user_message": "b"}
+        f"/attempts/{attempt['id']}/fork",
+        json={"from_round": 1, "user_message": "Better timing?"},
     ).json()
     before = client.get(f"/attempts/{attempt['id']}").json()
 

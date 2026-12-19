@@ -1,0 +1,55 @@
+# A local, keyless Gemma model served by Docker Model Runner on the host.
+# Only the chat completion endpoint is available to the AI service.
+services:
+  ai-service:
+    environment:
+      AI_MODEL: ollama:ai/gemma3-qat:4B
+      OLLAMA_BASE_URL: http://model-bridge:8080/v1
+      AI_LOCAL_INFERENCE: "1"
+    networks: [inference]
+    depends_on:
+      model-bridge:
+        condition: service_started
+  backend:
+    environment:
+      AI_LOCAL_INFERENCE: "1"
+  frontend:
+    environment:
+      AI_LOCAL_INFERENCE: "1"
+  model-bridge:
+    image: caddy:2.11.9-alpine
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [inference, runner]
+    configs:
+      - source: model-route
+        target: /etc/caddy/Caddyfile
+    restart: unless-stopped
+configs:
+  model-route:
+    content: |
+      {
+        admin off
+        auto_https off
+        persist_config off
+      }
+      :8080 {
+        @chat {
+          method POST
+          path /v1/chat/completions
+        }
+        handle @chat {
+          rewrite * /engines/llama.cpp/v1/chat/completions
+          reverse_proxy http://model-runner.docker.internal {
+            header_up Host model-runner.docker.internal
+            header_up -Authorization
+          }
+        }
+        respond 404
+      }
+networks:
+  inference:
+    internal: true
+  runner: {}

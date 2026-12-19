@@ -1071,7 +1071,10 @@ def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> 
                 '<h1 class="hero-title">What would<br>you trade<br>'
                 "<em>for more?</em></h1>"
             )
-            st.write("Practise asking for what matters to you.")
+            st.write(
+                "Open an example to practise. Negotiate an offer, then review "
+                "your conversation with the coach."
+            )
             with st.container(horizontal=True, key="home-actions"):
                 if st.button(
                     "Create a scenario",
@@ -3263,7 +3266,8 @@ def send(aid: int, text: str) -> None:
         with st.spinner("Sending…"):
             reply = api.send_round(aid, text)
     except api.BackendError as error:
-        st.session_state[unsent_key] = text
+        if st.session_state.get(unsent_key) != text:
+            st.session_state[unsent_key] = text
         st.error(plain(str(error)))
         if isinstance(error, api.BackendUnavailable):
             unsent_area(aid)  # nothing typed is lost, even when the backend is down
@@ -3442,6 +3446,12 @@ def practice_intro(attempt: api.Attempt, scenario: api.Scenario) -> None:
         with copy:
             st.caption(plain(scenario["title"]))
             st.title("Before you start")
+            st.write(
+                "Open with what you want and why. After the first offer, try a "
+                "new reason or offer something in return. A strong argument can "
+                "earn a larger concession. When you're ready to "
+                "finish, choose **Accept this offer** or **Walk away**."
+            )
             st.markdown(PRACTICE_NOTE)
             st.caption(PRACTICE_REPLAY_EXAMPLE)
             if st.button(
@@ -3601,10 +3611,11 @@ def outcome_table(rows: list[api.OutcomeRow]) -> None:
             with st.container(horizontal=True, key=f"result-terms-{index}"):
                 for label, value in (
                     ("Your target", fmt_value(row["target_value"], unit)),
+                    ("Your walk-away point", fmt_value(row["walk_away_value"], unit)),
                     ("Agreed", agreed),
                     ("Their best possible offer", fmt_value(row["hidden_limit"], unit)),
                 ):
-                    with st.container(width="content"):
+                    with st.container(key=f"term-value-{index}-{label.split()[-1]}"):
                         st.caption(label)
                         st.markdown(plain(value))
             st.markdown(verdict_words(row))
@@ -3661,18 +3672,36 @@ def feedback_card(attempt: api.Attempt) -> None:
                 ask_for_feedback(aid)
             return
         moved = {r["number"] for r in attempt["rounds"] if api.argument_moved(r)}
-        for note in feedback["rounds"]:
-            words = TACTIC_WORDS.get(note["tactic"], "Other")
-            marker = " · Moved them" if note["number"] in moved else ""
-            st.markdown(f"**Round {note['number']} · {words}{marker}**")
-            st.markdown(plain(note["note"]))
-        st.markdown("**What worked**")
-        st.markdown("\n".join(f"- {plain(line)}" for line in feedback["strengths"]))
-        if feedback["missed"]:
-            st.markdown("**What you could try**")
-            st.markdown("\n".join(f"- {plain(line)}" for line in feedback["missed"]))
-        st.markdown("**Next time**")
-        st.markdown(plain(feedback["next_try"]))
+        with st.container(key="coach-next"):
+            st.markdown("**Next time**")
+            st.markdown(plain(feedback["next_try"]))
+        with st.container(key="coach-observations"):
+            st.markdown("**What worked**")
+            st.markdown("\n".join(f"- {plain(line)}" for line in feedback["strengths"]))
+            if feedback["missed"]:
+                st.markdown("**What you could try**")
+                st.markdown(
+                    "\n".join(f"- {plain(line)}" for line in feedback["missed"])
+                )
+        notes = feedback["rounds"]
+        with st.expander("Review your messages by round", expanded=len(notes) <= 2):
+            for note in notes:
+                number = note["number"]
+                words = TACTIC_WORDS.get(note["tactic"], "Other")
+                marker = " · Moved them" if number in moved else ""
+                with st.container(key=f"coach-round-{number}"):
+                    st.markdown(f"**Round {number} · {words}{marker}**")
+                    message = round_message(attempt, number)
+                    if message:
+                        excerpt = (
+                            message
+                            if len(message) <= 200
+                            else message[:197].rstrip() + "…"
+                        )
+                        st.caption(plain(f"You wrote “{excerpt}”"))
+                    st.markdown(plain(note["note"]))
+        if feedback["model"] == "offline":
+            st.caption("Built-in coach · Uses local practice rules.")
         if st.button("Write it again", key=f"feedback_redo_{aid}", type="tertiary"):
             ask_for_feedback(aid)
 
@@ -3834,29 +3863,57 @@ def outcome_screen(attempt, scenario, siblings, try_number: int) -> None:
 
     with st.container(border=True, key="box-reflection"):
         st.subheader("What to take into your next conversation")
-        if attempt["status"] == "NO_DEAL":
+        shortfalls = [row for row in rows if row["above_floor"] is False]
+        if shortfalls:
+            for row in shortfalls:
+                unit = unit_of(row)
+                floor = fmt_value(row["walk_away_value"], unit)
+                agreed = fmt_value(row["agreed"], unit)
+                st.markdown(
+                    f"**{plain(row['name'])}** · You accepted {plain(agreed)}. "
+                    f"Your walk-away point was {plain(floor)}."
+                )
+                best = fmt_value(row["hidden_limit"], unit)
+                beyond = further(
+                    row["walk_away_value"], row["hidden_limit"], row["direction"]
+                )
+                if beyond != row["hidden_limit"]:
+                    st.caption(f"Even their best offer of {plain(best)} fell short.")
+                else:
+                    st.caption(
+                        f"Their best possible offer was {plain(best)}, so "
+                        "your walk-away point was within reach."
+                    )
             st.markdown(
-                "Ending a conversation is an option when the terms don’t work for you."
+                "Next time, state your walk-away point before accepting. "
+                "If they can't meet it, propose a different term "
+                "or end the conversation."
             )
-        elif rows and all(row["above_floor"] for row in rows):
+        elif attempt["status"] == "DEAL":
             st.markdown("Every agreed term met the boundary you set before practising.")
-        elif any(row["above_floor"] is False for row in rows):
-            st.markdown("Review which agreed terms fell short of your boundaries.")
-        if attempt["rounds"]:
-            st.caption(
-                "Review the moment the first offer appeared. What question could "
-                "you ask to learn which terms are flexible?"
+            room = next(
+                (row for row in rows if row["verdict"] == "LEFT_ON_TABLE"), None
+            )
+            if room:
+                st.caption(
+                    "Replay your last message and ask what flexibility remains on "
+                    f"{plain(room['name'])}."
+                )
+        elif attempt["rounds"]:
+            st.markdown(
+                "Compare the last offer with your walk-away point. Which term "
+                "would you ask to change if you reopened the conversation?"
             )
         else:
             st.caption(
                 "Next time, try opening with one clear request and a reason for it."
             )
 
-    parent_number = numbers.get(parent["id"]) if parent else None
-    revealed_card(rows, parent_rows, parent_number)
-    outcome_table(rows)
     moved_caption(attempt)
     feedback_card(attempt)
+    parent_number = numbers.get(parent["id"]) if parent else None
+    outcome_table(rows)
+    revealed_card(rows, parent_rows, parent_number)
 
     again_col, branch_col, _ = st.columns([1.3, 1.7, 2])
     if again_col.button(
@@ -3993,8 +4050,8 @@ with st.container(key="mobile-brand"):
     brand_logo(compact=True)
 if api.DEMO_MODE:
     st.caption(
-        ":material/lock: Shared demo · Use fictional details. "
-        "Keep this login private. Everyone with access sees the same workspace."
+        ":material/lock: This demo saves practice under your login. "
+        "Everyone with access sees the same workspace. Use fictional details."
     )
 
 

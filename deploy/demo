@@ -72,6 +72,8 @@ def compose(*args, capture=False):
     users = workspaces.accounts()
     overlay = workspaces.overlay(users) if users else None
     extra = ["-f", "-"] if users else []
+    if CONFIG.exists() and "DEMO_LOCAL_MODEL=1" in CONFIG.read_text().splitlines():
+        extra.extend(["-f", "compose.model.yaml"])
     if (FACTORS / "google.json").exists():
         extra.extend(["-f", "deploy/compose.google.yaml"])
     return subprocess.run(
@@ -353,6 +355,7 @@ def main():
         "DEMO_POSTHOG_HOST",
         "DEMO_PASSWORD_HASH",
         "DEMO_HOST",
+        "DEMO_LOCAL_MODEL",
     ):
         os.environ.pop(key, None)
     args = sys.argv[1:]

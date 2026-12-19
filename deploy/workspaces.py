@@ -96,6 +96,7 @@ def overlay(names, *, testing=False):
     security_opt: ["no-new-privileges:true"]
     environment:
       AI_SERVICE_URL: http://ai-service:8001
+      AI_LOCAL_INFERENCE: "${{DEMO_LOCAL_MODEL:-0}}"
       POSTHOG_API_KEY: ""
     volumes:
       - {{{mount}}}
@@ -112,6 +113,7 @@ def overlay(names, *, testing=False):
     security_opt: ["no-new-privileges:true"]
     environment:
       BACKEND_URL: http://store-{name}:8000
+      AI_LOCAL_INFERENCE: "${{DEMO_LOCAL_MODEL:-0}}"
       AGORA_DEMO: "1"
       POSTHOG_API_KEY: ""
       STREAMLIT_CLIENT_SHOW_ERROR_DETAILS: none
