@@ -34,11 +34,9 @@ from app.reply_agent import (
     OFF_TOPIC,
     REPLY_LIMITS,
     REPLY_TIMEOUT_SECONDS,
-    build_prompt,
-    conversation_agent,
-    conversation_history,
+    local_ollama,
     model_name,
-    reply_agent,
+    reply_turn,
 )
 from app.schemas import (
     AssessOutput,
@@ -118,18 +116,14 @@ async def run_agent(
     deps: object,
     limits: UsageLimits,
     timeout: float,
+    history=None,
 ) -> AgentRunResult:
     """One agent run with the daily cap, a deadline and the Lecture 9 mapping."""
     if not daily_cap.take():
         logger.warning("%s refused: daily cap reached", endpoint)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "AI budget exceeded")
     try:
-        # The local model processes long transcripts on the host. The Compose
-        # profile gives the backend and UI correspondingly longer deadlines.
-        if os.getenv("AI_LOCAL_INFERENCE") == "1":
-            timeout = {"reply": 45, "assess": 30, "feedback": 120}[endpoint]
         async with asyncio.timeout(timeout):
-            history = conversation_history(deps) if agent is conversation_agent else None
             result = await agent.run(
                 prompt, message_history=history, deps=deps, usage_limits=limits
             )
@@ -175,16 +169,17 @@ async def run_agent(
 
 @app.post("/reply")
 async def reply(body: ReplyRequest) -> ReplyResponse:
-    local = model_name().startswith("ollama:")
+    agent, prompt, history = reply_turn(body)
     result = await run_agent(
         "reply",
-        conversation_agent if local else reply_agent,
-        body.user_message if local else build_prompt(body),
+        agent,
+        prompt,
         body,
         REPLY_LIMITS,
         REPLY_TIMEOUT_SECONDS,
+        history=history,
     )
-    message = result.output if local else result.output.message
+    message = result.output if isinstance(result.output, str) else result.output.message
     if message == OFF_TOPIC:
         raise HTTPException(422, "message_not_relevant")
     return ReplyResponse(message=message)
@@ -205,10 +200,17 @@ async def assess(body: AssessRequest) -> AssessOutput:
 
 @app.post("/feedback")
 async def feedback(body: FeedbackRequest) -> FeedbackResponse:
+    prompt = feedback_module.build_prompt(body)
+    if local_ollama():
+        numbers = ", ".join(str(r.number) for r in body.rounds)
+        prompt = (
+            f"Write exactly {len(body.rounds)} round notes. Their round numbers "
+            f"in order are [{numbers}]. Then give the overall feedback.\n{prompt}"
+        )
     result = await run_agent(
         "feedback",
         feedback_agent,
-        feedback_module.build_prompt(body),
+        prompt,
         body,
         FEEDBACK_LIMITS,
         FEEDBACK_TIMEOUT_SECONDS,

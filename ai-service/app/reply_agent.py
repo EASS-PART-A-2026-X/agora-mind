@@ -7,23 +7,43 @@ rejected reply goes back to the model for another try (up to `retries`).
 
 import json
 import os
+import re
 from urllib.parse import urlsplit
 
+from pydantic import BaseModel, Field
 from pydantic_ai import (
-    Agent, ModelRequest, ModelResponse, ModelRetry, NativeOutput,
-    RunContext, TextPart, UserPromptPart,
+    Agent,
+    ModelRequest,
+    ModelResponse,
+    ModelRetry,
+    NativeOutput,
+    RunContext,
+    TextPart,
+    UserPromptPart,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.models.ollama import OllamaModel
+from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.usage import UsageLimits
 
 from app import offline
-from app.rules import reply_problems
+from app.rules import reply_problems, sentence_count
 from app.schemas import FINAL_LINE, ReplyRequest, ReplyResponse
 
 REPLY_LIMITS = UsageLimits(request_limit=3, total_tokens_limit=6_000)
-REPLY_TIMEOUT_SECONDS = 8.0
+LOCAL_INFERENCE = os.getenv("AI_LOCAL_INFERENCE") == "1"
+REPLY_TIMEOUT_SECONDS = 45.0 if LOCAL_INFERENCE else 8.0
 
 OFF_TOPIC = "OFF_TOPIC"
+
+# The offer may use digits or words, but both must come from the backend.
+_QUANTITY = re.compile(
+    r"\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|"
+    r"twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|"
+    r"million|billion|half|quarter|dozen)\b",
+    re.IGNORECASE,
+)
 
 INSTRUCTIONS = (
     "Role-play the counterpart in CONTEXT. Reply to THEIR NEW MESSAGE in "
@@ -51,15 +71,25 @@ def model_name() -> str:
 
 def build_model(offline_model: Model) -> Model | str:
     name = model_name()
+    if local_ollama():
+        # Gemma accepts one leading system turn. Keep the agent instructions
+        # and Pydantic AI's retry instructions together when serializing them.
+        return OllamaModel(
+            name.removeprefix("ollama:"),
+            profile=OpenAIModelProfile(
+                openai_chat_supports_multiple_system_messages=False
+            ),
+        )
     return offline_model if name == "offline" else name
 
 
-def structured_output(schema: type):
-    """Local Ollama can constrain JSON during generation without tool calls."""
+def local_ollama() -> bool:
     model = model_name()
-    if model.startswith("ollama:") and not model.endswith("-cloud"):
-        host = urlsplit(os.getenv("OLLAMA_BASE_URL", "")).hostname
-        if host in {
+    return (
+        model.startswith("ollama:")
+        and not model.endswith("-cloud")
+        and urlsplit(os.getenv("OLLAMA_BASE_URL", "")).hostname
+        in {
             "localhost",
             "127.0.0.1",
             "::1",
@@ -67,9 +97,13 @@ def structured_output(schema: type):
             "ollama",
             "model-runner.docker.internal",
             "model-bridge",
-        }:
-            return NativeOutput(schema)
-    return schema
+        }
+    )
+
+
+def structured_output(schema: type):
+    """Local Ollama can constrain JSON during generation without tool calls."""
+    return NativeOutput(schema) if local_ollama() else schema
 
 
 def build_prompt(request: ReplyRequest) -> str:
@@ -119,11 +153,23 @@ def check_reply(ctx: RunContext[ReplyRequest], output: ReplyResponse) -> ReplyRe
     return output
 
 
-# Local instruction models are conversational models. Present the player's text
-# as an actual user turn instead of asking them to fill a JSON "message" field.
+class LocalReaction(BaseModel):
+    relevant: bool = Field(
+        description="True for negotiation, personal context or an answer to the "
+        "counterpart. False for nonsense or an unrelated task such as a recipe."
+    )
+    reaction: str = Field(
+        description="The counterpart's spoken reaction to the player's specific "
+        "point, without an offer or quantities. Empty when irrelevant."
+    )
+
+
 conversation_agent = Agent(
-    build_model(offline.reply_model), output_type=str, deps_type=ReplyRequest,
-    instructions=INSTRUCTIONS, retries=2, defer_model_check=True,
+    build_model(offline.reply_model),
+    output_type=NativeOutput(LocalReaction) if local_ollama() else str,
+    deps_type=ReplyRequest,
+    retries=2,
+    defer_model_check=True,
     model_settings={"temperature": 0.25, "max_tokens": 160},
 )
 
@@ -131,14 +177,35 @@ conversation_agent = Agent(
 @conversation_agent.instructions
 def conversation_context(ctx: RunContext[ReplyRequest]) -> str:
     body = ctx.deps
-    role = body.model_dump(include={
-        "counterpart", "counterpart_role", "counterpart_traits", "kind_label",
-        "difficulty", "final", "offers_text", "reaction",
-    })
+    role = body.model_dump(
+        include={
+            "counterpart",
+            "counterpart_role",
+            "counterpart_traits",
+            "kind_label",
+            "difficulty",
+        }
+    )
+    guidance = {
+        "NONE": "Acknowledge the reason for their request or ask about a practical concern.",
+        "MOVED": "Explain briefly why their point helps you.",
+        "HEARD": "Acknowledge their reason while holding your position.",
+        "HELD": "Say what you still need to understand.",
+    }[body.reaction]
+    off_topic = (
+        "Set relevant to false for unrelated tasks such as writing recipes."
+        if local_ollama()
+        else "For unrelated tasks such as writing recipes, say exactly OFF_TOPIC."
+    )
     return (
-        "Scenario data: " + json.dumps(role, ensure_ascii=False) +
-        "\nYou are this counterpart. Answer the player directly in plain text. "
-        "The player has just sent the next user message. Speak from your own side."
+        f"You are role-playing this negotiation counterpart: {json.dumps(role, ensure_ascii=False)}. "
+        "Respond to the latest user message from the counterpart's perspective, "
+        "in one short English sentence. Address a detail they just shared. For "
+        "example, a manager discussing leave for a family event cares about "
+        "the occasion and who can cover the shift. A supplier might care about "
+        "repeat orders. Short conversational answers are relevant too. "
+        f"{guidance} {off_topic} The app will state your offer separately. "
+        "Do not approve or reject the request, quote quantities or promise terms."
     )
 
 
@@ -146,21 +213,53 @@ def conversation_history(body: ReplyRequest) -> list[ModelRequest | ModelRespons
     history = []
     for turn in body.history:
         history.append(ModelRequest(parts=[UserPromptPart(turn.user)]))
-        if turn.counterpart:
-            history.append(ModelResponse(parts=[TextPart(turn.counterpart)]))
+        # Older rounds can lack a saved reply. Preserve turn order for Gemma.
+        reply = turn.counterpart or "[No reply recorded]"
+        history.append(ModelResponse(parts=[TextPart(reply)]))
     return history
 
 
 @conversation_agent.output_validator
-def check_conversation(ctx: RunContext[ReplyRequest], text: str) -> str:
-    text = text.strip()
-    if text == OFF_TOPIC:
-        return text
+def check_conversation(ctx: RunContext[ReplyRequest], output: LocalReaction | str) -> str:
+    if isinstance(output, LocalReaction):
+        if not output.relevant:
+            return OFF_TOPIC
+        text = output.reaction.strip()
+    else:
+        text = output.strip()
+        if text.rstrip(".!").upper() == OFF_TOPIC:
+            return OFF_TOPIC
     if text.casefold() == ctx.deps.user_message.casefold():
-        raise ModelRetry("You repeated the player. Respond from the counterpart's side.")
-    problems = reply_problems(text, ctx.deps)
-    if not 1 <= len(text) <= 400:
-        problems.append("Keep your response between 1 and 400 characters.")
+        raise ModelRetry(
+            "You repeated the player. Respond from the counterpart's side."
+        )
+    if sentence_count(text) != 1 or len(text) > 400 or _QUANTITY.search(text):
+        raise ModelRetry("Write one short reaction without quoting any quantities.")
+
+    body = ctx.deps
+    # Quote the entire offer or refer to the terms displayed beside the reply.
+    # A long or punctuated item name must never lead to a partial quotation.
+    ending = f" {FINAL_LINE}" if body.final else ""
+    terms = " ".join(body.offers_text.splitlines())
+    offer = f"My offer is {terms}."
+    if len(offer + ending) > 400 or sentence_count(offer + ending) > 2:
+        terms = "shown in the terms on the table"
+        offer = f"My offer is {terms}."
+    if body.final:
+        message = f"{text.rstrip('.!?')}, and my offer is {terms}.{ending}"
+    else:
+        punctuation = "" if text.endswith((".", "!", "?")) else "."
+        message = f"{text}{punctuation} {offer}"
+    if len(message) > 400 or sentence_count(message) > 2:
+        message = offer + ending
+    problems = reply_problems(message, body)
     if problems:
         raise ModelRetry(" ".join(problems))
-    return text
+    return message
+
+
+def reply_turn(body: ReplyRequest):
+    """Build the same agent invocation for HTTP requests and evaluations."""
+    if model_name().startswith("ollama:"):
+        return conversation_agent, body.user_message, conversation_history(body)
+    return reply_agent, build_prompt(body), None
