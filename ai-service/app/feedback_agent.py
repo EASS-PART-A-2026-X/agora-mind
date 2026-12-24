@@ -6,17 +6,31 @@ rule in app/rules.py, and a rejected answer goes back to the model.
 """
 
 import json
+import re
+from copy import deepcopy
+from dataclasses import replace
 
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext
+from pydantic_ai.capabilities import Hooks
+from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.usage import UsageLimits
 
 from app import offline
-from app.reply_agent import build_model, structured_output
+from app.numbers import invented_numbers
+from app.reply_agent import (
+    LOCAL_INFERENCE,
+    LOCAL_SCHEMA_TEMPLATE,
+    QUANTITY,
+    build_model,
+    local_ollama,
+    structured_output,
+    third_parties,
+)
 from app.rules import feedback_problems
 from app.schemas import TACTICS, FeedbackOutput, FeedbackRequest
 
 FEEDBACK_LIMITS = UsageLimits(request_limit=3, total_tokens_limit=20_000)
-FEEDBACK_TIMEOUT_SECONDS = 25.0
+FEEDBACK_TIMEOUT_SECONDS = 120.0 if LOCAL_INFERENCE else 25.0
 
 INSTRUCTIONS = (
     "You are a calm, encouraging negotiation coach. You review one practice "
@@ -52,14 +66,204 @@ def build_prompt(request: FeedbackRequest) -> str:
     JSON escapes every newline and quote in the user's text, so nothing they
     wrote can start a line of its own; the offline model reads the last line.
     """
-    return f"{PROMPT_HEAD}\n{json.dumps(request.model_dump(), ensure_ascii=False)}"
+    data = request.model_dump()
+    if local_ollama():
+        # Goals and prepared arguments are private planning inputs, not
+        # evidence of what the player said. Gemma reads the keys, so each one
+        # says whose value it is: "floor_text" became "the parent's minimum".
+        data = {
+            "counterpart": request.counterpart,
+            "kind_label": request.kind_label,
+            "outcome": request.outcome,
+            "items": [
+                {
+                    "term": item.name,
+                    "player_wants": "a higher value"
+                    if item.direction == "MORE"
+                    else "a lower value",
+                    "value_before_the_talk": item.now_text,
+                    "player_private_floor_never_said": item.floor_text,
+                    "counterpart_offer_the_player_accepted": item.agreed_text
+                    or "none, no deal",
+                    "verdict": item.verdict,
+                }
+                for item in request.items
+            ],
+            "rounds": [
+                turn.model_dump(exclude={"counterpart_message", "offers_text"})
+                for turn in request.rounds
+            ],
+        }
+        return (
+            "Describe the player’s actions using only user_message evidence. "
+            "In strengths and missed, discuss the player’s words without citing "
+            "figures from the offers. Phrase missed as a possible next move, "
+            "starting with a verb such as Ask, Clarify or Offer. For next_try, "
+            "suggest a short question to explore the actual term. The player "
+            "never said their private floor, and the accepted offer came from "
+            "the counterpart. In user_message the player speaks to the "
+            "counterpart, so there 'my' is the player's and 'your' is the "
+            "counterpart's. Write to the player as 'you', and use 'their' only "
+            "for the counterpart's people (for example 'their daughter'). Never "
+            "advise revealing the private floor. "
+            "In missed and next_try advise the player, not the counterpart.\n"
+            f"{PROMPT_HEAD}\n{json.dumps(data, ensure_ascii=False)}"
+        )
+    return f"{PROMPT_HEAD}\n{json.dumps(data, ensure_ascii=False)}"
+
+
+# Gemma chooses the tactic and supporting passage. Constraining the passage
+# to the player's own words prevents a target or a prior offer being recast
+# as something the player asked for.
+NOTE_LEADS = {
+    "ANCHOR": "You put a request on the table",
+    "JUSTIFY": "You gave a reason for your request",
+    "QUESTION": "You asked for information",
+    "TRADE": "You offered an exchange",
+    "CONCEDE": "You showed where you could give ground",
+    "ALTERNATIVE": "You raised another option",
+    "ACCEPT": "You signalled agreement",
+    "OTHER": "You told the counterpart",
+}
+
+
+def evidence_passages(message: str) -> list[str]:
+    """Bound quoted passages so every rendered note fits the response contract."""
+    passages = []
+    for part in re.split(r"(?<=[.!?;])\s+|\n+", message.strip()):
+        if not part.strip():
+            continue
+        while len(part) > 140:
+            cut = part.rfind(" ", 0, 141)
+            cut = cut if cut > 0 else 140
+            passages.append(part[:cut])
+            part = part[cut:].lstrip()
+        if part:
+            passages.append(part)
+    return passages
+
+
+ADVICE_VERBS = (
+    "Ask",
+    "Offer",
+    "Propose",
+    "Explain",
+    "Name",
+    "Mention",
+    "Share",
+    "Suggest",
+    "Check",
+    "Clarify",
+    "Confirm",
+    "Try",
+    "Say",
+    "Acknowledge",
+    "Link",
+    "Show",
+)
+# Letters, digits and sentence punctuation; no control character, straight
+# double quote or backslash, so the grammar cannot break the JSON string.
+# Digits stay allowed: forbidding them in the grammar made Gemma write
+# garbled filler where it meant a figure, which no check can catch.
+ADVICE_TEXT = "[A-Za-z0-9À-ÖØ-öø-ÿ ,.;:!?'’‘“”()&/%+–—-]"
+
+
+# A figure spelled out ("one hundred and twenty dollars") escapes the digit
+# check; counts up to ten stay allowed, as in the general rule.
+LARGE_NUMBER_WORDS = re.compile(
+    r"\b(?:eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|"
+    r"nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|"
+    r"thousand|million|billion)\b",
+    re.IGNORECASE,
+)
+TACTIC_GUIDE = (
+    "What this message mainly does. JUSTIFY: gives a reason (an event, a need, "
+    "evidence). TRADE: offers something in return. QUESTION: asks the "
+    "counterpart something. ANCHOR: names a figure for what they want. "
+    "CONCEDE: lowers their own ask. ALTERNATIVE: only another offer, another "
+    "job or walking away. ACCEPT: agrees to the offer. OTHER: anything else."
+)
+
+
+def advice_pattern(max_length: int) -> str:
+    """A suggestion that starts with an action verb, within the field's length."""
+    verbs = "|".join(ADVICE_VERBS)
+    longest = max(len(verb) for verb in ADVICE_VERBS)
+    return f"^({verbs}) {ADVICE_TEXT}{{1,{max_length - longest - 1}}}$"
+
+
+def constrain_round_count(
+    ctx: RunContext[FeedbackRequest], request: ModelRequestContext
+) -> ModelRequestContext:
+    """Give local constrained decoding the exact cardinality for this transcript."""
+    params = request.model_request_parameters
+    output = params.output_object
+    schema = deepcopy(output.json_schema)
+    count = len(ctx.deps.rounds)
+    # The list sizes stay those of the instructions (1 to 3). A smaller cap
+    # made Gemma pack a third item into the second string ("… ”, 2, “You …").
+    props = schema["properties"]
+    # Ask for advice directly. Retrospective claims about what someone failed
+    # to do often mistake an offer for a request or reverse the two roles.
+    props["missed"]["items"]["pattern"] = advice_pattern(200)
+    props["next_try"]["pattern"] = advice_pattern(300)
+    props["next_try"]["description"] = (
+        "A short open question the player could ask the counterpart about the "
+        "term next time. Do not declare an agreement or propose a new figure."
+    )
+    props["missed"]["description"] = (
+        "Up to three constructive suggestions, each starting with an action "
+        "verb, or an empty list."
+    )
+    entries = []
+    for turn in ctx.deps.rounds:
+        entry = deepcopy(schema["$defs"]["RoundNote"])
+        # The model reads these (LOCAL_SCHEMA_TEMPLATE). "Another option"
+        # alone made a first request look like an ALTERNATIVE.
+        entry["properties"]["tactic"]["description"] = TACTIC_GUIDE
+        if getattr(turn, "argument_strength", None) == "WEAK":
+            entry["properties"]["tactic"]["description"] += (
+                " This message gave no new reason: use OTHER for a bare request "
+                "or pressure."
+            )
+        entry["properties"]["note"]["description"] = (
+            "The passage of this round's message that shows what it does; when "
+            "it gives a reason or an offer, quote that part."
+        )
+        if not QUANTITY.search(turn.user_message):
+            entry["properties"]["tactic"]["enum"].remove("ANCHOR")
+        if not re.search(
+            r"\?|^(?:please )?(?:who|what|when|where|how|why|can|could|would|is|are)\b",
+            turn.user_message,
+            re.I,
+        ):
+            entry["properties"]["tactic"]["enum"].remove("QUESTION")
+        props = entry["properties"]
+        props["number"] = {"const": turn.number}
+        props["note"]["enum"] = evidence_passages(turn.user_message)
+        # Generation order: the quote first, then what that quote does.
+        entry["properties"] = {key: props[key] for key in ("number", "note", "tactic")}
+        entries.append(entry)
+    # The runner prioritizes a homogeneous items rule over prefixItems.
+    del schema["properties"]["rounds"]["items"]
+    schema["properties"]["rounds"].update(
+        minItems=count, maxItems=count, prefixItems=entries
+    )
+    params = replace(params, output_object=replace(output, json_schema=schema))
+    return replace(request, model_request_parameters=params)
 
 
 feedback_agent = Agent(
     build_model(offline.feedback_model),
-    output_type=structured_output(FeedbackOutput),
+    output_type=NativeOutput(FeedbackOutput, template=LOCAL_SCHEMA_TEMPLATE)
+    if local_ollama()
+    else structured_output(FeedbackOutput),
     deps_type=FeedbackRequest,
+    capabilities=[Hooks(before_model_request=constrain_round_count)]
+    if local_ollama()
+    else [],
     instructions=INSTRUCTIONS,
+    model_settings={"temperature": 0.1} if local_ollama() else None,
     defer_model_check=True,  # no provider key needed at import (tests, CI)
     retries=2,
 )
@@ -69,7 +273,55 @@ feedback_agent = Agent(
 def check_feedback(
     ctx: RunContext[FeedbackRequest], output: FeedbackOutput
 ) -> FeedbackOutput:
+    if local_ollama():
+        # A figure the player never said was an offer or a private goal
+        # recast as the player's ask, or invented. Checked before the general
+        # number rule, whose hint ("use numbers from the transcript") led Gemma
+        # to swap one figure for another. The outcome table shows the numbers.
+        player_words = " ".join(turn.user_message for turn in ctx.deps.rounds)
+        lines = [*output.strengths, *output.missed, output.next_try]
+        flagged = [
+            line
+            for line in lines
+            if invented_numbers(line, player_words) or LARGE_NUMBER_WORDS.search(line)
+        ]
+        if flagged:
+            term = ctx.deps.items[0].name.lower()
+            quoted = " ".join(f"“{line}”" for line in flagged)
+            raise ModelRetry(
+                "Remove every figure from strengths and missed, and from next_try. "
+                f"Rewrite {quoted} referring to the {term} in words, without "
+                "any number."
+            )
+        third_person = [
+            line
+            for line in [*output.strengths, *output.missed]
+            if re.match(r"(?:They|Their|The player)\b", line)
+        ]
+        if third_person:
+            quoted = " ".join(f"“{line}”" for line in third_person)
+            raise ModelRetry(f"Write to the player as 'you'. Rewrite {quoted}.")
+        # The next try is a conversation with the counterpart, not with
+        # someone the player mentioned.
+        names = third_parties(player_words)
+        addressee = re.match(r"\w+(?: with)? (\w+)", output.next_try)
+        if addressee and addressee.group(1) in names:
+            raise ModelRetry(
+                f"next_try is advice for the next talk with {ctx.deps.counterpart}: "
+                "say what to ask or offer them."
+            )
     problems = feedback_problems(output, ctx.deps)
+    if local_ollama() and not problems:
+        notes = []
+        for row, turn in zip(output.rounds, ctx.deps.rounds, strict=True):
+            if row.note not in evidence_passages(turn.user_message):
+                raise ModelRetry(
+                    f"Select a passage from the player in round {turn.number}."
+                )
+            note = f"{NOTE_LEADS[row.tactic]}: “{row.note}”"
+            notes.append(row.model_copy(update={"note": note}))
+        output = FeedbackOutput.model_validate({**output.model_dump(), "rounds": notes})
+        problems = feedback_problems(output, ctx.deps)
     if problems:
         raise ModelRetry(" ".join(problems))
     return output

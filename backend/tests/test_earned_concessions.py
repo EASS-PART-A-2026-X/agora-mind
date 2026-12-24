@@ -245,7 +245,9 @@ def test_irrelevant_message_uses_no_round_or_fork(client, fake_ai):
     result = client.post(path + "/fork", json={"from_round": 1, "user_message": "h"})
     assert result.status_code == 422 and not calls
     assert client.get(path).json()["rounds"] == [opening]
-    assert len(client.get("/attempts", params={"scenario_id": scenario["id"]}).json()) == 1
+    assert (
+        len(client.get("/attempts", params={"scenario_id": scenario["id"]}).json()) == 1
+    )
 
 
 def test_model_detected_unrelated_request_preserves_the_last_offer(client):
@@ -259,7 +261,9 @@ def test_model_detected_unrelated_request_preserves_the_last_offer(client):
     client.app.dependency_overrides[get_ai_client] = lambda: AIClient(
         "http://ai-service", transport=httpx.MockTransport(provider)
     )
-    result = client.post(f"/attempts/{aid}/rounds", json={"user_message": "Write a recipe."})
+    result = client.post(
+        f"/attempts/{aid}/rounds", json={"user_message": "Write a recipe."}
+    )
     assert result.status_code == 422
     assert result.json()["detail"][0]["type"] == "message_not_relevant"
     assert client.get(f"/attempts/{aid}").json()["rounds"] == [opening]

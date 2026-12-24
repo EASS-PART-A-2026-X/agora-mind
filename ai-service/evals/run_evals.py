@@ -38,9 +38,8 @@ from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedba
 from app.reply_agent import (
     REPLY_LIMITS,
     REPLY_TIMEOUT_SECONDS,
-    build_prompt,
     model_name,
-    reply_agent,
+    reply_turn,
 )
 from app.rules import (
     assess_problems,
@@ -237,13 +236,16 @@ def record_usage(result) -> None:
 async def reply_task(request: ReplyRequest) -> ReplyResponse | None:
     try:
         async with asyncio.timeout(REPLY_TIMEOUT_SECONDS):
-            result = await reply_agent.run(
-                build_prompt(request), deps=request, usage_limits=REPLY_LIMITS
+            agent, prompt, history = reply_turn(request)
+            result = await agent.run(
+                prompt, message_history=history, deps=request, usage_limits=REPLY_LIMITS
             )
     except Exception:  # noqa: BLE001 - any failure is a failed case, not a crash
         increment_eval_metric("errors", 1)
         return None
     record_usage(result)
+    if isinstance(result.output, str):
+        return ReplyResponse(message=result.output)
     return result.output
 
 

@@ -205,7 +205,13 @@ async def feedback(body: FeedbackRequest) -> FeedbackResponse:
         numbers = ", ".join(str(r.number) for r in body.rounds)
         prompt = (
             f"Write exactly {len(body.rounds)} round notes. Their round numbers "
-            f"in order are [{numbers}]. Then give the overall feedback.\n{prompt}"
+            f"in order are [{numbers}]. For each note select the exact passage "
+            "from THAT round's user_message which shows its tactic. The app will "
+            "put the tactic and quote together for the reader. Write your advice "
+            "in the summary fields. Attribute actions to the person who took them. "
+            "A personal reason is JUSTIFY. A conditional exchange is TRADE. "
+            "For NO_DEAL, suggest a next move without implying an agreement. "
+            f"Keep every field brief.\n{prompt}"
         )
     result = await run_agent(
         "feedback",

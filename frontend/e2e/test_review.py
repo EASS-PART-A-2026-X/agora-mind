@@ -80,9 +80,7 @@ def test_leave_request_moves_only_after_a_reason_and_reviews_the_exchange(page):
             if trade["counterpart_offer"][0]["above_floor"]
             else "Your walk-away point was 5 days."
         )
-        expect(
-            page.get_by_text(boundary_summary, exact=False)
-        ).to_be_visible()
+        expect(page.get_by_text(boundary_summary, exact=False)).to_be_visible()
         action(page, "Get feedback").click()
         expect(page.get_by_text("Next time", exact=True)).to_be_visible()
         review = page.get_by_text("Review your messages by round", exact=True)

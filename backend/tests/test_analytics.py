@@ -80,7 +80,8 @@ def test_the_events_of_one_practice(client, fake):
     attempt = new_attempt(client, scenario["id"])
     add_rounds(client, attempt["id"], 2)
     client.post(
-        f"/attempts/{attempt['id']}/fork", json={"from_round": 1, "user_message": "Can we discuss the rate?"}
+        f"/attempts/{attempt['id']}/fork",
+        json={"from_round": 1, "user_message": "Can we discuss the rate?"},
     )
     client.post(f"/attempts/{attempt['id']}/close", json={"outcome": "NO_DEAL"})
     client.post(f"/scenarios/{scenario['id']}/copy", json={"difficulty": "HARD"})

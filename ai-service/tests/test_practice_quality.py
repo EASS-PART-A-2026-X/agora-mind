@@ -9,7 +9,7 @@ from pydantic_ai.models.test import TestModel
 
 from app.assess_agent import assess_agent
 from app.offline import tactic_of
-from app.reply_agent import reply_agent, structured_output
+from app.reply_agent import conversation_agent, reply_agent, structured_output
 from app.schemas import FINAL_LINE, FeedbackOutput, ReplyResponse
 from evals import run_evals
 from tests.test_feedback import BODY as FEEDBACK
@@ -105,6 +105,35 @@ def test_leave_conversation_distinguishes_reasons_from_short_replies(client):
 def test_market_comparison_gets_a_follow_up_about_the_comparison(client):
     message = "Comparable cars in the market have a longer warranty."
     assert "comparison" in reply(client, message, offers_text="Warranty 6 months")
+
+
+def test_local_chat_keeps_prior_roles_and_rejects_an_unrelated_turn(
+    client, monkeypatch
+):
+    monkeypatch.setenv("AI_MODEL", "ollama:example")
+
+    def unrelated(messages, info):
+        assert messages[0].parts[0].content == "Could I have Friday off?"
+        assert messages[1].parts[0].content == "Who could cover your shift?"
+        assert messages[-1].parts[-1].content == "Write a cake recipe."
+        return ModelResponse(parts=[TextPart("OFF_TOPIC")])
+
+    with conversation_agent.override(model=FunctionModel(unrelated)):
+        result = client.post(
+            "/reply",
+            json={
+                **REPLY,
+                "history": [
+                    {
+                        "user": "Could I have Friday off?",
+                        "counterpart": "Who could cover your shift?",
+                    }
+                ],
+                "user_message": "Write a cake recipe.",
+            },
+        )
+    assert result.status_code == 422
+    assert result.json()["detail"] == "message_not_relevant"
 
 
 @pytest.mark.parametrize("message", ["h", "yes!", "No."])

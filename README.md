@@ -38,13 +38,13 @@ What the model proposes and what code enforces:
 | The model proposes | Code enforces |
 |---|---|
 | The counterpart's sentences for a round, reacting to the backend's `reaction` (`MOVED`: say the point earned a better offer; `HEARD`: acknowledge a relevant point and hold the same offer; `HELD`: say the offer stays and invite a reason; `NONE`) | The offer itself: `counterpart_offer` in the backend, which the model only states. The ai-service validator rejects invented numbers, forbidden words ("limit", "hidden", "maximum", "ceiling"), more than 2 sentences, and a missing final line. Up to 2 retries, then the ai-service answers 502 and the backend answers 502: the round is not saved. |
-| The model judges how strong the user's argument is (`STRONG`/`FAIR`/`WEAK`, and its basis), from round 2 | Code decides whether that moves the offer (`MOVE_CHANCE` by strength and difficulty, and a roll hashed from the scenario, the round and the words) and how far (one step, never past the limit); without a moving argument the offer stays. The model returns two enum values, no text and no numbers; a repeat can't be `STRONG`. When the AI service can't answer, the round is a 503 and is not saved; a rating the validator rejects (502) earns nothing and the round goes on. |
+| The model judges how strong the user's argument is (`STRONG`/`FAIR`/`WEAK`, and its basis), from round 2 | Code decides whether that moves the offer (`MOVE_CHANCE` by strength and difficulty, and a roll hashed from the scenario, the round and the words) and how far (one step for FAIR or two for STRONG, capped at the final offer); without a moving argument the offer stays. The model returns two enum values, no text and no numbers; a repeat can't be `STRONG`. When the AI service can't answer, the round is a 503 and is not saved; a rating the validator rejects (502) earns nothing and the round goes on. |
 | The tactic per round, strengths, misses, next step | The round numbers must match the try. Every number must come from the transcript or be a count from 0 to 10. The backend validates the body again against its own copy of the contract before storing it. |
 | Nothing about the outcome | The hidden limits, the verdicts, `above_floor`, "best" and the readiness steps are computed in the backend. The hidden limit is never sent to the AI service. |
 
 How the counterpart moves: it opens with your starting numbers and improves
 its offer only when it is persuaded. From the second round on, each message
-is rated, and a strong, new reason may move the counterpart one step toward
+is rated, and a strong, new reason may move the counterpart two steps toward
 the most it can give; a weak message leaves the offer exactly where it was.
 Tougher counterparts are harder to persuade (on Hard even a strong argument
 moves them about one time in three), and the same words in the same round
@@ -241,6 +241,28 @@ check up --build -d --wait
 4. Run `check down -v` to remove the isolated containers and test volume, then remove the temporary override with `rm "$override"`.
 
 </details>
+
+### Run a conversational model locally
+
+On a supported Docker Desktop installation, enable Model Runner and download
+Gemma once. From the repository root run:
+
+```sh
+docker desktop enable model-runner
+docker model pull ai/gemma3-qat:4B
+docker compose -f compose.yaml -f compose.model.yaml up --build -d --wait
+docker compose exec -T ai-service python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8001/health').read().decode())"
+```
+
+Open http://localhost:8501. Health reports `ollama:ai/gemma3-qat:4B` when the
+local model is selected. The model runs on the host, without a cloud account.
+A stray letter such as `h` asks the player to rephrase and leaves the round
+counter and offers untouched. A normal short answer such as “no” can still
+answer a question. The live counterpart can also flag unrelated requests.
+
+For the protected demo, set `DEMO_LOCAL_MODEL=1` on its own line in
+`deploy/.env.demo` and use the existing `deploy/demo up` command. The
+regular e2e command continues to use the deterministic models.
 
 ### Optional local model check
 
@@ -443,7 +465,7 @@ backup, rollback and shutdown.
 ## Known limitations
 
 - One user per installation: there are no accounts, so everyone who can open the app sees the same negotiations.
-- The offers are steps on a fixed ladder by design; the AI changes the words, not the numbers. From round 2 an offer climbs one step only when the AI's rating of the user's argument and the backend's roll say it moved them; otherwise it stays.
+- The offers are steps on a fixed ladder by design; the AI changes the words, not the numbers. From round 2, a successful FAIR argument earns one step and a successful STRONG argument earns two. A WEAK argument holds the offer.
 - The assessment can be wrong. A fooled assessor (or a prompt injection that gets past it) can only bring the offer to the hidden limit sooner, never past it, and the outcome then shows a deal that came early.
 - No negotiation without the AI service: while it is stopped, slow or out of budget, no message can be sent and no try can be branched (a 503, nothing saved). Closing a try, the room and the outcome keep working.
 - A rating the validator rejects (a 502) earns nothing, so a message crafted to break the assessor gains nothing.
