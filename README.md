@@ -6,8 +6,8 @@ Agora Mind is a negotiation practice app. Rehearse a salary discussion, purchase
 
 Choose **How it works** on the overview to try a fictional salary conversation. Pick a priority, compare two replies and see how each opens a different discussion. The example runs locally in the session and leaves saved negotiations and drafts untouched.
 
-1. **Prepare.** Choose a scenario or create your own. Set a target, the least you would accept, and talking points.
-2. **Practise.** Negotiate with an AI counterpart for up to ten rounds. Branch from an earlier round to try a different answer while keeping the original conversation.
+1. **Prepare.** Choose a scenario or create your own. When the setup chat suggests topics, pick one or choose **Other…** to name your own. For the target and the least you would accept, you can enter `2 or more` when higher is better, or `2 or less` when lower is better. Both save the boundary value `2`. Add talking points before practice.
+2. **Practise.** Negotiate with an AI counterpart for up to ten rounds. Choose **Continue practice** at the top of the room to reopen that scenario's newest active try. Branch from an earlier round to try a different answer while keeping the original conversation.
 3. **Review.** Compare the result with your targets and limits, and ask the AI coach for a round-by-round review.
 
 The backend decides every offer and keeps every rule; the AI service only writes the counterpart's words and the coach's feedback. When the AI service is down, no message is sent and nothing is saved: the page says so and keeps your text to send again; everything else (the room, closing a try, the outcome) keeps working.
@@ -89,6 +89,8 @@ docker compose up --build -d --wait
 Open the [app](http://localhost:8501) or the [API docs](http://localhost:8000/docs). The first run adds three example negotiations. Only the backend and the frontend are published, on `127.0.0.1`; ai-service is reachable only from the backend.
 
 `docker compose down` stops the services and keeps the database. Compose uses the legacy project name `socratic-mind`, so the volume `socratic-mind_backend-data` keeps negotiations from before the rebrand.
+
+Everyone who opens this local installation shares one profile and practice history. For a class demo, give each participant their own [protected demo login](docs/deployment-proposal.md#issue-individual-logins). The grader and up to four invited guests each get a separate workspace.
 
 <details>
 <summary>Run without Docker</summary>

@@ -275,8 +275,14 @@ def fmt_meeting(iso: str | None) -> str:
     return f"{when:%a} {when.day} {when:%b}, {when:%H:%M}"
 
 
-def parse_number(text: str) -> float | None:
-    """ "18000", "18,000", "18k", "12.5", "1.5k" -> a number; anything else None."""
+def parse_number(text: str, direction: str | None = None) -> float | None:
+    """Read an amount, including a bound in the item's preferred direction."""
+    if direction in {"MORE", "LESS"}:
+        prefix, suffix = (
+            ("at least", "or more") if direction == "MORE" else ("at most", "or less")
+        )
+        text = " ".join(text.lower().split())
+        text = text.removeprefix(prefix + " ").removesuffix(" " + suffix)
     cleaned = text.strip().lower().replace(",", "").replace(" ", "")
     factor = 1.0
     if cleaned.endswith("k"):
@@ -1831,7 +1837,8 @@ def read_editor(state: dict, step: str, item: int, labels: api.Labels):
         typed = st.text_input(CHANGE_ANSWER, value=prefill, key="setup_edit_text")
         typed = typed.strip()
         if step in NUMBER_STEPS:
-            value = parse_number(typed)
+            direction = state["answers"]["items"][item].get("direction")
+            value = parse_number(typed, direction if step != "start" else None)
             shown = None if value is None else fmt_number(value)
             if value is None:
                 problem = NOT_A_NUMBER.format(typed=typed)
@@ -2054,7 +2061,8 @@ def typed_answer(state: dict, typed: str, labels: api.Labels):
     after a re-ask, a "Did you mean", a long-name question or a saved label."""
     step = state["step"]
     if step in NUMBER_STEPS:
-        number = parse_number(typed)
+        direction = state["answers"]["items"][state["item"]].get("direction")
+        number = parse_number(typed, direction if step != "start" else None)
         if number is None:
             reask(state, typed, NOT_A_NUMBER.format(typed=typed))
         return number, fmt_number(number)
@@ -2329,6 +2337,14 @@ def setup_screen(draft: dict | None) -> None:
         )
         if picked:
             chosen = (picked, picked)
+        with st.popover("Other…"):
+            with st.form(f"setup_custom_item_{n}"):
+                custom_name = st.text_input("What would you like to agree on?")
+                if st.form_submit_button("Use this topic"):
+                    if custom_name.strip():
+                        chosen = (custom_name.strip(), custom_name.strip())
+                    else:
+                        st.error("Enter a topic name.")
 
     typing = (step in TEXT_STEPS or step in NUMBER_STEPS) and not confirming
     typed = st.chat_input(
@@ -2895,6 +2911,13 @@ def room_screen(sid: int) -> None:
                 st.session_state[f"edit_open_{sid}"] = True
             delete_negotiation_button(scenario, key=f"delete_scenario_{sid}")
     with st.container(key="room-practice", horizontal_alignment="center"):
+        active_id = max(
+            (a["id"] for a in attempts if a["status"] == "ACTIVE"), default=None
+        )
+        if active_id is not None and st.button(
+            "Continue practice", icon=":material/play_arrow:", key=f"continue_{sid}"
+        ):
+            open_screen(attempt=active_id)
         if st.button(
             "Start practice chat",
             width="stretch",
