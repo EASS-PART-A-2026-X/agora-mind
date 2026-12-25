@@ -1107,7 +1107,8 @@ def overview(scenarios: list[api.Scenario], summaries: dict, draft, profile) -> 
                         key="overview_resume",
                         width="stretch",
                     ):
-                        open_screen(attempt=latest["id"])
+                        sid = latest["scenario_id"]
+                        resume_dialog(title, load("Loading tries…", api.attempt_history, sid))
                 elif upcoming:
                     st.html('<div class="overline">Your next conversation</div>')
                     home_start(upcoming)
@@ -2871,6 +2872,29 @@ def history_button(sid: int, key: str) -> None:
         open_screen(scenario=sid, view="tries")
 
 
+@st.dialog("Continue practice")
+def resume_dialog(title: str, attempts: list[api.Attempt]) -> None:
+    st.write(plain(title))
+    numbers = try_numbers(attempts)
+    active = sorted(
+        (a for a in attempts if a["status"] == "ACTIVE"),
+        key=lambda a: a["id"],
+        reverse=True,
+    )
+    if not active:
+        st.info("There are no active tries for this negotiation.")
+    for attempt in active:
+        aid = attempt["id"]
+        if attempt["rounds_used"] >= attempt["max_rounds"]:
+            action = "Choose an outcome"
+        else:
+            action = f"Resume at round {on_round(attempt)}"
+        if st.button(f"Try {numbers[aid]} · {action}", key=f"resume_try_{aid}"):
+            open_screen(attempt=aid)
+        if attempt["rounds"]:
+            st.caption("Last message: " + plain(attempt["rounds"][-1]["user_message"]))
+
+
 def tries_card(sid: int, attempts: list[api.Attempt]) -> None:
     numbers = try_numbers(attempts)
     with st.container(border=True, key=f"box-tries-{sid}"):
@@ -2911,13 +2935,10 @@ def room_screen(sid: int) -> None:
                 st.session_state[f"edit_open_{sid}"] = True
             delete_negotiation_button(scenario, key=f"delete_scenario_{sid}")
     with st.container(key="room-practice", horizontal_alignment="center"):
-        active_id = max(
-            (a["id"] for a in attempts if a["status"] == "ACTIVE"), default=None
-        )
-        if active_id is not None and st.button(
+        if any(a["status"] == "ACTIVE" for a in attempts) and st.button(
             "Continue practice", icon=":material/play_arrow:", key=f"continue_{sid}"
         ):
-            open_screen(attempt=active_id)
+            resume_dialog(scenario["title"], attempts)
         if st.button(
             "Start practice chat",
             width="stretch",

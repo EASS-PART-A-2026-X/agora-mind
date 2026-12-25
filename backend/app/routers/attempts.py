@@ -237,6 +237,7 @@ class RoundInputs:
     history: list[dict[str, str]]  # the last HISTORY_TURNS rounds
     earlier_steps: int  # earlier rounds of this attempt that climbed
     previous_offers_text: str  # the last round's offers, "" if none
+    previous_strong_held: bool
 
 
 @dataclass(frozen=True)
@@ -315,6 +316,11 @@ def _read_round_inputs(
             if r.number > 1
         ),
         previous_offers_text=previous_offers_text,
+        previous_strong_held=bool(
+            earlier
+            and last.argument_strength == Strength.STRONG
+            and not last.argument_moved
+        ),
     )
 
 
@@ -370,10 +376,18 @@ def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
     """Assess the argument (when allowed), decide the move, compute the offers,
     the scripted reply as a fallback, and the /reply request."""
     assessment, strength = _assess(ai, inputs)
-    moved = assessment is Assessment.assessed and decide_move(
-        strength,
-        inputs.difficulty,
-        move_roll(inputs.scenario_id, inputs.number, inputs.user_message),
+    second_strong = (
+        inputs.difficulty == Difficulty.MEDIUM
+        and inputs.previous_strong_held
+        and strength == Strength.STRONG
+    )
+    moved = assessment is Assessment.assessed and (
+        second_strong
+        or decide_move(
+            strength,
+            inputs.difficulty,
+            move_roll(inputs.scenario_id, inputs.number, inputs.user_message),
+        )
     )
     earned = (
         2 if moved and strength is Strength.STRONG else int(climbed(assessment, moved))

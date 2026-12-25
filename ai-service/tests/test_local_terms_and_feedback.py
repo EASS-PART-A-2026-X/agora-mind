@@ -487,3 +487,62 @@ def test_local_coach_writes_to_the_player_as_you(monkeypatch):
     )
     with pytest.raises(ModelRetry, match="as 'you'"):
         check_feedback(SimpleNamespace(deps=_feedback_request()), output)
+
+
+@pytest.mark.parametrize(
+    "message,is_opener",
+    [
+        (
+            "Could we discuss my hourly rate for tutoring your daughter in algebra?",
+            True,
+        ),
+        ("Can we talk about the delivery fee?", True),
+        ("Could we discuss my rate given the extra preparation?", False),
+        ("Can we discuss delivery? I can collect the boxes myself.", False),
+    ],
+)
+def test_local_coach_distinguishes_opening_a_topic_from_support(message, is_opener):
+    from app.feedback_agent import discussion_opener
+
+    assert discussion_opener(message) is is_opener
+
+
+def test_local_coach_does_not_credit_the_counterpart_with_the_player_trade(monkeypatch):
+    from pydantic_ai import ModelRetry
+
+    from app.feedback_agent import check_feedback
+
+    monkeypatch.setattr("app.feedback_agent.local_ollama", lambda: True)
+    request = _feedback_request()
+    output = FeedbackOutput(
+        rounds=[dict(number=1, tactic="TRADE", note="I can add a report.")],
+        strengths=["You offered a report."],
+        next_try="Ask what their reasoning is for offering the report.",
+    )
+    with pytest.raises(ModelRetry, match="origin"):
+        check_feedback(SimpleNamespace(deps=request), output)
+    output.next_try = "Ask what they would want to learn from your report."
+    assert (
+        check_feedback(SimpleNamespace(deps=request), output).next_try
+        == output.next_try
+    )
+
+
+def test_local_coach_keeps_third_party_shift_with_its_owner(monkeypatch):
+    from pydantic_ai import ModelRetry
+
+    from app.feedback_agent import check_feedback
+
+    monkeypatch.setattr("app.feedback_agent.local_ollama", lambda: True)
+    trade = "Maya will cover Friday if I cover her Sunday shift."
+    request = _feedback_request(rounds=[dict(number=1, user_message=trade)])
+    output = FeedbackOutput(
+        rounds=[dict(number=1, tactic="TRADE", note=trade)],
+        strengths=["You proposed an exchange."],
+        missed=["Confirm with the manager that you will cover your Sunday shift."],
+        next_try="Ask whether the arrangement works for the team.",
+    )
+    with pytest.raises(ModelRetry, match="someone else's Sunday shift"):
+        check_feedback(SimpleNamespace(deps=request), output)
+    output.missed = ["Confirm with the manager that Maya can cover Friday."]
+    assert check_feedback(SimpleNamespace(deps=request), output).missed == output.missed

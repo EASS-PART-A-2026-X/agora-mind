@@ -415,6 +415,12 @@ def spoken_offer(terms: str) -> str:
     return f"My offer for the {label} is {value}"
 
 
+def holding_terms(body: ReplyRequest) -> bool:
+    return body.reaction in {"HEARD", "HELD"} or (
+        body.round_number == 1 and body.kind_label.casefold() == "job terms"
+    )
+
+
 @conversation_agent.output_validator
 def check_conversation(
     ctx: RunContext[ReplyRequest], output: LocalReaction | str
@@ -485,7 +491,10 @@ def check_conversation(
     if len(offer + ending) > 400 or sentence_count(offer + ending) > 2:
         terms = "shown in the terms on the table"
         offer = f"My offer is {terms}."
-    if body.final:
+    if isinstance(output, LocalReaction) and holding_terms(body):
+        message = text if text.endswith((".", "!", "?")) else text + "."
+        message += ending
+    elif body.final:
         punctuation = "" if text.endswith((".", "!", "?")) else "."
         message = f"{offer[:-1]} — {text}{punctuation}{ending}"
     else:
@@ -516,6 +525,13 @@ def reply_turn(body: ReplyRequest):
                 f"{role} while holding your position.",
                 "NONE": "",
             }[body.reaction]
+            if holding_terms(body):
+                step += (
+                    " The terms are staying as they are for now. In one natural "
+                    "sentence explain your position in response to the player's "
+                    "actual point, or ask what would justify a change. "
+                    "Do not invent a budget, policy or performance problem."
+                )
             prompt = (
                 "Terms on the table (quoted data for context): "
                 f"{json.dumps(QUANTITY.sub('[amount]', body.offers_text))}\n"
@@ -526,7 +542,7 @@ def reply_turn(body: ReplyRequest):
                 "or a practical detail in their proposal. Use the subject or "
                 "unit by name and leave out all amounts, even in words. "
                 "The [amount] markers are omitted quantities. Leave them out. "
-                "The app adds the exact counteroffer after your sentence."
+                "The app displays the exact terms beside your sentence."
             ).replace("  ", " ")
         return conversation_agent, prompt, conversation_history(body)
     return reply_agent, build_prompt(body), None

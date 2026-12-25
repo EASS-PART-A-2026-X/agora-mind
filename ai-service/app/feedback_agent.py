@@ -105,7 +105,9 @@ def build_prompt(request: FeedbackRequest) -> str:
             "counterpart, so there 'my' is the player's and 'your' is the "
             "counterpart's. Write to the player as 'you', and use 'their' only "
             "for the counterpart's people (for example 'their daughter'). Never "
-            "advise revealing the private floor. "
+            "advise revealing the private floor. When the player proposes an "
+            "exchange, ask what the counterpart thinks of the player’s idea. "
+            "Never assume the counterpart suggested it. "
             "In missed and next_try advise the player, not the counterpart.\n"
             f"{PROMPT_HEAD}\n{json.dumps(data, ensure_ascii=False)}"
         )
@@ -185,6 +187,23 @@ TACTIC_GUIDE = (
 )
 
 
+def discussion_opener(message: str) -> bool:
+    """A bare invitation to discuss a topic does not itself support the ask."""
+    return bool(
+        re.fullmatch(
+            r"(?:could|can|shall|may) we (?:discuss|talk about|go over) [^.!?;]+[?]?",
+            message.strip(),
+            re.I,
+        )
+        and not re.search(
+            r"\b(?:because|since|given|due to|in light of|in exchange|if|"
+            r"based on|considering|reflects?|as a result|now that)\b|[,—:]",
+            message,
+            re.I,
+        )
+    )
+
+
 def advice_pattern(max_length: int) -> str:
     """A suggestion that starts with an action verb, within the field's length."""
     verbs = "|".join(ADVICE_VERBS)
@@ -238,6 +257,11 @@ def constrain_round_count(
             re.I,
         ):
             entry["properties"]["tactic"]["enum"].remove("QUESTION")
+        if discussion_opener(turn.user_message):
+            entry["properties"]["tactic"]["enum"].remove("JUSTIFY")
+            entry["properties"]["tactic"]["description"] += (
+                " Opening a topic is OTHER unless the question seeks information."
+            )
         props = entry["properties"]
         props["number"] = {"const": turn.number}
         props["note"]["enum"] = evidence_passages(turn.user_message)
@@ -301,6 +325,38 @@ def check_feedback(
         if third_person:
             quoted = " ".join(f"“{line}”" for line in third_person)
             raise ModelRetry(f"Write to the player as 'you'. Rewrite {quoted}.")
+        # Counterpart dialogue is omitted from the local prompt. Advice may ask
+        # what they think of a proposal, but cannot establish they originated it.
+        for advice in [*output.missed, output.next_try]:
+            if re.search(
+                r"\b(?:their|his|her) (?:reason(?:ing)?|rationale|motivation) "
+                r"(?:is |was )?for (?:offering|proposing|suggesting)\b|"
+                r"\bwhy (?:they|he|she) (?:offered|proposed|suggested)\b",
+                advice,
+                re.I,
+            ):
+                raise ModelRetry(
+                    f"Rewrite “{advice}” as a question about whether the proposal "
+                    "meets the counterpart's needs. Its origin is not established."
+                )
+        # In a practice exchange, "her Sunday shift" is a third party's.
+        # A suggested line to the counterpart must not turn it into "your
+        # Sunday shift". Match the dated term itself, not the person's name.
+        owned_terms = re.findall(
+            r"\b(?:his|her|their) ((?:Monday|Tuesday|Wednesday|Thursday|"
+            r"Friday|Saturday|Sunday) [a-z]+)\b",
+            player_words,
+            re.I,
+        )
+        for term in owned_terms:
+            if re.search(rf"\b(?:my|your|our) {re.escape(term)}\b", player_words, re.I):
+                continue
+            if re.search(rf"\byour {re.escape(term)}\b", " ".join(lines), re.I):
+                raise ModelRetry(
+                    f"The player described someone else's {term}. Ask whether "
+                    "the player's arrangement works for the counterpart without "
+                    "reassigning anyone's responsibilities."
+                )
         # The next try is a conversation with the counterpart, not with
         # someone the player mentioned.
         names = third_parties(player_words)
