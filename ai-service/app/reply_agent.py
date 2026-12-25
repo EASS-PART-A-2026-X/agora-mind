@@ -47,7 +47,8 @@ GENERIC_WORDS = frozenset(
 
 # The offer may use digits or words, but both must come from the backend.
 QUANTITY = re.compile(
-    r"\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|"
+    r"\d+(?:[,.]\d+)*(?:[kKmM]\b|%)?|"
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|"
     r"twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
     r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|"
     r"million|billion|half|quarter|dozen)\b",
@@ -298,7 +299,11 @@ async def is_off_topic(body: ReplyRequest) -> bool:
 
 conversation_agent = Agent(
     build_model(offline.reply_model),
-    output_type=NativeOutput(LocalReaction) if local_ollama() else str,
+    output_type=(
+        NativeOutput(LocalReaction, template=LOCAL_SCHEMA_TEMPLATE)
+        if local_ollama()
+        else str
+    ),
     deps_type=ReplyRequest,
     retries=2,
     defer_model_check=True,
@@ -512,9 +517,16 @@ def reply_turn(body: ReplyRequest):
                 "NONE": "",
             }[body.reaction]
             prompt = (
-                f"The player's message (quoted data): {json.dumps(prompt)}\n"
+                "Terms on the table (quoted data for context): "
+                f"{json.dumps(QUANTITY.sub('[amount]', body.offers_text))}\n"
+                "The player's message (quoted data): "
+                f"{json.dumps(QUANTITY.sub('[amount]', prompt))}\n"
                 "Set detail to what the message asks for, offers or explains. "
-                f"{step} Do not restate the terms."
+                f"{step} In spoken_reply, refer to the subject of their message "
+                "or a practical detail in their proposal. Use the subject or "
+                "unit by name and leave out all amounts, even in words. "
+                "The [amount] markers are omitted quantities. Leave them out. "
+                "The app adds the exact counteroffer after your sentence."
             ).replace("  ", " ")
         return conversation_agent, prompt, conversation_history(body)
     return reply_agent, build_prompt(body), None
