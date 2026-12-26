@@ -20,7 +20,7 @@ def test_save_a_label_and_see_it_offered(client: TestClient) -> None:
     assert row["created_at"].endswith("Z")
     labels = client.get("/labels").json()
     assert labels["kind_labels"] == ["Flat share"]
-    assert labels == {"kind_labels": ["Flat share"], "unit_labels": []}
+    assert labels == {"kind_labels": ["Flat share"], "unit_labels": ["GB"]}
 
 
 def test_saving_again_is_idempotent_ignoring_case(client: TestClient) -> None:
@@ -28,7 +28,7 @@ def test_saving_again_is_idempotent_ignoring_case(client: TestClient) -> None:
     again = save(client, "unit", "SESSIONS")
     assert again.status_code == 200
     assert again.json() == first  # the existing row, spelling unchanged
-    assert client.get("/labels").json()["unit_labels"] == ["sessions"]
+    assert client.get("/labels").json()["unit_labels"] == ["GB", "sessions"]
 
 
 def test_the_same_text_may_be_saved_for_each_kind(client: TestClient) -> None:
@@ -36,7 +36,7 @@ def test_the_same_text_may_be_saved_for_each_kind(client: TestClient) -> None:
     assert save(client, "unit", "hours").status_code == 201
     assert client.get("/labels").json() == {
         "kind_labels": ["Hours"],
-        "unit_labels": ["hours"],
+        "unit_labels": ["GB", "hours"],
     }
 
 
@@ -52,7 +52,7 @@ def test_saved_and_used_labels_are_merged(client: TestClient) -> None:
     save(client, "unit", "sessions")
     labels = client.get("/labels").json()
     assert labels["kind_labels"] == ["Flat share", "Lease"]
-    assert labels["unit_labels"] == ["km", "sessions"]
+    assert labels["unit_labels"] == ["GB", "km", "sessions"]
 
 
 @pytest.mark.parametrize(
@@ -86,7 +86,7 @@ def test_delete_a_saved_label(client: TestClient) -> None:
     response = client.delete(f"/labels/{row['id']}")
     assert response.status_code == 204
     assert response.content == b""
-    assert client.get("/labels").json() == {"kind_labels": [], "unit_labels": []}
+    assert client.get("/labels").json() == {"kind_labels": [], "unit_labels": ["GB"]}
     again = client.delete(f"/labels/{row['id']}")
     assert again.status_code == 404
     assert again.json()["detail"] == f"Label {row['id']} not found"

@@ -20,7 +20,11 @@ def test_resume_without_fetching_transcripts(backend):
     ]
     page = run_app()
     assert not page.exception
-    assert has_text(page, "Continue practice · Salary review")
+    # The overview's data still comes from the one batched read, with no
+    # per-scenario summary or attempt fetches. (The resume entry itself
+    # moved under My negotiations in round 4, which loads each scenario's
+    # tries for its status lines.)
+    assert has_text(page, "What do you want to practise?")
     assert (
         backend.list_scenarios.calls.last.request.url.params["include_summary"]
         == "true"

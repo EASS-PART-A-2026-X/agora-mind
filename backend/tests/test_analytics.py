@@ -97,7 +97,7 @@ def test_the_events_of_one_practice(client, fake):
             SESSION,
             {
                 "round_number": 1,
-                "reply_source": "scripted",
+                "reply_source": "ai",
                 "assessment": "none",
                 "argument_moved": False,
                 "argument_strength": None,
@@ -108,10 +108,10 @@ def test_the_events_of_one_practice(client, fake):
             SESSION,
             {
                 "round_number": 2,
-                "reply_source": "scripted",
-                "assessment": "unavailable",
-                "argument_moved": False,
-                "argument_strength": None,
+                "reply_source": "ai",
+                "assessment": "assessed",
+                "argument_moved": True,
+                "argument_strength": "STRONG",
             },
         ),
         ("attempt_forked", SESSION, {}),
@@ -166,7 +166,7 @@ def test_a_failed_request_sends_nothing(client, fake):
                     "strengths": ["Calm."],
                     "missed": [],
                     "next_try": "Ask more.",
-                    "model": "offline",
+                    "model": "test-model",
                 },
             ),
             "ok",
@@ -188,12 +188,12 @@ def test_feedback_requested_says_how_it_went(client, fake, ai_answer, result):
     assert fake.events[-1] == ("feedback_requested", SESSION, {"result": result})
 
 
-def test_feedback_without_an_ai_service_is_unavailable(client, fake, monkeypatch):
-    monkeypatch.delenv("AI_SERVICE_URL", raising=False)
+def test_feedback_without_an_ai_service_is_unavailable(client, fake):
     scenario = client.post("/scenarios", json=scenario_body()).json()
     attempt = new_attempt(client, scenario["id"])
     add_rounds(client, attempt["id"], 1)
     client.post(f"/attempts/{attempt['id']}/close", json={"outcome": "NO_DEAL"})
+    client.app.dependency_overrides.pop(get_ai_client)  # no AI service at all
     assert client.post(f"/attempts/{attempt['id']}/feedback").status_code == 503
     assert fake.events[-1] == (
         "feedback_requested",

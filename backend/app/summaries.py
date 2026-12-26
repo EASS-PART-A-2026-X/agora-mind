@@ -25,6 +25,7 @@ class _Progress:
     tries: int = 0
     closed_tries: int = 0
     latest_active: int | None = None
+    latest_active_rounds: int = 0
     argument_count: int = 0
     practised: bool = False
     # Keep terms grouped by deal. Several partial successes must never count
@@ -87,17 +88,34 @@ def with_summaries(
         return []
     ids = [s.id for s in scenarios]
     progress = {sid: _Progress() for sid in ids}
+    # One row per attempt, with its round count: the tries and closed_tries
+    # counts and the latest active try all come from this single query.
+    # The latest active try is the one with the most rounds played, not the
+    # newest: a one-round fork must not shadow the try it branched from.
+    # Ties go to the highest id.
     counts = (
-        select(Attempt.scenario_id, Attempt.status, func.count(), func.max(Attempt.id))
+        select(
+            Attempt.scenario_id,
+            Attempt.status,
+            Attempt.id,
+            func.count(Round.id),
+        )
+        .join(Round, col(Round.attempt_id) == Attempt.id, isouter=True)
         .where(col(Attempt.scenario_id).in_(ids))
-        .group_by(col(Attempt.scenario_id), col(Attempt.status))
+        .group_by(col(Attempt.scenario_id), Attempt.status, Attempt.id)
     )
-    for sid, status, count, latest in db.exec(counts):
-        progress[sid].tries += count
+    for sid, status, aid, rounds in db.exec(counts):
+        progress[sid].tries += 1
         if status == AttemptStatus.ACTIVE:
-            progress[sid].latest_active = latest
+            current = progress[sid].latest_active
+            if current is None or (rounds, aid) > (
+                progress[sid].latest_active_rounds,
+                current,
+            ):
+                progress[sid].latest_active = aid
+                progress[sid].latest_active_rounds = rounds
         else:
-            progress[sid].closed_tries += count
+            progress[sid].closed_tries += 1
     for sid, count in db.exec(
         select(Argument.scenario_id, func.count())
         .where(col(Argument.scenario_id).in_(ids))

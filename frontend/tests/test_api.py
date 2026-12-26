@@ -70,6 +70,24 @@ def test_create_scenario_posts_exactly_the_fields(mock) -> None:
     assert body(route)["meeting_at"] == "2026-12-03T09:00:00Z"
 
 
+def test_create_scenario_sends_role_and_traits_only_when_given(mock) -> None:
+    """Round 5: an example's counterpart role and traits were dropped at
+    creation. They are sent when the set-up copied them, and left out
+    otherwise — a set-up typed from scratch sends neither."""
+    route = mock.post("/scenarios").respond(201, json=SCENARIO)
+    args = {"title": "T", "counterpart": "c", "kind": "PURCHASE", "items": []}
+    api.create_scenario(**args)
+    assert "counterpart_role" not in body(route)
+    assert "counterpart_traits" not in body(route)
+    api.create_scenario(
+        **args,
+        counterpart_role="Private seller",
+        counterpart_traits=["Patient", "Knows the market"],
+    )
+    assert body(route)["counterpart_role"] == "Private seller"
+    assert body(route)["counterpart_traits"] == ["Patient", "Knows the market"]
+
+
 def test_update_scenario_sends_only_the_given_fields(mock) -> None:
     route = mock.patch("/scenarios/4").respond(200, json=SCENARIO)
     api.update_scenario(4, {"title": "New"})
@@ -202,6 +220,19 @@ def test_422_becomes_sentences_naming_the_field(mock) -> None:
     assert caught.value.detail == detail
 
 
+def test_422_with_a_string_detail_keeps_the_backends_sentence(mock) -> None:
+    mock.post("/scenarios").respond(
+        422, json={"detail": "The draft is larger than 20 KB."}
+    )
+    with pytest.raises(api.BackendError) as caught:
+        api.create_scenario(
+            title="", counterpart="x", kind="PURCHASE", difficulty="EASY", items=[]
+        )
+    assert str(caught.value) == (
+        "The draft is larger than 20 KB. Reload the page and try again."
+    )
+
+
 @pytest.mark.parametrize(
     ("loc", "label"),
     [
@@ -236,7 +267,7 @@ def test_422_item_numbers_follow_the_rows_the_user_filled() -> None:
         (
             "/scenarios/4",
             lambda: api.get_scenario(4),
-            "That negotiation no longer exists. Pick another one from the sidebar.",
+            "That negotiation no longer exists. Pick another one from My negotiations.",
         ),
         (
             "/attempts/12",

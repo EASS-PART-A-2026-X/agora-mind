@@ -23,10 +23,12 @@ from tests.conftest import item_body, scenario_body
 # target 400, limit 440.
 MORE_START, MORE_TARGET, MORE_LIMIT = 100.0, 150.0, 130.0
 LESS_START, LESS_TARGET, LESS_LIMIT = 500.0, 400.0, 440.0
-# The scripted counterpart's offers for these items (MEDIUM: limit at round 6),
-# index 0 is round 1. Written out by hand so the tests do not trust the code.
-MORE_OFFERS = [100.0, 100.0, 110.0, 110.0, 120.0, 130.0, 130.0, 130.0, 130.0, 130.0]
-LESS_OFFERS = [500.0, 490.0, 480.0, 470.0, 460.0, 440.0, 440.0, 440.0, 440.0, 440.0]
+# The offer ladder's values for these items (MEDIUM: a STRONG round earns
+# two ladder steps, so round n sits at step 2 * (n - 1), capped at 5; the
+# limit is reached at round 4), index 0 is round 1. Written out by hand so
+# the tests do not trust the code.
+MORE_OFFERS = [100.0, 110.0, 120.0, 130.0, 130.0, 130.0, 130.0, 130.0, 130.0, 130.0]
+LESS_OFFERS = [500.0, 480.0, 460.0, 440.0, 440.0, 440.0, 440.0, 440.0, 440.0, 440.0]
 
 DEAL = {"outcome": "DEAL"}
 NO_DEAL = {"outcome": "NO_DEAL"}
@@ -62,10 +64,10 @@ def set_limits(client: TestClient, scenario_id: int, limits: list[float]) -> Non
         db.commit()
 
 
-@pytest.fixture
-def scen(client: TestClient) -> dict:
+def _pinned_scenario(client: TestClient, difficulty: str) -> dict:
     """A scenario with one MORE item and one LESS item, limits pinned."""
     body = scenario_body(
+        difficulty=difficulty,
         items=[
             item_body(name="Rate", start_value=MORE_START, target_value=MORE_TARGET),
             item_body(
@@ -74,13 +76,30 @@ def scen(client: TestClient) -> dict:
                 start_value=LESS_START,
                 target_value=LESS_TARGET,
             ),
-        ]
+        ],
     )
     response = client.post("/scenarios", json=body)
     assert response.status_code == 201
     data = response.json()
     set_limits(client, data["id"], [MORE_LIMIT, LESS_LIMIT])
     return data
+
+
+@pytest.fixture
+def scen(client: TestClient) -> dict:
+    return _pinned_scenario(client, "MEDIUM")
+
+
+@pytest.fixture
+def hard_scen(client: TestClient) -> dict:
+    """The same pinned scenario, HARD: 10 rounds, for tests that need
+    more than the MEDIUM cap of 5."""
+    return _pinned_scenario(client, "HARD")
+
+
+@pytest.fixture
+def hard_attempt(client: TestClient, hard_scen: dict) -> dict:
+    return new_attempt(client, hard_scen["id"])
 
 
 def new_attempt(client: TestClient, scenario_id: int) -> dict:
@@ -128,9 +147,29 @@ def test_create_attempt(client: TestClient, scen: dict) -> None:
     assert data["closed_at"] is None
     assert data["rounds"] == []
     assert data["rounds_used"] == 0
-    assert data["max_rounds"] == 10
+    assert data["max_rounds"] == 5  # MEDIUM: 5 rounds (note 8)
     assert data["created_at"].endswith("Z")
     assert client.get(f"/attempts/{data['id']}").json() == data
+
+
+@pytest.mark.parametrize(
+    ("difficulty", "max_rounds"), [("EASY", 3), ("MEDIUM", 5), ("HARD", 10)]
+)
+def test_max_rounds_come_from_difficulty(
+    client: TestClient, difficulty: str, max_rounds: int
+) -> None:
+    """Note 8: the difficulty sets the number of rounds — Easy 3,
+    Medium 5, Hard 10 — and the limit is enforced at that count."""
+    scen = _pinned_scenario(client, difficulty)
+    attempt = new_attempt(client, scen["id"])
+    assert attempt["max_rounds"] == max_rounds
+    add_rounds(client, attempt["id"], max_rounds)
+    response = client.post(
+        f"/attempts/{attempt['id']}/rounds", json={"user_message": "one more"}
+    )
+    assert response.status_code == 409
+    assert f"{max_rounds} rounds" in response.json()["detail"]
+    assert client.get(f"/attempts/{attempt['id']}").json()["rounds_used"] == max_rounds
 
 
 def test_create_attempt_unknown_scenario_is_404(client: TestClient) -> None:
@@ -209,20 +248,20 @@ def test_rounds_are_numbered_by_the_server(client: TestClient, attempt) -> None:
         data = response.json()
         assert data["number"] == n
         assert data["user_message"] == f"m{n}"
-        assert data["counterpart_message"]  # the scripted reply
+        assert data["counterpart_message"]  # the fake AI's reply
     got = client.get(f"/attempts/{attempt['id']}").json()
     assert [r["number"] for r in got["rounds"]] == [1, 2, 3]
     assert got["rounds_used"] == 3
 
 
-def test_round_11_is_409(client: TestClient, attempt) -> None:
-    add_rounds(client, attempt["id"], 10)
+def test_round_11_is_409(client: TestClient, hard_attempt) -> None:
+    add_rounds(client, hard_attempt["id"], 10)
     response = client.post(
-        f"/attempts/{attempt['id']}/rounds", json={"user_message": "one more"}
+        f"/attempts/{hard_attempt['id']}/rounds", json={"user_message": "one more"}
     )
     assert response.status_code == 409
     assert "10 rounds" in response.json()["detail"]
-    got = client.get(f"/attempts/{attempt['id']}").json()
+    got = client.get(f"/attempts/{hard_attempt['id']}").json()
     assert got["rounds_used"] == 10
     assert got["status"] == "ACTIVE"
 
@@ -245,11 +284,41 @@ def test_round_rejects_invalid_body(client: TestClient, attempt, body) -> None:
     assert client.get(f"/attempts/{attempt['id']}").json()["rounds_used"] == 0
 
 
+# The offer ladder's values for these items on HARD (limit at round 5: a
+# STRONG round earns two of the 7 ladder steps), index 0 is round 1.
+# Written out by hand so the tests do not trust the code.
+MORE_OFFERS_HARD = [
+    100.0,
+    100.0,
+    110.0,
+    120.0,
+    130.0,
+    130.0,
+    130.0,
+    130.0,
+    130.0,
+    130.0,
+]
+LESS_OFFERS_HARD = [
+    500.0,
+    490.0,
+    470.0,
+    450.0,
+    440.0,
+    440.0,
+    440.0,
+    440.0,
+    440.0,
+    440.0,
+]
+
+
 def test_every_round_has_a_reply_and_one_offer_per_item(
     client: TestClient, scen, attempt
 ) -> None:
+    """MEDIUM: all 5 rounds (the cap) follow the hand-written ladder."""
     item_ids = [i["id"] for i in scen["items"]]  # in position order
-    for n in range(1, 11):
+    for n in range(1, 6):
         response = client.post(
             f"/attempts/{attempt['id']}/rounds", json={"user_message": f"try {n}"}
         )
@@ -268,9 +337,40 @@ def test_every_round_has_a_reply_and_one_offer_per_item(
     rounds = client.get(f"/attempts/{attempt['id']}").json()["rounds"]
     assert [offer_values(r) for r in rounds] == [
         list(pair) for pair in zip(MORE_OFFERS, LESS_OFFERS, strict=True)
+    ][:5]
+
+
+def test_every_round_on_hard_follows_the_ladder_and_ends_at_the_limit(
+    client: TestClient, hard_scen, hard_attempt, monkeypatch
+) -> None:
+    """HARD: all 10 rounds follow the hand-written ladder; the limit is
+    reached at round 5 (a STRONG round earns two of the 7 ladder steps),
+    and the final line appears only then."""
+    from app.routers import attempts as attempts_router
+
+    # A roll of 0.0: every STRONG rating moves them, so each round climbs.
+    monkeypatch.setattr(attempts_router, "move_roll", lambda *args: 0.0)
+    item_ids = [i["id"] for i in hard_scen["items"]]  # in position order
+    for n in range(1, 11):
+        response = client.post(
+            f"/attempts/{hard_attempt['id']}/rounds",
+            json={"user_message": f"try {n}"},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert isinstance(data["counterpart_message"], str)
+        assert data["counterpart_message"].strip()
+        assert [o["item_id"] for o in data["counterpart_offer"]] == item_ids
+        assert offer_values(data) == [
+            MORE_OFFERS_HARD[n - 1],
+            LESS_OFFERS_HARD[n - 1],
+        ]
+    rounds = client.get(f"/attempts/{hard_attempt['id']}").json()["rounds"]
+    assert [offer_values(r) for r in rounds] == [
+        list(pair) for pair in zip(MORE_OFFERS_HARD, LESS_OFFERS_HARD, strict=True)
     ]
-    assert "This is as far as I can go." in rounds[5]["counterpart_message"]
-    assert "This is as far as I can go." not in rounds[4]["counterpart_message"]
+    assert "This is as far as I can go." in rounds[4]["counterpart_message"]
+    assert "This is as far as I can go." not in rounds[3]["counterpart_message"]
 
 
 def test_offers_follow_item_position_not_insertion(client: TestClient) -> None:
@@ -299,18 +399,30 @@ def _db_limits(client: TestClient, scenario_id: int) -> dict[int, ScenarioItem]:
         return {row.id: row for row in rows}
 
 
-def test_seed_offers_never_go_beyond_the_hidden_limit(client: TestClient) -> None:
-    """10 rounds on each seed: offers stay between start and limit, never worsen,
-    and reach the limit exactly at ROUNDS_TO_LIMIT. Seeds are only read here
-    (attempts on an in-memory database), never edited."""
+def test_seed_offers_never_go_beyond_the_hidden_limit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Up to each seed's round cap (EASY 3, MEDIUM 5, HARD 10): offers stay
+    between start and limit, never worsen, and reach the limit exactly at
+    the first round whose climbs cover the ladder — round 3 on EASY, 4 on
+    MEDIUM, 5 on HARD, since a STRONG round earns two steps. Seeds are only
+    read here (attempts on an in-memory database), never edited. The roll is
+    pinned to 0.0 so every STRONG rating moves, whatever the scenario id."""
+    from app.routers import attempts as attempts_router
+
+    monkeypatch.setattr(attempts_router, "move_roll", lambda *args: 0.0)
     seeds = client.get("/scenarios").json()
-    assert len(seeds) == 3
+    assert len(seeds) == 10
     for seed in seeds:
         items = _db_limits(client, seed["id"])
         a = new_attempt(client, seed["id"])
-        add_rounds(client, a["id"], 10)
+        max_rounds = a["max_rounds"]
+        n = min(10, max_rounds)
+        add_rounds(client, a["id"], n)
         rounds = client.get(f"/attempts/{a['id']}").json()["rounds"]
-        reach = ROUNDS_TO_LIMIT[Difficulty(seed["difficulty"])]
+        steps_to_limit = ROUNDS_TO_LIMIT[Difficulty(seed["difficulty"])] - 1
+        # Round 1 never climbs; each STRONG round after it earns two steps.
+        reach = 1 + (steps_to_limit + 1) // 2
         for item_id, item in items.items():
             more = item.direction == Direction.MORE
             values = [
@@ -329,14 +441,18 @@ def test_seed_offers_never_go_beyond_the_hidden_limit(client: TestClient) -> Non
                     assert item.hidden_limit <= value <= item.start_value
             pairs = zip(values, values[1:], strict=False)
             assert all((b >= a_) if more else (b <= a_) for a_, b in pairs)
-            assert values[reach - 1] == item.hidden_limit
-            assert all(v != item.hidden_limit for v in values[: reach - 1])
+            if reach <= n:
+                assert values[reach - 1] == item.hidden_limit
+                assert all(v != item.hidden_limit for v in values[: reach - 1])
+            else:
+                # The cap ends the try before the ladder reaches the limit.
+                assert all(v != item.hidden_limit for v in values)
 
 
-def test_round_of_2000_chars_is_accepted(client: TestClient, attempt) -> None:
+def test_round_of_500_chars_is_accepted(client: TestClient, attempt) -> None:
     response = client.post(
         f"/attempts/{attempt['id']}/rounds",
-        json={"user_message": "Rate " * 399 + "terms"},
+        json={"user_message": "Rate " * 99 + "terms"},
     )
     assert response.status_code == 201
 
@@ -404,7 +520,7 @@ def test_fork_copies_rounds_before_from_round(
         assert mine["attempt_id"] == child["id"]
     assert new["number"] == from_round
     assert new["user_message"] == "what if"
-    # A fresh scripted reply, not the parent's (overwritten) one.
+    # A fresh reply from the AI, not the parent's (overwritten) one.
     assert new["counterpart_message"]
     assert new["counterpart_message"] != f"reply {from_round}"
     assert offer_values(new) == [
@@ -433,10 +549,10 @@ def test_round_after_fork_continues_numbering(client: TestClient, attempt) -> No
     assert client.get(f"/attempts/{attempt['id']}").json()["rounds_used"] == 5
 
 
-def test_fork_from_round_10_keeps_the_cap(client: TestClient, attempt) -> None:
-    add_rounds(client, attempt["id"], 10)
+def test_fork_from_round_10_keeps_the_cap(client: TestClient, hard_attempt) -> None:
+    add_rounds(client, hard_attempt["id"], 10)
     child = client.post(
-        f"/attempts/{attempt['id']}/fork",
+        f"/attempts/{hard_attempt['id']}/fork",
         json={"from_round": 10, "user_message": "last try"},
     ).json()
     assert child["rounds_used"] == 10
@@ -492,11 +608,11 @@ def test_fork_of_closed_attempt_works(client, scen, attempt, outcome) -> None:
     [(3, 0), (3, 4), (3, 11), (3, -1), (0, 1), (10, 11)],
 )
 def test_fork_from_round_out_of_range_is_422(
-    client: TestClient, attempt, rounds, from_round
+    client: TestClient, hard_attempt, rounds, from_round
 ) -> None:
-    add_rounds(client, attempt["id"], rounds)
+    add_rounds(client, hard_attempt["id"], rounds)
     response = client.post(
-        f"/attempts/{attempt['id']}/fork",
+        f"/attempts/{hard_attempt['id']}/fork",
         json={"from_round": from_round, "user_message": "Why?"},
     )
     assert response.status_code == 422
@@ -539,28 +655,27 @@ def test_close_with_no_deal(client: TestClient, attempt) -> None:
 
 @pytest.mark.parametrize("rounds", range(1, 11))
 def test_deal_stores_exactly_the_latest_offers(
-    client: TestClient, scen, attempt, rounds
+    client: TestClient, hard_scen, hard_attempt, rounds
 ) -> None:
-    add_rounds(client, attempt["id"], rounds)
-    latest = latest_round(client, attempt["id"])
-    assert close(client, attempt["id"], DEAL).status_code == 200
+    add_rounds(client, hard_attempt["id"], rounds)
+    latest = latest_round(client, hard_attempt["id"])
+    assert close(client, hard_attempt["id"], DEAL).status_code == 200
 
     with Session(client.app.state.engine) as db:
         stored = db.exec(
-            select(AgreedValue).where(AgreedValue.attempt_id == attempt["id"])
+            select(AgreedValue).where(AgreedValue.attempt_id == hard_attempt["id"])
         ).all()
     assert sorted((r.item_id, r.value) for r in stored) == sorted(
         (o["item_id"], o["value"]) for o in latest["counterpart_offer"]
     )
-    rows = client.get(f"/attempts/{attempt['id']}/outcome").json()
+    rows = client.get(f"/attempts/{hard_attempt['id']}/outcome").json()
     assert [r["agreed"] for r in rows] == [
-        MORE_OFFERS[rounds - 1],
-        LESS_OFFERS[rounds - 1],
+        o["value"] for o in latest["counterpart_offer"]
     ]
 
 
 def test_deal_after_fork_takes_the_fork_offers(client, scen, attempt) -> None:
-    add_rounds(client, attempt["id"], 6)
+    add_rounds(client, attempt["id"], 5)
     child = client.post(
         f"/attempts/{attempt['id']}/fork",
         json={"from_round": 2, "user_message": "Better timing?"},
@@ -587,7 +702,7 @@ def test_agreed_in_the_close_body_is_422(client, scen, attempt, body) -> None:
 
 
 def _tamper_offer(client: TestClient, attempt_id: int, position: int, value: float):
-    """Write an offer the scripted counterpart would never make."""
+    """Write an offer the counterpart would never make."""
     with Session(client.app.state.engine) as db:
         latest = db.exec(
             select(Round)
@@ -693,15 +808,15 @@ def test_outcome_before_close_is_409(client: TestClient, attempt) -> None:
         "less_verdict",
     ),
     [
-        # round 6 offers the limit, which is short of target -> MAXED_OUT
-        ((130, 440), 6, None, 130, 440, ItemVerdict.MAXED_OUT, ItemVerdict.MAXED_OUT),
-        # between start and limit -> LEFT_ON_TABLE
+        # round 8 offers the limit, which is short of target -> MAXED_OUT
+        ((130, 440), 8, None, 130, 440, ItemVerdict.MAXED_OUT, ItemVerdict.MAXED_OUT),
+        # between start and limit -> LEFT_ON_TABLE (round 3 sits at step 4)
         (
             (130, 440),
             3,
             None,
             110,
-            480,
+            470,
             ItemVerdict.LEFT_ON_TABLE,
             ItemVerdict.LEFT_ON_TABLE,
         ),
@@ -718,27 +833,27 @@ def test_outcome_before_close_is_409(client: TestClient, attempt) -> None:
         # limit beyond target, agreed == limit -> REACHED_TARGET (checked first)
         (
             (160, 380),
-            6,
+            8,
             None,
             160,
             380,
             ItemVerdict.REACHED_TARGET,
             ItemVerdict.REACHED_TARGET,
         ),
-        # limit beyond target, short of it at round 5 -> LEFT_ON_TABLE
+        # limit beyond target, short of it at round 3 -> LEFT_ON_TABLE
         (
             (160, 380),
-            5,
+            3,
             None,
-            140,
-            410,
+            130,
+            440,
             ItemVerdict.LEFT_ON_TABLE,
             ItemVerdict.LEFT_ON_TABLE,
         ),
         # limit == target, agreed == limit -> REACHED_TARGET
         (
             (150, 400),
-            6,
+            8,
             None,
             150,
             400,
@@ -746,10 +861,10 @@ def test_outcome_before_close_is_409(client: TestClient, attempt) -> None:
             ItemVerdict.REACHED_TARGET,
         ),
         # mixed: the LESS limit moves after the offers, so one is maxed and one
-        # left on the table (the scripted schedule alone moves both together)
+        # left on the table (the ladder alone moves both together)
         (
             (130, 440),
-            6,
+            8,
             (130, 430),
             130,
             440,
@@ -760,8 +875,8 @@ def test_outcome_before_close_is_409(client: TestClient, attempt) -> None:
 )
 def test_outcome_verdicts_match_item_verdict(
     client: TestClient,
-    scen,
-    attempt,
+    hard_scen,
+    hard_attempt,
     limits,
     rounds,
     limits_at_close,
@@ -769,15 +884,22 @@ def test_outcome_verdicts_match_item_verdict(
     less,
     more_verdict,
     less_verdict,
+    monkeypatch,
 ) -> None:
-    set_limits(client, scen["id"], list(limits))
-    add_rounds(client, attempt["id"], rounds)
+    # HARD with a roll of 0.0: every STRONG rating moves them, so the
+    # offers follow the HARD ladder exactly (limit at round 5: a STRONG
+    # round earns two of the 7 ladder steps).
+    from app.routers import attempts as attempts_router
+
+    monkeypatch.setattr(attempts_router, "move_roll", lambda *args: 0.0)
+    set_limits(client, hard_scen["id"], list(limits))
+    add_rounds(client, hard_attempt["id"], rounds)
     more_limit, less_limit = limits_at_close or limits
     if limits_at_close:
-        set_limits(client, scen["id"], list(limits_at_close))
-    assert offer_values(latest_round(client, attempt["id"])) == [more, less]
-    assert close(client, attempt["id"], DEAL).status_code == 200
-    response = client.get(f"/attempts/{attempt['id']}/outcome")
+        set_limits(client, hard_scen["id"], list(limits_at_close))
+    assert offer_values(latest_round(client, hard_attempt["id"])) == [more, less]
+    assert close(client, hard_attempt["id"], DEAL).status_code == 200
+    response = client.get(f"/attempts/{hard_attempt['id']}/outcome")
     assert response.status_code == 200
     rate, price = response.json()
 

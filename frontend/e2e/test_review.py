@@ -1,6 +1,7 @@
 """Real browser audit. Set AGORA_CAPTURE_DIR to save the full design matrix."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -59,8 +60,9 @@ def test_leave_request_moves_only_after_a_reason_and_reviews_the_exchange(page):
         field = page.get_by_test_id("stChatInput").locator("textarea")
         field.fill("h")
         field.press("Enter")
-        expect(page.get_by_text("No round was used.", exact=False)).to_be_visible()
-        assert api.get_attempt(aid)["rounds_used"] == 2
+        # Note 10: any non-empty message gets a round — even one letter.
+        expect(page.get_by_text("Round 3", exact=True)).to_be_visible()
+        assert api.get_attempt(aid)["rounds_used"] == 3
         for message in ("no", "yes", "yes"):
             held = api.send_round(aid, message)
             assert held["argument_strength"] == "WEAK"
@@ -75,12 +77,15 @@ def test_leave_request_moves_only_after_a_reason_and_reviews_the_exchange(page):
         )
         api.close_attempt(aid, "DEAL")
         page.goto(f"/?attempt={aid}")
-        boundary_summary = (
-            "Every agreed term met the boundary"
-            if trade["counterpart_offer"][0]["above_floor"]
-            else "Your walk-away point was 5 days."
-        )
-        expect(page.get_by_text(boundary_summary, exact=False)).to_be_visible()
+        # The outcome table shows the walk-away point; the sentence under
+        # the heading says how many items closed at or past it. (The old
+        # "Your walk-away point was …" debrief card is gone.)
+        expect(page.get_by_text("Your walk-away point", exact=True)).to_be_visible()
+        expect(
+            page.get_by_text(
+                "items closed at or past your walk-away point", exact=False
+            )
+        ).to_be_visible()
         action(page, "Get feedback").click()
         expect(page.get_by_text("Next time", exact=True)).to_be_visible()
         review = page.get_by_text("Review your messages by round", exact=True)
@@ -91,7 +96,7 @@ def test_leave_request_moves_only_after_a_reason_and_reviews_the_exchange(page):
         review.click()
         expect(quote).to_be_visible()
         expect(
-            page.get_by_text("You repeated your message from round 4.", exact=False)
+            page.get_by_text("You repeated your message from round 5.", exact=False)
         ).to_be_visible()
     finally:
         if aid is not None:
@@ -99,7 +104,7 @@ def test_leave_request_moves_only_after_a_reason_and_reviews_the_exchange(page):
         api.delete_scenario(scenario["id"])
 
 
-@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("theme", ["light"])
 def test_layout(page: Page, example, theme):
     """Check all eight views with real data, including a two-term price negotiation."""
     output = os.getenv("AGORA_CAPTURE_DIR")
@@ -150,13 +155,13 @@ def test_layout(page: Page, example, theme):
         page.set_viewport_size({"width": 1440, "height": 1000})
 
     sid = example["id"]
-    page.goto(f"/?theme={theme}")
+    page.goto("/")
     expect(action(page, "Open Buying a used car")).to_be_visible()
     review("overview")
-    page.goto(f"/?new=1&theme={theme}")
+    page.goto("/?new=1")
     expect(page.get_by_placeholder("Type your answer…")).to_be_visible()
     review("setup")
-    page.goto(f"/?scenario={sid}&theme={theme}")
+    page.goto(f"/?scenario={sid}")
     expect(action(page, "Start practice chat")).to_be_visible()
     review("room")
     action(page, "Edit").click()
@@ -164,7 +169,7 @@ def test_layout(page: Page, example, theme):
     review("edit")
     aid = api.create_attempt(sid)["id"]
     try:
-        page.goto(f"/?attempt={aid}&theme={theme}")
+        page.goto(f"/?attempt={aid}")
         expect(action(page, "Enter practice chat")).to_be_visible()
         review("intro")
         action(page, "Enter practice chat").click()
@@ -201,7 +206,11 @@ def test_reload_saved_draft_and_discard(page: Page):
         expect(page.get_by_text("Who's on the other side?", exact=True)).to_be_visible()
         action(page, "Discard").click()
         page.get_by_role("dialog").get_by_role("button", name="Discard").click()
-        expect(page.get_by_text("Set-up discarded.", exact=True)).to_be_visible()
+        # No status bar: the Overview simply shows, and the draft is gone.
+        expect(page.get_by_text("Set-up discarded.", exact=True)).to_have_count(0)
+        expect(
+            page.get_by_text("What do you want to practise?", exact=True)
+        ).to_be_visible()
         assert api.get_draft() is None
     finally:
         draft = api.get_draft()
@@ -209,8 +218,10 @@ def test_reload_saved_draft_and_discard(page: Page):
             api.delete_draft()
 
 
-def test_last_round_then_replay_preserves_the_deal(page: Page, example):
-    parent = api.create_attempt(example["id"])["id"]
+def test_last_round_then_replay_preserves_the_deal(page: Page):
+    # A HARD example: the test needs all 10 rounds.
+    hard = next(s for s in api.list_scenarios() if s["title"] == "New job offer")
+    parent = api.create_attempt(hard["id"])["id"]
     fork = None
     try:
         for n in range(1, 10):
@@ -218,7 +229,7 @@ def test_last_round_then_replay_preserves_the_deal(page: Page, example):
         page.goto(f"/?attempt={parent}")
         action(page, "Enter practice chat").click()
         field = page.get_by_test_id("stChatInput").locator("textarea")
-        field.fill("Can you improve the warranty?")
+        field.fill("Can you improve the signing bonus?")
         field.press("Enter")
         expect(
             page.get_by_text(
@@ -240,18 +251,16 @@ def test_last_round_then_replay_preserves_the_deal(page: Page, example):
             page.get_by_text("Would a faster handover help?", exact=True)
         ).to_be_visible()
         expect(
-            page.get_by_text("Can you improve the warranty?", exact=True)
+            page.get_by_text("Can you improve the signing bonus?", exact=True)
         ).to_have_count(0)
-        # The full index should still be reachable on a phone after changing tries.
+        # Round 4: the message index is gone — the thread has no "Find a
+        # message", no "Go to round N" links, on any width.
         page.set_viewport_size({"width": 390, "height": 844})
-        action(page, "Find a message").click()
-        jump = page.get_by_role("link", name="Go to round 10", exact=True)
-        target = f"#message-{fork['rounds'][-1]['id']}"
-        expect(jump).to_have_attribute("href", target)
-        jump.click()
-        expect(page.locator(target)).to_be_in_viewport()
-        action(page, "Hide message index").click()
-        expect(jump).to_have_count(0)
+        expect(page.get_by_text("Find a message")).to_have_count(0)
+        expect(page.get_by_text("Hide message index")).to_have_count(0)
+        expect(
+            page.get_by_role("link", name=re.compile(r"Go to round \d+"))
+        ).to_have_count(0)
     finally:
         if fork:
             api.delete_attempt(fork["id"])

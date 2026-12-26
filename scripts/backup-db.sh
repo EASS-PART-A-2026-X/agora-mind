@@ -9,7 +9,7 @@
 # taken while the app runs is still consistent (a plain file copy could catch
 # a half-written page). The backend must be running.
 #
-# Which stack: the default project (compose.yaml, `socratic-mind`). For another
+# Which stack: the default project (compose.yaml, `agora-mind`). For another
 # one set COMPOSE, for example the e2e stack:
 #   COMPOSE="docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml" \
 #     scripts/backup-db.sh

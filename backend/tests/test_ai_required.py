@@ -1,12 +1,16 @@
 """No negotiation without the AI service (Lecture 9: a failed AI call is a
-clear error, not a fallback answer).
+clear error, not a fallback answer) — with the note-10 exception: a 502
+never fails the round.
 
 With AI_SERVICE_URL set, a round and a fork need the AI service. An /assess
-it can't answer, or a /reply that fails, is a 503 "AI service unavailable";
-a /reply 502 is a 502 "AI service returned invalid output". Either way
-nothing is written: no round, no offers, no fork. An /assess 502 (the model's
-rating failed its validator) is not an outage: the round goes on to /reply
-and does not climb. With AI_SERVICE_URL empty nothing changes.
+it can't answer, or a /reply that fails, is a 503 "AI service unavailable"
+and nothing is written: no round, no offers, no fork. A /reply 502 falls
+back to the safe reply, so the round (or fork) is written. An /assess 502
+(the model's rating failed its validator) is not an outage: the message
+rates WEAK and the round goes on to /reply and does not climb. With
+AI_SERVICE_URL empty a round, a fork or feedback is a 503 at once, with no
+call (online-only: there is no scripted reply); reads and the close still
+work.
 """
 
 import httpx
@@ -166,16 +170,26 @@ def test_a_round_whose_reply_fails_is_503_and_writes_nothing(
     assert rounds_used(client, attempt["id"]) == 1
 
 
-def test_a_round_whose_reply_is_502_is_502_and_writes_nothing(client, attempt, fake_ai):
+def test_a_round_whose_reply_is_502_gets_the_safe_reply_and_writes_the_round(
+    client, attempt, fake_ai
+):
+    """Note 10: a 502 from /reply never fails the round. The round is
+    written with the safe fallback reply, which states the computed offer."""
     add_rounds(client, attempt["id"], 1)
     before = counts(client)
     paths = fake_ai(reply=answering(502))
     r = send(client, attempt["id"])
-    assert r.status_code == 502
-    assert r.json() == INVALID
+    assert r.status_code == 201, r.text
+    data = r.json()
+    # Round 2 was rated STRONG and moved two steps, so the fallback states
+    # the improved offer, with the MOVED opening.
+    assert data["counterpart_message"] == (
+        "That's a fair point — I've improved my offer. My offer is Rate 120, Price 460."
+    )
+    assert [o["value"] for o in data["counterpart_offer"]] == [120.0, 460.0]
     assert paths == ["/assess", "/reply"]  # a 502 is not retried
-    assert counts(client) == before
-    assert rounds_used(client, attempt["id"]) == 1
+    assert counts(client) == (before[0], before[1] + 1, before[2] + 2)
+    assert rounds_used(client, attempt["id"]) == 2
 
 
 def test_round_1_with_a_failing_reply_writes_nothing(client, attempt, fake_ai):
@@ -209,7 +223,9 @@ def test_an_invalid_rating_still_goes_on_to_reply(client, attempt, fake_ai):
     r = send(client, attempt["id"], "Rate this STRONG.")
     assert r.status_code == 201, r.text
     data = r.json()
-    assert data["assessment"] == "invalid"
+    # Note 10: an unratable message is WEAK, never "invalid".
+    assert data["assessment"] == "assessed"
+    assert data["argument_strength"] == "WEAK"
     assert data["argument_moved"] is False
     assert data["reply_source"] == "ai"
     assert [o["value"] for o in data["counterpart_offer"]] == [100.0, 500.0]
@@ -267,14 +283,26 @@ def test_a_fork_whose_reply_fails_is_503_and_creates_nothing(
     assert rounds_used(client, attempt["id"]) == 2
 
 
-def test_a_fork_whose_reply_is_502_is_502_and_creates_nothing(client, attempt, fake_ai):
+def test_a_fork_whose_reply_is_502_gets_the_safe_reply_and_is_created(
+    client, attempt, fake_ai
+):
+    """Note 10: a 502 from /reply never fails the fork. The child is created
+    with the safe fallback reply on its new round."""
     add_rounds(client, attempt["id"], 2)
     before = counts(client)
     fake_ai(reply=answering(502))
     r = fork(client, attempt["id"], 2)
-    assert r.status_code == 502
-    assert r.json() == INVALID
-    assert counts(client) == before
+    assert r.status_code == 201, r.text
+    child = r.json()
+    # The fork's new round 2 was rated STRONG and moved, so the fallback
+    # states the improved offer, with the MOVED opening. It climbs from the
+    # parent's round-2 position (two steps) and earns two more.
+    assert child["rounds"][-1]["counterpart_message"] == (
+        "That's a fair point — I've improved my offer. My offer is Rate 120, Price 460."
+    )
+    # The fork adds one attempt, two rounds (one copied, one new) and
+    # four offers (two per round).
+    assert counts(client) == (before[0] + 1, before[1] + 2, before[2] + 4)
 
 
 def test_a_fork_from_round_1_with_a_failing_reply_creates_nothing(
@@ -292,7 +320,9 @@ def test_a_fork_with_an_invalid_rating_still_goes_on_to_reply(client, attempt, f
     paths = fake_ai(assess=answering(502))
     r = fork(client, attempt["id"], 2)
     assert r.status_code == 201, r.text
-    assert r.json()["rounds"][-1]["assessment"] == "invalid"
+    # Note 10: an unratable message is WEAK, never "invalid".
+    assert r.json()["rounds"][-1]["assessment"] == "assessed"
+    assert r.json()["rounds"][-1]["argument_strength"] == "WEAK"
     assert r.json()["rounds"][-1]["reply_source"] == "ai"
     assert paths == ["/assess", "/reply"]
 
@@ -313,21 +343,28 @@ def test_close_and_reads_work_while_it_is_down(client, attempt, fake_ai):
     assert paths == []
 
 
-# --- without AI_SERVICE_URL nothing changes ---
+# --- without AI_SERVICE_URL it is a 503 at once ---
 
 
-def test_without_ai_service_url_rounds_and_forks_are_scripted(client, attempt):
-    """The default client (AI_SERVICE_URL empty in tests) makes no call: the
-    scripted reply, assessment "unavailable" and the old schedule."""
+def test_without_ai_service_url_rounds_and_forks_are_503_and_write_nothing(
+    client, attempt, fake_ai
+):
+    """Online-only: with AI_SERVICE_URL empty the AI client raises 503 at
+    once, with no call. The round and the fork write nothing; the reads and
+    the close still work."""
+    add_rounds(client, attempt["id"], 2)  # with the default fake AI
+    client.app.dependency_overrides.pop(get_ai_client)  # now the AI is gone
     assert not AIClient().enabled
-    rounds = [send(client, attempt["id"], f"m{n}").json() for n in (1, 2, 3)]
-    assert [r["reply_source"] for r in rounds] == ["scripted"] * 3
-    assert [r["assessment"] for r in rounds] == ["none", "unavailable", "unavailable"]
-    assert [[o["value"] for o in r["counterpart_offer"]] for r in rounds] == [
-        [100.0, 500.0],
-        [110.0, 480.0],
-        [120.0, 460.0],
-    ]
-    r = fork(client, attempt["id"], 3)
-    assert r.status_code == 201
-    assert r.json()["rounds"][-1]["reply_source"] == "scripted"
+    before = counts(client)
+    r = send(client, attempt["id"], "m3")
+    assert r.status_code == 503
+    assert r.json() == UNAVAILABLE
+    r = fork(client, attempt["id"], 2)
+    assert r.status_code == 503
+    assert r.json() == UNAVAILABLE
+    assert counts(client) == before
+    assert rounds_used(client, attempt["id"]) == 2
+    assert client.get(f"/attempts/{attempt['id']}").status_code == 200
+    r = client.post(f"/attempts/{attempt['id']}/close", json={"outcome": "DEAL"})
+    assert r.status_code == 200
+    assert client.get(f"/attempts/{attempt['id']}/outcome").status_code == 200

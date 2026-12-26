@@ -1,5 +1,7 @@
 import json
 import random
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, col, select
 
+from app import main
 from app.db import make_engine
 from app.limits import generate_limit
 from app.main import create_app
@@ -75,16 +78,71 @@ def post_raw(client: TestClient, text: str):
 def test_health(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {
+        "status": "ok",
+        "ai_service": {
+            "available": False,
+            "model": None,
+            "reason": "not_configured",
+        },
+    }
 
 
-def test_seed_has_one_scenario_per_kind(client: TestClient) -> None:
+def test_health_reports_the_ai_service_as_unreachable_when_configured(
+    client: TestClient, monkeypatch
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_URL", "http://127.0.0.1:1")
+    monkeypatch.setattr(main, "_ai_status_at", 0.0)
+    assert client.get("/health").json()["ai_service"] == {
+        "available": False,
+        "model": None,
+        "reason": "unreachable",
+    }
+
+
+def test_health_reports_the_ai_service_as_available(client, monkeypatch) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "status": "ok",
+                        "model": "ollama:ai/gemma3-qat:4B",
+                        "model_configured": True,
+                    }
+                ).encode()
+            )
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv(
+            "AI_SERVICE_URL", f"http://127.0.0.1:{server.server_address[1]}"
+        )
+        monkeypatch.setattr(main, "_ai_status_at", 0.0)
+        assert client.get("/health").json()["ai_service"] == {
+            "available": True,
+            "model": "ollama:ai/gemma3-qat:4B",
+            "reason": "ok",
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_seed_covers_every_kind(client: TestClient) -> None:
     body = client.get("/scenarios").json()
     # Newest first: the examples were added in SEED_SCENARIOS order.
     titles = [row["title"] for row in reversed(SEED_SCENARIOS)]
     assert [s["title"] for s in body] == titles
     # OTHER has no seed: it needs a label of the user's own.
-    assert sorted(s["kind"] for s in body) == sorted(set(ScenarioKind) - {"OTHER"})
+    assert sorted({s["kind"] for s in body}) == sorted(set(ScenarioKind) - {"OTHER"})
 
 
 def _limits(engine) -> dict[tuple[str, int], float]:
@@ -500,6 +558,53 @@ def test_delete_with_attempts_is_409(client: TestClient, scenario: dict) -> None
     assert "has attempts" in response.json()["detail"]
     assert client.get(f"/scenarios/{scenario['id']}").json() == scenario
     assert len(db_items(client, scenario["id"])) == len(scenario["items"])
+
+
+def test_delete_with_attempts_and_feedback_removes_the_feedback(
+    client: TestClient, scenario: dict
+) -> None:
+    """A closed attempt with coach feedback: deleting the scenario with
+    include_attempts=true removes the feedback rows too (they point at the
+    attempt with an enforced foreign key, so leaving them behind is a 500)."""
+    import httpx
+
+    from app.ai_client import AIClient, get_ai_client
+    from app.models import AttemptFeedback
+    from tests.test_attempts import add_rounds, close, new_attempt
+
+    attempt = new_attempt(client, scenario["id"])
+    add_rounds(client, attempt["id"], 1)
+    assert close(client, attempt["id"], {"outcome": "DEAL"}).status_code == 200
+
+    review = {
+        "rounds": [{"number": 1, "tactic": "QUESTION", "note": "You asked first."}],
+        "strengths": ["You asked questions."],
+        "missed": [],
+        "next_try": "Hold your position a little longer.",
+        "model": "test-model",
+    }
+    client.app.dependency_overrides[get_ai_client] = lambda: AIClient(
+        "http://ai-service",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=review)),
+    )
+    try:
+        assert client.post(f"/attempts/{attempt['id']}/feedback").status_code == 201
+    finally:
+        client.app.dependency_overrides.pop(get_ai_client, None)
+
+    response = client.delete(f"/scenarios/{scenario['id']}?include_attempts=true")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert client.get(f"/scenarios/{scenario['id']}").status_code == 404
+    with Session(client.app.state.engine) as db:
+        assert (
+            db.exec(
+                select(AttemptFeedback).where(
+                    AttemptFeedback.attempt_id == attempt["id"]
+                )
+            ).all()
+            == []
+        )
 
 
 # --- PERCENT values are at most 100 ---

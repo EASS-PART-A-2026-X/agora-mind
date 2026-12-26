@@ -6,15 +6,14 @@
 #   docker compose -p agora-e2e down -v
 #
 # The project name (-p agora-e2e) keeps its containers and network apart
-# from the default `socratic-mind` project; both can run at the same time.
+# from the default `agora-mind` project; both can run at the same time.
 services:
   ai-service:
     env_file: !reset []
     environment:
       AI_DAILY_REQUEST_LIMIT: ""
-      # A literal "" replaces the value from .env: the e2e stack always uses the
-      # offline models, even when .env names a real model.
-      AI_MODEL: ""
+      # The model comes from compose.model.yaml (added to the up command by
+      # scripts/verify.sh): the e2e stack practises with the real model now.
 
   backend:
     environment:

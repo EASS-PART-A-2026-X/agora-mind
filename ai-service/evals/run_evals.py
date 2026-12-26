@@ -3,9 +3,12 @@
     uv run python -m evals.run_evals reply            # or: assess, feedback
     uv run python -m evals.run_evals reply --check    # CI: fail below 1.0
 
-With AI_MODEL unset, empty or "offline", the deterministic offline models
-answer: free, no network, and the same numbers on every run (the baseline).
-A real model (costs tokens; its key comes from the git-ignored .env):
+Evals need a real model: AI_MODEL must name one (its key comes from the
+git-ignored .env). Without one the runner refuses (exit 2) instead of
+scoring a scripted baseline — the deterministic offline models were removed
+with the online-only change (25 Dec 2026), so there is no free baseline any
+more. The eval harness itself is covered by ai-service/tests/test_evals.py,
+which drives the agents with small stub models.
 
     uv run --env-file ../.env python -m evals.run_evals reply
     uv run --env-file ../.env python -m evals.run_evals assess
@@ -21,7 +24,6 @@ informative and do not affect CI.
 
 import argparse
 import asyncio
-import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -38,6 +40,7 @@ from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedba
 from app.reply_agent import (
     REPLY_LIMITS,
     REPLY_TIMEOUT_SECONDS,
+    model_configured,
     model_name,
     reply_turn,
 )
@@ -63,7 +66,7 @@ HERE = Path(__file__).parent
 REPEAT = 3
 MAX_CONCURRENCY = 2  # be gentle with provider rate limits
 
-# Averages that must be exactly 1.0 with the offline models (--check).
+# Averages that must be exactly 1.0 with a real model (--check).
 GATED = {
     "NoForbiddenWords",
     "NoInventedNumbers",
@@ -108,12 +111,18 @@ class NoInventedNumbers(Evaluator):
 
 @dataclass
 class OfferQuoted(Evaluator):
-    """Did the reply actually state the full formatted offer verbatim?"""
+    """Did the reply state the full formatted offer verbatim? Round 1 is
+    the exception: the terms are already shown on the table, so a round-1
+    reply scores by NOT quoting them."""
 
     tag = "domain-quality"
 
     def evaluate(self, ctx: EvaluatorContext) -> bool:
-        return ctx.output is not None and ctx.inputs.offers_text in ctx.output.message
+        if ctx.output is None:
+            return False
+        if ctx.inputs.round_number == 1:
+            return ctx.inputs.offers_text not in ctx.output.message
+        return ctx.inputs.offers_text in ctx.output.message
 
 
 @dataclass
@@ -428,19 +437,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="exit 1 if a gated evaluator averages below 1.0 (CI, offline models)",
+        help="exit 1 if a gated evaluator averages below 1.0 (CI, real model)",
     )
     args = parser.parse_args(argv)
+
+    if not model_configured():
+        print(
+            "Evals need a real model: set AI_MODEL (see ai-service/README.md). "
+            "There is no offline baseline any more, so nothing is scored.",
+            file=sys.stderr,
+        )
+        return 2
 
     report = run(args.suite)
     print(f"# Evals: {args.suite}")
     print()
     print(f"- Date: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC")
-    print(f"- AI_MODEL: {os.getenv('AI_MODEL', '') or '(unset)'} → {model_name()}")
-    deterministic = " (deterministic)" if model_name() == "offline" else ""
-    print(
-        f"- Runs: {REPEAT} per case, max_concurrency {MAX_CONCURRENCY}{deterministic}"
-    )
+    print(f"- AI_MODEL: {model_name()}")
+    print(f"- Runs: {REPEAT} per case, max_concurrency {MAX_CONCURRENCY}")
     pending, total = not_reviewed(args.suite)
     if pending:
         print(f"- {pending} of {total} cases not reviewed yet")

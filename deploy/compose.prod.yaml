@@ -8,9 +8,11 @@ x-analytics: &analytics
 services:
   ai-service:
     # Never inherit the developer's credentials or spend a provider's quota.
+    # Empty: no model configured, so the demo is read-only unless
+    # DEMO_LOCAL_MODEL=1 adds the model overlay (deploy/demo does that).
     env_file: !reset []
     environment: !override
-      AI_MODEL: offline
+      AI_MODEL: ""
       AI_DAILY_REQUEST_LIMIT: "500"
     networks: !override [model]
     restart: unless-stopped

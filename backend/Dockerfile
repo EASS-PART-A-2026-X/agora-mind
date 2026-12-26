@@ -20,6 +20,10 @@ RUN uv sync --locked --no-dev --no-install-project
 
 COPY app ./app
 
+# The app runs as appuser: code copied in with a restrictive mode must
+# still be readable.
+RUN chmod -R a+rX app
+
 # An empty named volume mounted here inherits this ownership on first use.
 RUN mkdir -p /app/data && chown appuser:appuser /app/data
 

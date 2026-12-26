@@ -16,6 +16,7 @@ from app.models import (
     AgreedValue,
     Argument,
     Attempt,
+    AttemptFeedback,
     Difficulty,
     ItemCreate,
     ItemPublic,
@@ -328,6 +329,13 @@ def delete_scenario(
         db.exec(delete(RoundOffer).where(col(RoundOffer.round_id).in_(round_ids)))
         db.exec(delete(AgreedValue).where(col(AgreedValue.attempt_id).in_(attempt_ids)))
         db.exec(delete(Round).where(col(Round.attempt_id).in_(attempt_ids)))
+        # Feedback points at the attempt with an enforced foreign key, so it
+        # goes before the attempts (as in delete_attempt).
+        db.exec(
+            delete(AttemptFeedback).where(
+                col(AttemptFeedback.attempt_id).in_(attempt_ids)
+            )
+        )
         # One statement removes the whole tree, including its parent references.
         db.exec(delete(Attempt).where(col(Attempt.scenario_id) == scenario_id))
     else:

@@ -3,16 +3,18 @@
 The backend keeps its own copy of the AI service's response models and
 validates every body: the AI service is untrusted input like any other.
 
-With AI_SERVICE_URL empty there are no AI calls: /reply gives None (the
-scripted reply), /assess gives "unavailable" (the old schedule). With it set,
-a failed AI call is a clear error, not a fallback answer (Lecture 9), and the
-round or fork writes nothing:
+Online-only: live negotiation needs the AI service. With AI_SERVICE_URL empty
+there are no AI calls and no scripted stand-in: /reply, /assess and /feedback
+all raise 503 "AI service unavailable" at once, and the round or fork writes
+nothing. With it set, a failed AI call is a clear error, not a fallback
+answer (Lecture 9):
 - `/assess`: a 502 (the model's rating failed its validator, which a user's
-  text can cause) is the assessment "invalid": no climb, the round goes on to
-  /reply. Anything else (refused, DNS, any timeout, any other status, a
-  broken body) is a 503 "AI service unavailable".
-- `/reply`: a 502 is a 502 "AI service returned invalid output"; anything
-  else (refused, DNS, any timeout, any other status, a broken body) is a 503.
+  text can cause) rates the message WEAK: an unratable message is WEAK, never
+  "invalid" (note 10). Anything else (refused, DNS, any timeout, any other
+  status, a broken body) is a 503 "AI service unavailable".
+- `/reply`: a 502 is the safe fallback reply (`fallback_reply`): it states
+  exactly the offer the backend computed, so the round still goes through.
+  Refused, DNS, any timeout, any other status, a broken body is a 503.
 - `/feedback`: a 503 ("AI service unavailable") or a 502 ("AI service
   returned invalid output").
 Timeouts and retries follow the "Timeouts" table.
@@ -62,6 +64,29 @@ UNAVAILABLE_STATUSES = {500, 503, 504, 429}  # then 503; any other error: 502
 
 AI_UNAVAILABLE = "AI service unavailable"
 AI_INVALID = "AI service returned invalid output"
+
+
+def fallback_reply(request: dict[str, Any]) -> str:
+    """A safe, in-character, contract-valid reply for when the model's words
+    fail validation (note 10: retry, then fall back — never a 502). It states
+    exactly the offer the backend computed, so it can never invent a number,
+    use a forbidden word, or run past two sentences; a final round ends with
+    the fixed closing line. The reaction's opening is dropped on a final
+    round, so the reply stays within two sentences. Round 1 never states
+    the terms — they are already on the table on screen — so the fallback
+    answers the user's opening point and asks what change they propose."""
+    offers = request.get("offers_text", "")
+    if request.get("round_number") == 1:
+        return "I hear your point. What change are you proposing?"
+    if request.get("final"):
+        return f"My offer is {offers}. This is as far as I can go."
+    opening = {
+        "MOVED": "That's a fair point — I've improved my offer. ",
+        "HEARD": "I hear your point. ",
+        "HELD": "I hear you, but my offer stays as it is. ",
+    }.get(request.get("reaction", "NONE"), "")
+    return f"{opening}My offer is {offers}."
+
 
 # Replaced in tests, so a retry doesn't really wait.
 sleep = time.sleep
@@ -115,7 +140,14 @@ class AIClient:
         self.base_url = ai_service_url() if base_url is None else base_url
         self._http = (
             httpx.Client(
-                base_url=self.base_url, timeout=REPLY_TIMEOUT, transport=transport
+                base_url=self.base_url,
+                timeout=REPLY_TIMEOUT,
+                transport=transport,
+                # The ai-service is internal: never route it through an
+                # egress proxy, and never let proxy env vars break client
+                # construction (httpx chokes on bracketed IPv6 NO_PROXY
+                # entries). The backend's other outbound calls are none.
+                trust_env=False,
             )
             if self.base_url
             else None
@@ -129,17 +161,22 @@ class AIClient:
         if self._http is not None:
             self._http.close()
 
-    def reply(self, request: dict[str, Any]) -> str | None:
-        """The counterpart's words from /reply. None only without
-        AI_SERVICE_URL (then the scripted words stand in).
+    def reply(self, request: dict[str, Any]) -> str:
+        """The counterpart's words from /reply.
+
+        Without AI_SERVICE_URL there is no answer at all: 503 "AI service
+        unavailable" (online-only; there is no scripted reply any more).
 
         Tries twice only when the connection failed (refused, DNS, connect
         timeout): then nothing reached the model. A read timeout, any error
-        status or a broken body is not retried. A failure is an HTTPException:
-        502 for the service's 502, otherwise 503.
+        status or a broken body is not retried. A 502 (the model's words
+        failed the service's validator, even after its retries) does not
+        fail the round: the reply falls back to `fallback_reply`, which
+        states the offer the backend computed. Any other failure is an
+        HTTPException: 503 "AI service unavailable".
         """
         if self._http is None:
-            return None
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, AI_UNAVAILABLE)
         message, status_code = self._post_or_none(
             "reply",
             request,
@@ -149,22 +186,25 @@ class AIClient:
         if message is not None:
             return message
         if status_code == status.HTTP_502_BAD_GATEWAY:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, AI_INVALID)
+            logger.warning("reply: model output invalid; using the safe reply")
+            return fallback_reply(request)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, AI_UNAVAILABLE)
 
     def assess(self, request: dict[str, Any]) -> tuple[Assessment, Strength | None]:
         """The argument's rating from /assess, as (assessment, strength).
 
-        Without AI_SERVICE_URL: ("unavailable", None), with no call. A valid
-        body: ("assessed", its strength). A 502 (the model's rating failed the
-        service's validator, which a user's text can cause): ("invalid",
-        None). Anything else (refused, DNS, any timeout, any other status, a
-        body that breaks AssessOutput) is an HTTPException 503 "AI service
-        unavailable". The same retry rule as reply(): one retry only when the
-        connection failed. Logs the cause, never user text.
+        Without AI_SERVICE_URL: 503 "AI service unavailable", with no call
+        (online-only; the "unavailable" assessment is only for rounds saved
+        before offers existed). A valid body: ("assessed", its strength). A
+        502 (the model's rating failed the service's validator, which a user's
+        text can cause): ("assessed", WEAK) — an unratable message rates WEAK,
+        never "invalid" (note 10). Anything else (refused, DNS, any timeout,
+        any other status, a body that breaks AssessOutput) is an HTTPException
+        503 "AI service unavailable". The same retry rule as reply(): one
+        retry only when the connection failed. Logs the cause, never user text.
         """
         if self._http is None:
-            return Assessment.unavailable, None
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, AI_UNAVAILABLE)
         strength, status_code = self._post_or_none(
             "assess",
             request,
@@ -174,7 +214,8 @@ class AIClient:
         if strength is not None:
             return Assessment.assessed, strength
         if status_code == status.HTTP_502_BAD_GATEWAY:
-            return Assessment.invalid, None
+            logger.warning("assess: rating invalid; rating the message WEAK")
+            return Assessment.assessed, Strength.WEAK
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, AI_UNAVAILABLE)
 
     def _post_or_none[T](

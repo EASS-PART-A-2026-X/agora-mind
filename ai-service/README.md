@@ -14,9 +14,11 @@ uv sync
 uv run fastapi dev --port 8001     # http://localhost:8001/docs
 ```
 
-With `AI_MODEL` unset, empty or `offline`, the service uses deterministic
-offline models: no key, no network, no cost. To try a real model, put the
-settings in the git-ignored `.env` at the repository root and pass it in:
+With `AI_MODEL` unset, empty or `offline`, no model is configured:
+`/reply`, `/assess` and `/feedback` answer 503 `"AI model is not
+configured"`, and `/health` reports `model_configured: false`. Online-only:
+there is no offline model any more. To run a real model, put the settings in
+the git-ignored `.env` at the repository root and pass it in:
 
 ```bash
 # ../.env
@@ -39,7 +41,8 @@ uv run ruff check . && uv run ruff format --check .
 ```
 
 Evals (Lecture 9): `uv run python -m evals.run_evals reply` (or `feedback`);
-see "Evaluation results" in the repository's README.
+they score a real model only — without `AI_MODEL` the runner refuses (exit 2).
+See "Evaluation results" in the repository's README.
 
 The tests never call a real model: `tests/conftest.py` sets
 `models.ALLOW_MODEL_REQUESTS = False`, and each test swaps in a `TestModel` or a
@@ -52,8 +55,8 @@ scripted `FunctionModel` with `agent.override(...)`.
 | `app/schemas.py` | the request and response models |
 | `app/numbers.py` | `numbers_in()`: which numbers a text mentions |
 | `app/rules.py` | the text rules (forbidden words, sentences, the final line), shared by validators and evals |
+| `app/assess_agent.py` | the `/assess` agent, its prompt (which judges substance generically, not keywords) and its output validator |
 | `app/reply_agent.py` | the `/reply` agent, its prompt and its output validator |
 | `app/feedback_agent.py` | the `/feedback` agent, its prompt and its output validator |
-| `app/offline.py` | the deterministic offline models (the feedback model's tactic rules are listed at the top) |
 | `app/main.py` | the endpoints, the daily cap and the error mapping |
 | `evals/` | the eval cases (`*_cases.yaml`) and `run_evals.py` |

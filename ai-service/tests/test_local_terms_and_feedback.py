@@ -16,7 +16,7 @@ from app.schemas import FeedbackOutput
     [
         ("Days off 1 day", "I can offer 1 day off"),
         ("Days off 2.5 days", "I can offer 2.5 days off"),
-        ("Warranty 12 months", "My offer for the warranty is 12 months"),
+        ("Support 12 months", "My offer for the support is 12 months"),
         ("Salary 18,500, PTO 10 days", "My offer is Salary 18,500, PTO 10 days"),
         ("Plan 2 rate 5%", "My offer is Plan 2 rate 5%"),
     ],
@@ -133,8 +133,9 @@ def test_local_counterpart_retries_a_generic_response_to_a_detailed_request():
             spoken_reply="Collecting the posters would save the courier trip.",
         ),
     ) == (
-        "Collecting the posters would save the courier trip. "
-        "My offer for the rush fee is 200."
+        # Round 4: round 1 holds the terms for any kind — the offer is on
+        # the table on screen, never quoted in the reply.
+        "Collecting the posters would save the courier trip."
     )
 
 
@@ -315,6 +316,26 @@ def _finish(coroutine):
     raise AssertionError("the coroutine suspended")
 
 
+def _run(coroutine):
+    """Run a coroutine that does suspend, on a fresh loop.
+
+    Not asyncio.run: that replaces the thread's current event loop, which
+    drops the reference to the loop the evals leave behind (pydantic_evals'
+    evaluate_sync creates one via get_event_loop and never closes it) — the
+    garbage collector then collects it mid-suite and pytest fails the test
+    running at the time on the unclosed-loop warning. A loop driven
+    directly leaves the thread's current loop alone, so the leftover loop
+    is only collected at shutdown, as before.
+    """
+    import asyncio
+
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coroutine)
+    finally:
+        loop.close()
+
+
 def test_local_topic_is_judged_apart_from_the_spoken_line(monkeypatch):
     from app import reply_agent
     from app.reply_agent import OFF_TOPIC, LocalReaction, check_conversation
@@ -344,6 +365,94 @@ def test_local_topic_is_judged_apart_from_the_spoken_line(monkeypatch):
         output = _finish(reply_agent.judge_topic(ctx, answer))
         assert output.off_topic is verdict
         assert (check_conversation(ctx, output) == OFF_TOPIC) is verdict
+
+
+def test_judge_topic_awaits_the_shared_task_instead_of_classifying_again(
+    monkeypatch,
+):
+    """The topic run started with the conversation generation is awaited,
+    not repeated: is_off_topic is never called when a task is set."""
+    import asyncio
+
+    from app import reply_agent
+    from app.reply_agent import LocalReaction
+
+    async def main():
+        body = _manager_body(
+            reaction="HELD",
+            offers_text="Days off 0 days",
+            user_message="Please, I really want Friday off.",
+        )
+        answer = LocalReaction(detail="Friday", spoken_reply="What would cover Friday?")
+        ctx = SimpleNamespace(deps=body)
+
+        async def never_called(_body):  # pragma: no cover - must not run
+            raise AssertionError("is_off_topic was called despite the shared task")
+
+        monkeypatch.setattr(reply_agent, "is_off_topic", never_called)
+        for verdict in (True, False):
+            task = asyncio.create_task(asyncio.sleep(0, result=verdict))
+            reply_agent._TOPIC_TASK.set(task)
+            try:
+                output = await reply_agent.judge_topic(ctx, answer)
+            finally:
+                reply_agent._TOPIC_TASK.set(None)
+            assert output.off_topic is verdict
+        return True
+
+    assert _run(main())
+
+
+def test_a_timed_out_topic_check_treats_the_message_as_on_topic(monkeypatch):
+    """A classifier that never answers does not fail the round: the shared
+    task times out and the message is treated as on-topic."""
+    import asyncio
+
+    from app import reply_agent
+    from app.reply_agent import LocalReaction
+
+    async def main():
+        async def slow(_body):
+            await asyncio.sleep(10)
+
+        monkeypatch.setattr(reply_agent, "is_off_topic", slow)
+        monkeypatch.setattr(reply_agent, "REPLY_TIMEOUT_SECONDS", 0.05)
+        monkeypatch.setattr(reply_agent, "local_ollama", lambda: True)
+        body = _manager_body(user_message="Please, I really want Friday off.")
+        task = reply_agent.start_topic_check(body)
+        assert task is not None
+        assert await task is False  # timed out, not off-topic
+        answer = LocalReaction(detail="Friday", spoken_reply="What would cover Friday?")
+        output = await reply_agent.judge_topic(SimpleNamespace(deps=body), answer)
+        assert output.off_topic is False
+        await reply_agent.discard_topic_check()
+        return True
+
+    assert _run(main())
+
+
+def test_discard_topic_check_cancels_a_pending_task(monkeypatch):
+    """The endpoint's finally: a still-running classification is cancelled
+    and collected, so no task is left behind after the request."""
+    import asyncio
+
+    from app import reply_agent
+
+    async def main():
+        async def slow(_body):
+            await asyncio.sleep(10)
+
+        monkeypatch.setattr(reply_agent, "is_off_topic", slow)
+        monkeypatch.setattr(reply_agent, "local_ollama", lambda: True)
+        body = _manager_body(user_message="Please, I really want Friday off.")
+        task = reply_agent.start_topic_check(body)
+        assert task is not None and not task.done()
+        await reply_agent.discard_topic_check()
+        assert task.done() and task.cancelled()
+        assert reply_agent._TOPIC_TASK.get() is None
+        return True
+
+    assert _run(main())
 
 
 @pytest.mark.parametrize("text", ["That is fine.” ", 'Say "yes"', "Line\nbreak"])

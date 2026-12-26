@@ -1,6 +1,11 @@
 """No negotiation without the AI service: a round or a fork that gets a 503
-or a 502 from the backend wrote nothing. The page adds no round and no try,
-keeps the user's text and says why in words (CLAUDE.md, States and errors).
+from the backend wrote nothing. The page adds no round and no try, keeps
+the user's text and says why in words (CLAUDE.md, States and errors).
+
+Note 10: the backend no longer answers 502 for a round or a fork — a 502
+from /reply falls back to the safe reply and a 502 from /assess rates the
+message WEAK, so the round is written. The page still maps a 502 to its
+own words if one ever arrives (and /feedback can still answer 502).
 """
 
 import httpx

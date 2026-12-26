@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 test_stack() {
-  docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml "$@"
+  docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml "$@"
 }
 base=http://127.0.0.1:8100
 [ "$(test_stack port backend 8000)" = "127.0.0.1:8100" ] || exit 1

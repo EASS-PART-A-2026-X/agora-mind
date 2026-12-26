@@ -48,7 +48,7 @@ def test_tests_run_with_analytics_off():
     api.track_screen("overview")  # a no-op, no error
 
 
-def test_without_a_key_the_sidebar_says_nothing(backend):
+def test_without_a_key_the_page_says_nothing(backend):
     at = run_app()
     assert not has_text(at, NOTE)
 

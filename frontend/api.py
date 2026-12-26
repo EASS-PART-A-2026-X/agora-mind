@@ -29,12 +29,18 @@ from PIL import Image, UnidentifiedImageError
 from posthog import Posthog
 
 STYLESHEET = Path(__file__).parent / "static" / "agora.css"
+# "How it works" plays a short recording of the real app
+# (frontend/static/how-it-works.mp4, recorded from a real practice
+# session). If that recording is missing, the screen shows an animated
+# slideshow built from real screenshots of the app instead.
+HOW_IT_WORKS_VIDEO = Path(__file__).parent / "static" / "how-it-works.mp4"
+HOW_IT_WORKS_SHOTS = Path(__file__).parent / "static" / "how-it-works"
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 DEMO_MODE = os.getenv("AGORA_DEMO", "") == "1"
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
 # A round or a fork waits for the AI service twice: /assess (the backend gives
-# up after about 11.5 s) and /reply (about 14.5 s, then the scripted reply),
-# so it gets longer than a read: 26 s of AI time plus the database work.
+# up after about 11.5 s) and /reply (about 14.5 s, then the safe fallback
+# reply), so it gets longer than a read: 26 s of AI time plus the database work.
 ROUND_TIMEOUT = httpx.Timeout(40.0, connect=2.0)
 # Feedback: the backend may try the AI service 3 times (about 91.5 s at worst).
 FEEDBACK_TIMEOUT = httpx.Timeout(100.0, connect=2.0)
@@ -119,6 +125,13 @@ CHANGE_MAYBE_SAVED = (
 READ_NO_ANSWER = "The backend took too long to answer. Reload the page to try again."
 AI_UNAVAILABLE = "AI service is unavailable, try again in a minute."
 AI_INVALID = "The coach's answer couldn't be used. Press Get feedback to try again."
+# Shown at the top of every screen while live practice is paused: the AI
+# model that plays the counterpart isn't running, so nothing new can start.
+AI_UNAVAILABLE_NOTICE = (
+    "Something went wrong, so live practice is paused for now. "
+    "Please try again later — you can still look at your negotiations, "
+    "past tries and saved feedback."
+)
 # A round or a fork needs the AI service: on a 503 or a 502 nothing was written.
 ROUND_AI_UNAVAILABLE = (
     "The AI counterpart is unavailable, so your message was not sent. "
@@ -136,7 +149,9 @@ FORK_AI_INVALID = (
     "The AI counterpart's answer couldn't be used, so the new try was not "
     "created. Send it again."
 )
-SCENARIO_GONE = "That negotiation no longer exists. Pick another one from the sidebar."
+SCENARIO_GONE = (
+    "That negotiation no longer exists. Pick another one from My negotiations."
+)
 ATTEMPT_GONE = "That try no longer exists. Open the negotiation to see the others."
 NOT_THE_API = (
     f"The service at {BACKEND_URL} did not answer like the negotiation backend. "
@@ -493,6 +508,10 @@ def _error_for(response: httpx.Response, conflict: Conflict409) -> BackendError:
             return InvalidInput(detail)
         except (AttributeError, TypeError):
             pass  # not the backend's shape; fall through to the generic text
+    if code == 422 and isinstance(detail, str):
+        # A non-list detail is the backend's own sentence: keep it, instead
+        # of the generic HTTP-422 sentence.
+        return BackendError(_with_next_step(detail, "Reload the page and try again."))
     if code == 404:
         return NotFound(_not_found(detail))
     if code == 409:
@@ -559,6 +578,10 @@ def _request(
     if DEMO_MODE and method in ("POST", "PATCH", "PUT", "DELETE"):
         _demo_writes.admit(path)
     kwargs.setdefault("timeout", TIMEOUT)
+    # The backend is local: never route it through an egress proxy, and
+    # never let proxy env vars break the call (httpx chokes on bracketed
+    # IPv6 NO_PROXY entries when it builds the client).
+    kwargs.setdefault("trust_env", False)
     if session := _analytics_id.get():
         kwargs["headers"] = {**kwargs.get("headers", {}), ANALYTICS_HEADER: session}
     try:
@@ -608,9 +631,22 @@ def _all_pages(path: str, params: dict[str, Any] | None = None) -> list[Any]:
 # --- health ---
 
 
-def health() -> None:
-    """Raises BackendUnavailable when the backend can't be reached."""
-    _request("GET", "/health")
+def health() -> dict:
+    """The backend's /health body. Raises BackendUnavailable when the backend
+    can't be reached."""
+    return _json(_request("GET", "/health"))
+
+
+def ai_available(health: dict | None) -> bool:
+    """True when live practice is possible. A backend that predates the
+    `ai_service` field in /health is treated as available, so an older
+    backend keeps working."""
+    if not health:
+        return True
+    ai_service = health.get("ai_service")
+    if not isinstance(ai_service, dict):
+        return True
+    return bool(ai_service.get("available"))
 
 
 # --- scenarios ---
@@ -621,7 +657,7 @@ def list_scenarios() -> list[Scenario]:
 
 
 def overview_data() -> tuple[list[Scenario], dict[int, Summary]]:
-    """Read sidebar data in pages, supporting servers predating include_summary."""
+    """Read overview data in pages, supporting servers predating include_summary."""
     rows = _all_pages("/scenarios", {"include_summary": True})
     summaries = {}
     for row in rows:
@@ -663,10 +699,17 @@ def create_scenario(
     difficulty: Difficulty | None = None,
     meeting_at: str | None = None,
     kind_label: str = "",
+    context: str = "",
+    counterpart_role: str = "",
+    counterpart_traits: list[str] | None = None,
 ) -> Scenario:
     """POST the set-up's answers. `difficulty` is sent only when given (the
-    backend's default is MEDIUM; the set-up never sends it), `meeting_at` only
-    when there is one, `kind_label` only for OTHER."""
+    backend's default is MEDIUM); the review card sends the difficulty the
+    user picked there. `meeting_at` only when there is one, `kind_label`
+    only for OTHER, `context` only when the set-up copied it from an
+    example. `counterpart_role` and `counterpart_traits` only when the
+    set-up copied them from an example (round 5: they used to be dropped,
+    so a picked example lost its role, its traits and its difficulty)."""
     body: dict[str, Any] = {
         "title": title,
         "kind": kind,
@@ -679,6 +722,12 @@ def create_scenario(
         body["kind_label"] = kind_label
     if meeting_at is not None:
         body["meeting_at"] = meeting_at
+    if context:
+        body["context"] = context
+    if counterpart_role:
+        body["counterpart_role"] = counterpart_role
+    if counterpart_traits:
+        body["counterpart_traits"] = list(counterpart_traits)
     return _json(_request("POST", "/scenarios", json=body))
 
 

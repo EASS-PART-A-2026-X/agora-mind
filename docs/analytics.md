@@ -59,7 +59,7 @@ funnels. The three aggregate tables exclude that fallback ID.
 | Do people ask for coaching? | Close → feedback request. The failure table distinguishes service problems. |
 | Do people branch? | Message → fork. This measures use, without comparing the quality of two outcomes. |
 | How long is a try? | Mean rounds across closed attempts, including closures with zero rounds. |
-| How reliable are replies? | Percentage of ordinary sent rounds using the backend fallback. The offline AI service counts as AI. Forks emit their own event. |
+| How reliable are replies? | Percentage of ordinary sent rounds answered by the AI service (a round the AI service could not answer is a 503, not a fallback). Forks emit their own event. |
 | How reliable is feedback? | Unavailable or invalid responses divided by requests that reached the coach. Retries by a user are separate requests. |
 
 With no events, a blank ratio means no sample. Always report the denominator

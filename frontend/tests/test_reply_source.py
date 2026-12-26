@@ -8,7 +8,7 @@ from conftest import SCENARIO, attempt, has_text, round_, run_app
 import api
 
 SCRIPTED = "The AI counterpart is offline, so this reply is scripted."
-AI_PLAYS = "The AI counterpart plays them this way when it's online."
+AI_PLAYS = "The AI counterpart plays them this way."
 ROUND_TIMEOUT = {"connect": 2.0, "read": 40.0, "write": 40.0, "pool": 40.0}
 
 
@@ -61,21 +61,24 @@ def test_the_read_only_conversation_shows_it_too(backend):
     assert has_text(at, SCRIPTED)
 
 
-def test_the_room_shows_the_other_side(backend):
+def test_the_room_shows_no_other_side(backend):
+    # "The other side" panel is removed: the room never shows the
+    # counterpart's role, traits or how the AI plays them.
     at = run_app(scenario=4)
     assert not at.exception
-    assert has_text(at, "Team lead")
-    # st.badge renders as Markdown: ":gray-badge[Budget-minded]"
-    assert has_text(at, ":gray-badge[Budget-minded]")
-    assert has_text(at, AI_PLAYS)
+    assert not has_text(at, "Team lead")
+    assert not has_text(at, ":gray-badge[Budget-minded]")
+    assert not has_text(at, AI_PLAYS)
+    assert not has_text(at, "The other side")
 
 
-def test_no_role_and_no_traits_show_only_the_caption(backend):
+def test_no_role_and_no_traits_show_no_other_side_either(backend):
     backend.scenarios = [{**SCENARIO, "counterpart_role": "", "counterpart_traits": []}]
     at = run_app(scenario=4)
     assert not at.exception
     assert not has_text(at, "Team lead")
-    assert has_text(at, AI_PLAYS)
+    assert not has_text(at, AI_PLAYS)
+    assert not has_text(at, "The other side")
 
 
 # --- api.py: a round and a fork wait 40 s, everything else 10 s ---

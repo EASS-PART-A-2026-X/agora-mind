@@ -1,6 +1,7 @@
 """Coach feedback, with the AI service faked by httpx.MockTransport."""
 
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -32,7 +33,7 @@ def review(numbers=(1, 2, 3)) -> dict:
         "strengths": ["You asked questions."],
         "missed": ["Give a reason for your number."],
         "next_try": "Hold your position a little longer.",
-        "model": "offline",
+        "model": "test-model",
     }
 
 
@@ -75,7 +76,8 @@ def scen(client: TestClient) -> dict:
 
 @pytest.fixture
 def closed(client: TestClient, scen: dict) -> dict:
-    """A DEAL after 3 rounds (scripted replies: no AI during the try)."""
+    """A DEAL after 3 rounds (the default fake AI rates STRONG, so rounds
+    2 and 3 each climb two steps)."""
     attempt = new_attempt(client, scen["id"])
     add_rounds(client, attempt["id"], 3)
     r = client.post(f"/attempts/{attempt['id']}/close", json={"outcome": "DEAL"})
@@ -161,7 +163,7 @@ def test_the_request_body_is_exactly_this(client, closed, fake_ai):
                 "now_text": "100",
                 "floor_text": "110",
                 "target_text": "150",
-                "agreed_text": "110",
+                "agreed_text": "120",
                 "verdict": "LEFT_ON_TABLE",
             },
             {
@@ -170,7 +172,7 @@ def test_the_request_body_is_exactly_this(client, closed, fake_ai):
                 "now_text": "2 sessions",
                 "floor_text": "3 sessions",
                 "target_text": "5 sessions",
-                "agreed_text": "2 sessions",
+                "agreed_text": "3 sessions",
                 "verdict": "LEFT_ON_TABLE",
             },
         ],
@@ -192,19 +194,19 @@ def test_the_request_body_is_exactly_this(client, closed, fake_ai):
                 "number": 2,
                 "user_message": "msg 2",
                 "counterpart_message": messages[1],
-                "offers_text": "Rate 100, Coaching 2 sessions",
-                "assessment": "unavailable",
-                "argument_strength": None,
-                "moved": False,
+                "offers_text": "Rate 110, Coaching 2 sessions",
+                "assessment": "assessed",
+                "argument_strength": "STRONG",
+                "moved": True,
             },
             {
                 "number": 3,
                 "user_message": "msg 3",
                 "counterpart_message": messages[2],
-                "offers_text": "Rate 110, Coaching 2 sessions",
-                "assessment": "unavailable",
-                "argument_strength": None,
-                "moved": False,
+                "offers_text": "Rate 120, Coaching 3 sessions",
+                "assessment": "assessed",
+                "argument_strength": "STRONG",
+                "moved": True,
             },
         ],
     }
@@ -217,7 +219,10 @@ def test_the_body_never_holds_a_hidden_value(client, closed, fake_ai):
     for key in ("hidden_limit", "gap_to_limit", "target_was_reachable"):
         assert key not in text
     assert "130" not in text  # Rate's hidden limit
-    assert "20" not in text  # Rate's gap to it (130 - 110)
+    # Rate's gap to it (130 - 120 = 10) must not appear as a number of its
+    # own; a plain substring check cannot work because "10" sits inside
+    # "100" and "110".
+    assert "10" not in re.findall(r"\d+", text)
 
 
 def test_no_deal_sends_empty_agreed_texts(client, scen, fake_ai):
@@ -381,8 +386,8 @@ def test_no_rounds_is_409_with_no_call(client, scen, fake_ai):
     assert calls == []
 
 
-def test_without_ai_service_url_it_is_503_with_no_call(client, closed, monkeypatch):
-    monkeypatch.delenv("AI_SERVICE_URL", raising=False)
+def test_without_ai_service_url_it_is_503_with_no_call(client, closed):
+    client.app.dependency_overrides.pop(get_ai_client)  # no AI service at all
     assert_failed(client, ask(client, closed["id"]), closed["id"], 503)
 
 

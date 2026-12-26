@@ -1,8 +1,8 @@
 # Agora Mind
 
 Course project (EASS): negotiation training with a FastAPI backend and a
-Streamlit frontend. The earlier Socratic critical-thinking app is preserved at
-the `socratic-final` tag. EX3 adds a third service, `ai-service/` (FastAPI +
+Streamlit frontend. The earlier critical-thinking app is preserved at
+the `agora-final` tag. EX3 adds a third service, `ai-service/` (FastAPI +
 Pydantic AI): it writes the counterpart's words and the coach feedback, and the
 backend keeps every rule and all the data.
 
@@ -16,7 +16,7 @@ backend keeps every rule and all the data.
 - Test data never reaches real data. Anything that creates, edits or deletes
   records to verify a change (the browser test, screenshots, manual checks)
   runs against the e2e stack: `docker compose -p agora-e2e -f compose.yaml
-  -f compose.e2e.yaml up --build -d --wait` (backend 8100, frontend 8601, a
+  -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait` (backend 8100, frontend 8601, a
   `tmpfs` database), and ends with `docker compose -p agora-e2e down -v`.
   Nothing writes to the default project's `backend-data` volume. A run still
   deletes what it created. The only exception is a cleanup the prompt asks
@@ -47,15 +47,17 @@ backend keeps every rule and all the data.
 | AI service | `ai-service/` | `uv run fastapi dev --port 8001` |
 | AI service tests | `ai-service/` | `uv run pytest` |
 | Evals | `ai-service/` | `uv run python -m evals.run_evals reply` (or `feedback`) |
-| E2E stack up | repo root | `docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait` |
+| E2E stack up | repo root | `docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait` |
 | Browser test | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` (refuses any other port) |
 | E2E stack down | repo root | `docker compose -p agora-e2e down -v` |
 | Lint | each service | `uv run ruff check . && uv run ruff format --check .` |
 
 The backend listens on http://localhost:8000 (docs at `/docs`), the frontend on
 http://localhost:8501, the AI service on http://localhost:8001 when run on its
-own (in Compose it publishes no port). The default Compose project keeps its legacy name
-`socratic-mind` so existing installations continue to use their saved data.
+own (in Compose it publishes no port). The default Compose project is named
+`agora-mind` (renamed from `socratic-mind` in Dec 2026; an existing
+installation's old `socratic-mind_backend-data` volume is not picked up
+automatically — see the README for the one-time copy).
 
 ## Backend contract
 
@@ -69,7 +71,7 @@ target for `docs/earned-concessions-work-orders.md`.
 
 | Method | Path | Success | Other answers |
 |---|---|---|---|
-| GET | `/health` | 200 `{"status":"ok"}` | |
+| GET | `/health` | 200 `{"status":"ok","ai_service":{"available":bool,"model":str\|null,"reason":...}}` | |
 | POST | `/scenarios` | 201, the scenario | 422 |
 | GET | `/scenarios?offset=&limit=` | 200, list newest first (id descending) | 422 |
 | GET | `/scenarios/{id}` | 200 | 404 |
@@ -118,7 +120,7 @@ by `position`).
   (`JOB_TERMS`, `PURCHASE`, `FREELANCE`, `OTHER`), `kind_label` (1 to 30 after
   stripping, required when `kind` is `OTHER`; must be empty, the default `""`,
   for any other kind), `counterpart` (1 to 80), `context`
-  (0 to 2000, default `""`), `difficulty` (`EASY`, `MEDIUM`, `HARD`, default
+  (0 to 1000, default `""`), `difficulty` (`EASY`, `MEDIUM`, `HARD`, default
   `MEDIUM`), `items` (1 to 6, names unique ignoring case), `meeting_at`
   (ISO date-time, optional, default `null`; no zone = UTC, any zone is
   converted; returned in UTC with `Z`), `counterpart_role` (0 to 80, default
@@ -198,11 +200,11 @@ never recomputes it.
 `counterpart_message`, `counterpart_offer` (a list of
 `{item_id, value, above_floor}`, one per item, ordered by item `position`),
 `reply_source` (`"ai"` or `"scripted"`: who wrote `counterpart_message`;
-`"scripted"` only when `AI_SERVICE_URL` is empty, and on older rounds),
+`"scripted"` only on older rounds (new rounds are always `"ai"`)),
 `assessment`, `argument_strength`, `argument_moved` (see the vocabulary
 below), `created_at`.
 
-- Create body: exactly `user_message` (1 to 2000). The server sets `number` to
+- Create body: exactly `user_message` (1 to 500). The server sets `number` to
   the existing rounds + 1, and in the same transaction stores the counterpart's
   reply, its offer for every item and `reply_source`.
 - The offers come from `counterpart_offer` in `backend/app/counterpart.py`:
@@ -213,15 +215,14 @@ below), `created_at`.
   climbing round moves one equal step toward the hidden limit, which it
   reaches after 3 (`EASY`), 5 (`MEDIUM`) or 7 (`HARD`) climbing rounds and
   then stays there. A round that does not climb repeats the previous round's
-  offers. With `AI_SERVICE_URL` empty every round from 2 on climbs, which is
-  exactly the old schedule. Offers are on the unit's step grid (10 for
+  offers. Offers are on the unit's step grid (10 for
   `CURRENCY`, 0.5 for `DAYS`, `HOURS`, `PERCENT`, 1 for `COUNT` and `CUSTOM`), rounded
   toward the start, never past the limit, never worse than the round before.
 - The vocabulary:
 
   | Term | Values | Meaning |
   |---|---|---|
-  | `assessment` (stored per round) | `none`, `skipped`, `unavailable`, `invalid`, `assessed` | `none`: round 1. `skipped`: every offer was already at its limit, so `/assess` was not called. `unavailable`: no call was made because `AI_SERVICE_URL` is empty, or because the previous round has no saved offers (an older database). With `AI_SERVICE_URL` set, an `/assess` with no usable answer (refused, DNS, any timeout, any status other than 502, or a body that breaks the contract) is never stored: the round is a 503 and nothing is written. `invalid`: the AI service answered 502, meaning the model's rating failed its validator even after the retries. `assessed`: a valid rating came back. |
+  | `assessment` (stored per round) | `none`, `skipped`, `unavailable`, `invalid`, `assessed` | `none`: round 1. `skipped`: every offer was already at its limit, so `/assess` was not called. `unavailable`: no call was made because the previous round has no saved offers (an older database). An `/assess` with no usable answer (refused, DNS, any timeout, any status other than 502, or a body that breaks the contract) is never stored: the round is a 503 and nothing is written. `invalid`: the AI service answered 502, meaning the model's rating failed its validator even after the retries. `assessed`: a valid rating came back. |
   | `argument_strength` (stored) | `STRONG`, `FAIR`, `WEAK`, null | The rating; null unless `assessment` is `assessed`. |
   | `argument_moved` (stored) | bool | The rating and the roll moved the counterpart this round. |
   | climbed (derived) | bool | `argument_moved` is true, or `assessment` is `unavailable`. |
@@ -234,7 +235,7 @@ below), `created_at`.
 
   | Strength | `EASY` | `MEDIUM` | `HARD` |
   |---|---|---|---|
-  | `STRONG` | 1.0 | 0.7 | 0.35 |
+  | `STRONG` | 1.0 | 1.0 | 0.8 |
   | `FAIR` | 0.5 | 0.2 | 0.0 |
   | `WEAK` | 0 | 0 | 0 |
 
@@ -242,16 +243,15 @@ below), `created_at`.
   of `sha256("<scenario_id>|<round_number>|<normalized message>")` read as a
   big-endian integer and divided by 2**64, where normalized means casefold,
   "’" turned into "'", and runs of whitespace collapsed to one space,
-  stripped (the same as `normalized` in `ai-service/app/offline.py`). So the
+  stripped (the same as `normalized` in `ai-service/app/rules.py`). So the
   same words in the same round of the same scenario always get the same
   reaction. No `/assess` call on round 1 (`none`), when every item's offer at
   the current step (1 + the earlier rounds' climbs) is already its hidden
-  limit (`skipped`, checked before the next two), when `AI_SERVICE_URL` is
-  empty (`unavailable`), or when the previous round has no saved offers (an
+  limit (`skipped`, checked before the next two), or when the previous round has no saved offers (an
   older database: there is no `offers_on_table` to send; `unavailable`).
-- The words come from the AI service's `POST /reply` (see "Calling the AI
-  service" below); `scripted_message` writes them only when `AI_SERVICE_URL`
-  is empty. A failed AI call is a 503 or a 502 and writes nothing. Either
+- The words come only from the AI service's `POST /reply` (see "Calling the AI
+  service" below). Without the AI service a round or a fork is a 503 and
+  nothing is written. A failed AI call is a 503 or a 502 and writes nothing. Either
   way, when
   every offer is final the reply ends with "This is as far as I can go."
   Replies are 1–2 English sentences and never say "limit", "hidden", "maximum"
@@ -269,7 +269,7 @@ the parent's number of rounds (422 otherwise, `loc == ["body", "from_round"]`).
 The new attempt is `ACTIVE`, on the same scenario, with `parent_attempt_id` and
 `forked_at_round` set. It copies rounds 1..`from_round`-1 with both messages and
 their offers, then adds round `from_round` with the new message, a fresh reply
-(AI, or scripted when `AI_SERVICE_URL` is empty, as for a round) and an offer
+(from the AI service, as for a round) and an offer
 computed as for a round. A failed AI call is a 503 or a 502, as for a round,
 and creates nothing: no attempt, no rounds. Each
 copied round keeps its `reply_source`, `assessment`, `argument_strength` and
@@ -287,7 +287,7 @@ including `agreed` (even `[]`), is a 422 (`loc == ["body", "agreed"]`).
 - Defensive guard: every accepted value must lie between `start_value` and the
   hidden limit, both included (409 with exactly
   `"The counterpart would not agree to these terms."`, which never depends on
-  the limit). The scripted counterpart never triggers it.
+  the limit). The offer ladder never triggers it.
 - Order of checks: body (422), then already closed (409), then no offer (409),
   then the limits (409).
 
@@ -327,9 +327,9 @@ order), `strengths` (1–3 strings), `missed` (0–3 strings), `next_try`, `mode
 
 **Calling the AI service** (rounds, forks, feedback)
 
-- Backend env `AI_SERVICE_URL`, default empty: no AI calls, scripted replies
-  only, `assessment` `"unavailable"` and the old schedule (so tests and local
-  development never need a local ai-service), and feedback answers 503.
+- Backend env `AI_SERVICE_URL`, default empty: no AI calls — a round, a fork
+  or feedback answers 503 at once (online-only; tests use a fake AI client,
+  never a live model).
   Compose, the e2e stack and the demo always set it (`http://ai-service:8001`);
   `.env.example` shows `http://localhost:8001` for a run without Docker.
 - No negotiation without the AI service (Lecture 9: a failed AI call is a
@@ -499,15 +499,16 @@ stores nothing. Ruff settings are the same as in `backend/pyproject.toml`.
 
 General
 
-- Models from `AI_MODEL`. Unset, empty or `"offline"`: deterministic offline
-  models (a `FunctionModel` per endpoint, no network, no key), used by the
-  default stack, the e2e stack, CI and the eval baseline. Any other value is a
+- Models from `AI_MODEL`. Unset, empty or `"offline"`: no model configured —
+  `/reply`, `/assess` and `/feedback` answer 503 `"AI model is not
+  configured"`, and `/health` reports `model_configured: false`. Any other
+  value is a
   Pydantic AI model name (for example `"google:<model>"`; not
   `"google-gla:"`, which Lecture 6 says pydantic-ai 2.x rejects with "Unknown
   model"); its key comes only from the git-ignored `.env`. Tests never call a
   real model (`models.ALLOW_MODEL_REQUESTS = False`).
 - `GET /health` → 200 `{"status": "ok", "model": "<AI_MODEL in effect, or
-  'offline'>"}`.
+  null>", "model_configured": bool}`.
 - Request bodies: `extra="forbid"`, `str_strip_whitespace`. They never hold
   the hidden limit, `gap_to_limit` or anything derived from them.
 - Numbers: a model writes numbers as digits. `numbers_in(text)` reads
@@ -571,7 +572,7 @@ General
   no free text and no numbers.
 - Meanings (also in the instructions): `STRONG` = a specific, relevant
   reason this counterpart would find hard to ignore and that is new in this
-  conversation (evidence such as market data or results; a credible
+  conversation (evidence such as market data or delivered results — fixing bugs outside one's responsibility, shipping modules that made the team more efficient or let it hire fewer people, doing more projects than peers, unpaid extra hours tied to a result; a credible
   alternative; a real trade that gives them something). `FAIR` = a relevant
   reason that is vague, generic or only partly new. `WEAK` = no reason:
   pressure, a bare number, a question, small talk, a threat without
@@ -607,8 +608,7 @@ General
   reasonable point against a firm counterpart; say so."
 - 200: `rounds`: one `{number, tactic, note (1–200)}` per request round, same
   numbers, same order; `strengths`: 1–3 strings (1–200); `missed`: 0–3
-  strings (1–200); `next_try`: 1–300; `model` (the `AI_MODEL` in effect, or
-  `"offline"`, added by the service, not written by the model). Every number
+  strings (1–200); `next_try`: 1–300; `model` (the `AI_MODEL` in effect, added by the service, not written by the model). Every number
   in the model's output appears in the request's text (every string field
   plus the round numbers) or is a whole number from 0 to 10 (counts like "2
   of your 3 arguments" or "all 4 rounds").
@@ -691,6 +691,15 @@ contract below is the target for the rebuild.
   come from the backend as they are.
 - Where the UI disables something the backend would refuse (the locked fields
   in Edit), the backend's 409 is still handled and shown in words.
+- When the backend's `/health` reports the AI service unavailable, the page
+  shows the AI-unavailable notice at the top of every screen ("Live practice
+  is paused — the AI counterpart is unavailable. ... To practise again, start
+  the model with `docker compose -f compose.yaml -f compose.model.yaml up
+  --build -d`, then reload this page.") and disables starting a try, sending
+  a round, forking and asking for feedback; reads, closing a try, scenarios
+  and arguments, and existing feedback stay available. Scenario creation
+  stays available (plain data entry): creating one while the model is down
+  starts no try.
 - Current Streamlit APIs only: `st.rerun()`, `width="stretch"`, `st.dialog`,
   `st.pills`, `st.popover`, `st.badge`, `st.query_params`, `st.context`. No
   `experimental_*`, no `use_container_width`.
@@ -795,7 +804,10 @@ try's number: the scenario's attempts ordered by `id`, numbered 1, 2, 3…
 
 **Navigation and loading**
 
-The open screen lives in `st.query_params`, so a reload keeps it:
+The open screen lives in `st.query_params` while the session runs. A fresh
+launch always opens on the Overview: the first run of a new session clears
+the navigation params (only the theme survives), so a URL left over from a
+previous visit never resumes a room, a practice chat or an outcome:
 
 | Params | Screen |
 |---|---|
@@ -973,7 +985,7 @@ the placeholder "Type your answer…". `GET /labels` is read once per run.
 | Q2 | "Who's on the other side?" | text → `counterpart` |
 | Q3 | "What kind of negotiation is it?" | pills Job terms / Purchase / Freelance, then each `kind_label` from `GET /labels`, then "Other…" → `kind` (an earlier label → `OTHER` with that `kind_label`) |
 | Q3b | "What would you call it?" (only after "Other…") | text → `kind_label`, with `kind` `OTHER` |
-| Q4 | "What exactly are you trying to agree on? For example a price, a salary, an hourly rate, days off." (item 2, 3: "What's the next thing you want to agree on?") | text → item `name`, or a suggestion pill (key `setup_item_name_<item n>`, the chat input stays open): Job terms "Salary", "Days off", "Remote days", "Bonus"; Purchase "Price", "Warranty months", "Delivery days"; Freelance "Hourly rate", "Project price", "Deadline days"; Other none. A name an earlier item already has (ignoring case) is left out. |
+| Q4 | "What exactly are you trying to agree on? For example a price, a salary, an hourly rate, days off." (item 2, 3: "What's the next thing you want to agree on?") | text → item `name`, or a suggestion pill (key `setup_item_name_<item n>`, the chat input stays open): Job terms "Salary", "Days off", "Remote days", "Bonus"; Purchase "Price", "Delivery days"; Freelance "Hourly rate", "Project price", "Deadline days"; Other none. A name an earlier item already has (ignoring case) is left out. |
 | Q5 | "What kind of number is it?" | pills "Money (a price, a salary)" / "Days" / "Hours" / "Percent" / "A count", then each `unit_label` from `GET /labels`, then "Other…" → `unit` (`CURRENCY`, `DAYS`, `HOURS`, `PERCENT`, `COUNT`; an earlier label → `CUSTOM` with that `unit_label`) |
 | Q5b | "What do you measure it in?" (only after "Other…") | text → item `unit_label`, with `unit` `CUSTOM` |
 | Q6 | "Is a higher number better for you?" | pills "Higher is better (like a salary)" → `MORE` / "Lower is better (like a price you pay)" → `LESS` |
@@ -1218,9 +1230,7 @@ bottom. From top to bottom:
     "<item> <value>"; later rounds "<item> +<change>" / "<item> −<change>" or
     "<item>, no move". When `reply_source` is `"scripted"`, a muted caption
     under it: "The AI counterpart is offline, so this reply is scripted." A
-    round without `reply_source` shows no caption. (`"scripted"` now appears
-    only when `AI_SERVICE_URL` is empty, and on older rounds; the caption
-    stays for those.)
+    round without `reply_source` shows no caption. (`"scripted"` now appears only on older rounds; the caption stays for those.)
 - Under the conversation, one row of quick replies (container key
   `quick-replies`) that scrolls sideways and never wraps:
   - `st.pills("Your arguments:", …)` with the argument texts in the backend's

@@ -15,7 +15,6 @@ from pydantic_ai.capabilities import Hooks
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.usage import UsageLimits
 
-from app import offline
 from app.numbers import invented_numbers
 from app.reply_agent import (
     LOCAL_INFERENCE,
@@ -43,12 +42,10 @@ INSTRUCTIONS = (
     "one concrete suggestion for the next try. Write to the user as 'you', in "
     "plain English. Use numbers only as they appear in the transcript, or "
     "small counts from 0 to 10. Cite a detail from the user's words that "
-    "supports each observation. Identify repeated replies as repetitions "
-    "and explain what was left unanswered. If an agreed term missed the "
+    "supports each observation. If an agreed term missed the "
     "user's floor, address it before suggesting they confirm a deal. "
     "Make the next try a "
-    "sentence they could say about one of the actual terms. Treat numbers "
-    "in supporting evidence differently from the user's own ask. Judge the "
+    "sentence they could say about one of the actual terms. Judge the "
     "messages on their merits. An offer improves only in a round marked "
     "moved: true, or in a round whose assessment is unavailable (then it "
     "followed a fixed schedule). Attribute an offer change to the user's "
@@ -64,7 +61,7 @@ def build_prompt(request: FeedbackRequest) -> str:
     """A fixed line, then the request as JSON on one line.
 
     JSON escapes every newline and quote in the user's text, so nothing they
-    wrote can start a line of its own; the offline model reads the last line.
+    wrote can start a line of its own.
     """
     data = request.model_dump()
     if local_ollama():
@@ -278,7 +275,7 @@ def constrain_round_count(
 
 
 feedback_agent = Agent(
-    build_model(offline.feedback_model),
+    build_model(),
     output_type=NativeOutput(FeedbackOutput, template=LOCAL_SCHEMA_TEMPLATE)
     if local_ollama()
     else structured_output(FeedbackOutput),
@@ -287,7 +284,13 @@ feedback_agent = Agent(
     if local_ollama()
     else [],
     instructions=INSTRUCTIONS,
-    model_settings={"temperature": 0.1} if local_ollama() else None,
+    # Round 5: the review is the longest output the app asks for — up to
+    # 10 round notes plus strengths, missed and next try, roughly 700
+    # tokens. Capping generation at 1,200 bounds the slowest call in the
+    # app (and the grammar already bounds the note quotes); without a cap
+    # a small local model can pad the run. The non-local path keeps its
+    # token limit instead.
+    model_settings={"temperature": 0.1, "max_tokens": 1200} if local_ollama() else None,
     defer_model_check=True,  # no provider key needed at import (tests, CI)
     retries=2,
 )

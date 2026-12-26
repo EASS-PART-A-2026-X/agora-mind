@@ -24,13 +24,14 @@ from app.routers.scenarios import build_items
 from app.seed import SEED_ARGUMENTS, SEED_SCENARIOS, seed_scenarios
 from tests.conftest import item_body, scenario_body
 
-# Pinned numbers, as in test_attempts.py. MEDIUM: the offer reaches the limit
-# at round 6. MORE: start 100, target 150, floor 120, limit 130.
-# LESS: start 500, target 400, floor 470, limit 440.
-MORE_OFFERS = [100.0, 100.0, 110.0, 110.0, 120.0, 130.0]
-LESS_OFFERS = [500.0, 490.0, 480.0, 470.0, 460.0, 440.0]
-MORE_ABOVE = [False, False, False, False, True, True]  # floor 120
-LESS_ABOVE = [False, False, False, True, True, True]  # floor 470
+# Pinned numbers, as in test_attempts.py. MEDIUM: a STRONG round earns two
+# ladder steps, so the offer reaches the limit at round 4. MORE: start 100,
+# target 150, floor 120, limit 130. LESS: start 500, target 400, floor 470,
+# limit 440.
+MORE_OFFERS = [100.0, 110.0, 120.0, 130.0, 130.0, 130.0]
+LESS_OFFERS = [500.0, 480.0, 460.0, 440.0, 440.0, 440.0]
+MORE_ABOVE = [False, False, True, True, True, True]  # floor 120
+LESS_ABOVE = [False, False, True, True, True, True]  # floor 470
 
 
 def set_limits(client: TestClient, scenario_id: int, values: list[float]) -> None:
@@ -417,15 +418,15 @@ def test_deleting_a_scenario_deletes_its_arguments(client, prep) -> None:
 
 
 def test_offers_say_whether_they_are_above_the_floor(client, prep) -> None:
-    attempt_id = new_try(client, prep["id"], rounds=6)
+    attempt_id = new_try(client, prep["id"], rounds=5)  # the MEDIUM cap
     rounds = client.get(f"/attempts/{attempt_id}").json()["rounds"]
     got = [[o["above_floor"] for o in r["counterpart_offer"]] for r in rounds]
     values = [[o["value"] for o in r["counterpart_offer"]] for r in rounds]
-    assert values == [list(p) for p in zip(MORE_OFFERS, LESS_OFFERS, strict=True)]
-    assert got == [list(p) for p in zip(MORE_ABOVE, LESS_ABOVE, strict=True)]
+    assert values == [list(p) for p in zip(MORE_OFFERS, LESS_OFFERS, strict=True)][:5]
+    assert got == [list(p) for p in zip(MORE_ABOVE, LESS_ABOVE, strict=True)][:5]
 
 
-@pytest.mark.parametrize("rounds", [4, 6])
+@pytest.mark.parametrize("rounds", [4, 5])
 def test_outcome_rows_show_the_floor(client, prep, rounds) -> None:
     attempt_id = new_try(client, prep["id"], rounds=rounds)
     close(client, attempt_id, "DEAL")
@@ -509,20 +510,20 @@ def test_summary_with_an_active_try(client: TestClient, prep: dict) -> None:
 
 
 def test_summary_with_a_deal_below_the_floor(client, prep) -> None:
-    close(client, new_try(client, prep["id"], rounds=4), "DEAL")  # 110 and 470
+    close(client, new_try(client, prep["id"], rounds=2), "DEAL")  # 110 and 480
     data = summary(client, prep["id"])
     assert (data["tries"], data["closed_tries"]) == (1, 1)
     assert [(b["value"], b["above_floor"]) for b in data["best"]] == [
         (110.0, False),
-        (470.0, True),
+        (480.0, False),
     ]
     assert data["steps"]["closed_above_floor"] is False  # not every item
     assert data["ready_steps"] == 1
 
 
 def test_summary_with_a_deal_above_the_floor(client, prep) -> None:
-    close(client, new_try(client, prep["id"], rounds=4), "DEAL")  # 110 and 470
-    close(client, new_try(client, prep["id"], rounds=6), "DEAL")  # 130 and 440
+    close(client, new_try(client, prep["id"], rounds=3), "DEAL")  # 120 and 460
+    close(client, new_try(client, prep["id"], rounds=4), "DEAL")  # 130 and 440
     add_argument(client, prep["id"], "A point")
     data = summary(client, prep["id"])
     assert [(b["value"], b["above_floor"]) for b in data["best"]] == [
@@ -540,16 +541,16 @@ def test_summary_with_a_deal_above_the_floor(client, prep) -> None:
 
 def test_summary_best_takes_each_item_from_any_deal(client, prep) -> None:
     """Best values are per item, so they may come from different tries."""
-    close(client, new_try(client, prep["id"], rounds=6), "DEAL")  # 130 and 440
+    close(client, new_try(client, prep["id"], rounds=5), "DEAL")  # 130 and 440
     set_limits(client, prep["id"], [140.0, 480.0])  # what the next try offers
-    # Round 6 offers the new limits: MORE 140 (better), LESS 480 (worse).
-    close(client, new_try(client, prep["id"], rounds=6), "DEAL")
+    # Round 5 offers the new limits: MORE 140 (better), LESS 480 (worse).
+    close(client, new_try(client, prep["id"], rounds=5), "DEAL")
     data = summary(client, prep["id"])
     assert [b["value"] for b in data["best"]] == [140.0, 440.0]
 
 
 def test_summary_with_no_deal(client: TestClient, prep: dict) -> None:
-    close(client, new_try(client, prep["id"], rounds=6), "NO_DEAL")
+    close(client, new_try(client, prep["id"], rounds=5), "NO_DEAL")
     data = summary(client, prep["id"])
     assert (data["tries"], data["closed_tries"]) == (1, 1)
     assert [b["value"] for b in data["best"]] == [None, None]
@@ -684,7 +685,7 @@ def test_date_set_follows_meeting_at(client: TestClient, prep: dict) -> None:
 def test_all_four_steps_ready(client: TestClient, prep: dict) -> None:
     client.patch(f"/scenarios/{prep['id']}", json={"meeting_at": "2026-12-03T09:00Z"})
     add_argument(client, prep["id"], "A point")
-    close(client, new_try(client, prep["id"], rounds=6), "DEAL")  # 130 and 440
+    close(client, new_try(client, prep["id"], rounds=5), "DEAL")  # 120 and 460
     data = summary(client, prep["id"])
     assert all(data["steps"].values())
     assert data["ready_steps"] == 4

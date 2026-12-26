@@ -4,6 +4,11 @@ the coach feedback.
 Only the backend calls it. It stores nothing. Failures map to the statuses in
 CLAUDE.md ("AI service contract"), and `detail` is always a fixed sentence,
 never the exception's text.
+
+Online-only: the service needs a real model (AI_MODEL). With none configured
+there is no scripted fallback: /reply, /assess and /feedback answer 503
+"AI model is not configured", while /health keeps working and reports the
+model status, so the backend can tell the user live practice is unavailable.
 """
 
 import asyncio
@@ -34,7 +39,10 @@ from app.reply_agent import (
     OFF_TOPIC,
     REPLY_LIMITS,
     REPLY_TIMEOUT_SECONDS,
+    discard_topic_check,
+    fallback_reply,
     local_ollama,
+    model_configured,
     model_name,
     reply_turn,
 )
@@ -105,8 +113,31 @@ async def validation_error(
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "model": model_name()}
+def health() -> dict[str, object]:
+    """Always 200: the model status is data, not an error.
+
+    `model` is the configured AI_MODEL, or null when none is configured;
+    `model_configured` is what the backend reads to decide whether live
+    practice is available at all.
+    """
+    return {
+        "status": "ok",
+        "model": model_name() or None,
+        "model_configured": model_configured(),
+    }
+
+
+def _agent_has_model(agent: Agent) -> bool:
+    """Whether a run of this agent would have a model to use.
+
+    In production that is just model_configured(). In tests an
+    override(model=...) counts too: _has_model is the library's own check
+    for exactly that, so a test double is never mistaken for "no model".
+    """
+    if model_configured():
+        return True
+    has_model = getattr(agent, "_has_model", None)
+    return bool(has_model) and bool(has_model(None))
 
 
 async def run_agent(
@@ -118,7 +149,17 @@ async def run_agent(
     timeout: float,
     history=None,
 ) -> AgentRunResult:
-    """One agent run with the daily cap, a deadline and the Lecture 9 mapping."""
+    """One agent run with the daily cap, a deadline and the Lecture 9 mapping.
+
+    Online-only: with no model configured (and no test override) the endpoint
+    refuses at once with 503, before the cap or any run. There is no scripted
+    answer to fall back to.
+    """
+    if not _agent_has_model(agent):
+        logger.warning("%s refused: no AI model configured", endpoint)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "AI model is not configured"
+        )
     if not daily_cap.take():
         logger.warning("%s refused: daily cap reached", endpoint)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "AI budget exceeded")
@@ -170,15 +211,31 @@ async def run_agent(
 @app.post("/reply")
 async def reply(body: ReplyRequest) -> ReplyResponse:
     agent, prompt, history = reply_turn(body)
-    result = await run_agent(
-        "reply",
-        agent,
-        prompt,
-        body,
-        REPLY_LIMITS,
-        REPLY_TIMEOUT_SECONDS,
-        history=history,
-    )
+    try:
+        try:
+            result = await run_agent(
+                "reply",
+                agent,
+                prompt,
+                body,
+                REPLY_LIMITS,
+                REPLY_TIMEOUT_SECONDS,
+                history=history,
+            )
+        except HTTPException as exc:
+            # Note 10: a reply that fails validation even after the retries
+            # falls back to a safe, in-character, contract-valid reply instead
+            # of a 502 — the round still goes through. Any other failure (no
+            # model, budget, timeout, provider) still answers as run_agent said.
+            if exc.status_code != status.HTTP_502_BAD_GATEWAY:
+                raise
+            logger.warning("reply failed validation; using the safe reply")
+            return ReplyResponse(message=fallback_reply(body))
+    finally:
+        # The topic classification started with the conversation run; drop
+        # it now, whether the reply succeeded or failed, so no task is left
+        # running (or un-awaited) after the request.
+        await discard_topic_check()
     message = result.output if isinstance(result.output, str) else result.output.message
     if message == OFF_TOPIC:
         raise HTTPException(422, "message_not_relevant")
@@ -187,14 +244,22 @@ async def reply(body: ReplyRequest) -> ReplyResponse:
 
 @app.post("/assess")
 async def assess(body: AssessRequest) -> AssessOutput:
-    result = await run_agent(
-        "assess",
-        assess_agent,
-        assess_module.build_prompt(body),
-        body,
-        ASSESS_LIMITS,
-        ASSESS_TIMEOUT_SECONDS,
-    )
+    try:
+        result = await run_agent(
+            "assess",
+            assess_agent,
+            assess_module.build_prompt(body),
+            body,
+            ASSESS_LIMITS,
+            ASSESS_TIMEOUT_SECONDS,
+        )
+    except HTTPException as exc:
+        # Note 10: an unratable message rates WEAK, never "invalid" — even
+        # when the model's output cannot be used at all.
+        if exc.status_code != status.HTTP_502_BAD_GATEWAY:
+            raise
+        logger.warning("assess failed validation; rating the message WEAK")
+        return AssessOutput(strength="WEAK", basis="NONE")
     return result.output
 
 

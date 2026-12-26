@@ -1,4 +1,10 @@
-"""Interactive example and touch-size checks on the isolated site."""
+"""Home and How-it-works checks on the isolated site, with touch sizes.
+
+The scripted text walkthrough is gone: "See how it works" opens the
+How-it-works screen — a short video of the real app, or, until the recording
+exists, real screenshots with captions. It never writes to the backend, and
+it never touches a saved set-up draft.
+"""
 
 import os
 from pathlib import Path
@@ -15,7 +21,7 @@ pytestmark = pytest.mark.filterwarnings(
 
 
 @pytest.mark.parametrize("width", [360, 390, 768, 1024, 1440])
-def test_walkthrough(page: Page, base_url, monkeypatch, width):
+def test_home_and_how_it_works(page: Page, base_url, monkeypatch, width):
     assert base_url == "http://localhost:8601"
     monkeypatch.setattr(api, "BACKEND_URL", "http://127.0.0.1:8100")
     before = api.list_attempts(), api.get_draft()
@@ -33,8 +39,8 @@ def test_walkthrough(page: Page, base_url, monkeypatch, width):
         expect(page.get_by_test_id("stException")).to_have_count(0)
         page.evaluate("""async () => {
             await document.fonts.ready;
-            const imgs=document.querySelectorAll('.agora-scene img');
-            await Promise.all([...imgs].map(i=>i.decode()));
+            const imgs=[...document.images];
+            await Promise.all(imgs.map(i=>i.decode().catch(()=>{})));
             document.querySelector('[data-testid="stMain"]').scrollTop=0;
             const frame=requestAnimationFrame;
             await new Promise(resolve=>frame(()=>frame(resolve)));
@@ -42,10 +48,7 @@ def test_walkthrough(page: Page, base_url, monkeypatch, width):
         assert page.evaluate("""() => {
             const main=document.querySelector('[data-testid="stMainBlockContainer"]');
             return main.scrollWidth <= main.clientWidth + 1 &&
-              [...document.querySelectorAll('.st-key-tour button')].every(b=>{
-                const rect=b.getBoundingClientRect();
-                return rect.left >= -1 && rect.right <= innerWidth + 1;
-              });
+              document.documentElement.scrollWidth <= innerWidth + 1;
         }""")
         if output := os.getenv("AGORA_CAPTURE_DIR"):
             page.screenshot(
@@ -54,48 +57,39 @@ def test_walkthrough(page: Page, base_url, monkeypatch, width):
                 animations="disabled",
             )
 
+    # The Sketch 1 home: black hero, Athena statue photo, the practice cards.
+    athena = page.locator("img.hero-athena")
+    expect(athena).to_be_visible()
+    expect(athena).to_have_js_property("complete", True)
+    assert athena.evaluate("image => image.naturalWidth > 0")
+    expect(page.get_by_text("WHAT WOULD YOU TRADE FOR MORE?")).to_be_visible()
+    expect(page.get_by_text("What do you want to practise?")).to_be_visible()
+    # The top bar: plain wordmark (not a button), Home / My negotiations /
+    # How it works; the active Home tab is disabled, not clickable.
+    expect(page.get_by_role("button", name="Home")).to_be_disabled()
+    expect(page.locator(".st-key-logo")).to_have_count(1)
     if width in (390, 1440):
-        brand = ".st-key-mobile-brand" if width == 390 else ".st-key-logo"
-        expect(page.locator(f"{brand} .brand-wordmark")).to_be_visible()
-        expect(page.locator(".st-key-practice-pass")).to_be_visible()
-        page.evaluate("""async () => {
-            await Promise.all(["backgrounds/balance.webp", "branding/mark.svg",
-                "backgrounds/olive-hills.webp"].map(path => {
-                const img = new Image();
-                img.src = "/app/static/" + path;
-                return img.decode();
-            }));
-        }""")
         capture("home")
-    tap("How it works")
-    expect(
-        page.get_by_role("heading", name="What matters most to you?")
-    ).to_be_visible()
-    expect(page.get_by_role("button", name="Try a reply")).to_be_disabled()
-    tap("More time off")
-    expect(page.get_by_role("button", name="Try a reply")).to_be_enabled()
-    capture("prepare")
-    tap("Try a reply")
-    expect(page.get_by_role("button", name="See the review")).to_be_disabled()
-    tap("If salary is fixed, could we discuss extra vacation days?")
-    expect(page.get_by_text("You opened a second topic", exact=False)).to_be_visible()
-    capture("choose")
-    tap("See the review")
-    expect(page.get_by_text("What changed?")).to_be_visible()
-    capture("review")
-    tap("Try the other reply")
-    expect(
-        page.get_by_text("You kept the focus on salary", exact=False)
-    ).to_be_visible()
-    tap("Restart demo")
-    expect(page.get_by_role("button", name="Try a reply")).to_be_disabled()
-    tap("Exit demo")
-    expect(page.locator(".st-key-overview-header")).to_be_visible()
+
+    # "See how it works" opens the How-it-works screen with a real video
+    # element (or the screenshot fallback) — never a traceback.
+    tap("See how it works")
+    expect(page.get_by_role("heading", name="How it works")).to_be_visible()
+    expect(page.get_by_text("Pick what to practise")).to_be_visible()
+    expect(page.get_by_text("Practise the conversation")).to_be_visible()
+    expect(page.get_by_text("See how it went")).to_be_visible()
+    expect(page.get_by_test_id("stException")).to_have_count(0)
+    if width in (390, 1440):
+        capture("how-it-works")
+
+    # Back home, then into the set-up: opening it writes nothing.
+    tap("Home")
+    expect(page.get_by_text("What do you want to practise?")).to_be_visible()
     assert before == (api.list_attempts(), api.get_draft())
 
 
 @pytest.mark.parametrize("mobile", [True, False], ids=["touch", "keyboard"])
-def test_walkthrough_input(browser, base_url, mobile):
+def test_home_cards_are_keyboard_and_touch_targets(browser, base_url, mobile):
     assert base_url == "http://localhost:8601"
     with browser.new_context(
         viewport={"width": 390, "height": 844}
@@ -118,22 +112,11 @@ def test_walkthrough_input(browser, base_url, mobile):
                 expect(control).to_be_focused()
                 page.keyboard.press("Enter")
 
-        activate("How it works")
-        activate("Higher salary")
-        activate("Try a reply")
-        activate("Could you go any higher on salary?")
-        activate("See the review")
-        expect(page.get_by_text("What changed?")).to_be_visible()
-        activate("Exit demo")
-        expect(page.locator(".st-key-overview-header")).to_be_visible()
-        if mobile:
-            # The arrow at the far right is part of the ticket's tap target.
-            ticket = page.locator(".st-key-practice-pass")
-            expect(ticket).to_be_visible()
-            ticket.scroll_into_view_if_needed()
-            box = ticket.bounding_box()
-            page.touchscreen.tap(
-                box["x"] + box["width"] - 25, box["y"] + box["height"] / 2
-            )
-            expect(page.get_by_text("The negotiation room", exact=True)).to_be_visible()
+        # A practice card opens its example's review; the "+" card reveals
+        # the rest of the built-in examples.
+        activate("Ask for a raise")
+        expect(page.get_by_text("Here's the example, ready to review.")).to_be_visible()
+        activate("Home")
+        activate("Show all examples")
+        expect(page.get_by_role("button", name="Gym membership")).to_be_visible()
         expect(page.get_by_test_id("stException")).to_have_count(0)

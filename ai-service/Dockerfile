@@ -20,6 +20,10 @@ RUN uv sync --locked --no-dev --no-install-project
 
 COPY app ./app
 
+# The app runs as appuser: code copied in with a restrictive mode must
+# still be readable.
+RUN chmod -R a+rX app
+
 USER appuser
 
 EXPOSE 8001

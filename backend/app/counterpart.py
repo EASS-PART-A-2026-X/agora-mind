@@ -1,25 +1,27 @@
 """The counterpart's rules. Pure functions: no database, no global randomness.
 
-The scripted counterpart replies when AI_SERVICE_URL is empty (a failed AI
-call is an error, not a fallback: app.ai_client). It can
-acknowledge a range question and concedes on a fixed schedule: round 1 offers
-the start value, and the offer moves in equal steps until it reaches the hidden
-limit at round ROUNDS_TO_LIMIT.
+The counterpart's words come only from the AI service (app.ai_client): there
+is no scripted reply any more (online-only, 25 Dec 2026). What stays here is
+the offer ladder: round 1 offers the start value, and the offer moves toward
+the hidden limit as rounds climb.
 
-Earned concessions: the schedule is a ladder of steps, not a clock. Round 1
-offers the start value; from round 2 each round either climbs one step or
-stays where it is (`counterpart_offer`, at step 1 + the climbs so far). The AI
-service rates the user's argument (STRONG, FAIR or WEAK), and `decide_move`
-turns that rating, the difficulty and a deterministic roll (`move_roll`, a
-hash of the scenario, the round and the words) into "moved or not". A round
-climbs when it moved them, or when the AI service could not be reached
-(`climbed`), so an outage follows the old schedule. So an argument can only
-bring the offer to the hidden limit sooner, never past it.
+Earned concessions (revised 26 Dec 2026, after Roni's transcript showed the
+old ladder moving in identical ~1,030 steps every round): a round earns
+steps, not a fixed step. A STRONG argument earns two steps, a FAIR one earns
+one, a WEAK one none — so a strong argument moves the offer visibly further
+than a fair one. And the steps themselves are not equal: each item's ladder
+is split into uneven, deterministic steps (`step_weights`, derived from the
+item's own start, limit, direction, unit and difficulty), so consecutive
+climbing rounds move by different amounts instead of the same number every
+time. Two items in one negotiation have different step patterns, so the
+counterpart can give more on one term than on another in the same round.
+The ladder still never passes the hidden limit, never gets worse, and stays
+on the unit's step grid; it reaches the limit after ROUNDS_TO_LIMIT - 1
+steps, sooner when STRONG rounds earn two at a time.
 """
 
 import hashlib
 import math
-import re
 from enum import StrEnum
 
 from app.limits import UNIT_STEPS
@@ -27,6 +29,7 @@ from app.models import Assessment, Difficulty, Direction, Strength, Unit, format
 
 __all__ = [
     "MOVE_CHANCE",
+    "STEPS_EARNED",
     "Assessment",
     "Reaction",
     "Strength",
@@ -38,8 +41,9 @@ __all__ = [
     "move_roll",
     "normalized_message",
     "reaction_for",
-    "scripted_message",
     "scripted_offer",
+    "step_weights",
+    "steps_earned",
 ]
 
 
@@ -53,11 +57,14 @@ class Reaction(StrEnum):
 
 
 # The chance that an argument of this strength moves the counterpart one step.
+# A genuinely STRONG argument always moves them on EASY and MEDIUM, and
+# usually on HARD: a concrete, specific reason is a product expectation, not
+# a dice roll. FAIR still usually holds on MEDIUM and never moves on HARD.
 MOVE_CHANCE: dict[Strength, dict[Difficulty, float]] = {
     Strength.STRONG: {
         Difficulty.EASY: 1.0,
-        Difficulty.MEDIUM: 0.7,
-        Difficulty.HARD: 0.35,
+        Difficulty.MEDIUM: 1.0,
+        Difficulty.HARD: 0.8,
     },
     Strength.FAIR: {
         Difficulty.EASY: 0.5,
@@ -77,6 +84,65 @@ ROUNDS_TO_LIMIT: dict[Difficulty, int] = {
     Difficulty.HARD: 8,
 }
 
+# How many ladder steps one climbing round earns, by argument strength: a
+# STRONG argument moves the offer twice as far as a FAIR one, a WEAK one
+# earns nothing. The dice in decide_move still decides *whether* a round
+# moves at all; this decides *how far* when it does.
+STEPS_EARNED: dict[Strength, int] = {
+    Strength.STRONG: 2,
+    Strength.FAIR: 1,
+    Strength.WEAK: 0,
+}
+
+
+def steps_earned(strength: Strength | str | None, moved: bool) -> int:
+    """Ladder steps earned by one round: 2 for a STRONG argument that moved
+    them, 1 for FAIR, 0 otherwise (WEAK, unassessed, or not moved)."""
+    if not moved or strength is None:
+        return 0
+    return STEPS_EARNED[Strength(strength)]
+
+
+def step_weights(
+    start: float,
+    limit: float,
+    direction: Direction,
+    unit: Unit,
+    difficulty: Difficulty,
+) -> list[float]:
+    """The ladder's step sizes, as fractions of one equal step.
+
+    ROUNDS_TO_LIMIT - 1 weights, each between 0.75 and 1.25, normalised to
+    sum to the step count — so the ladder still reaches the limit exactly at
+    the last step, but the steps are uneven: consecutive climbs move by
+    different amounts. Derived from the item's own numbers (a hash, no
+    randomness), so the same item always has the same ladder, in every
+    attempt and fork, and different items have different ladders.
+    """
+    count = ROUNDS_TO_LIMIT[Difficulty(difficulty)] - 1
+    # Canonical numbers in the key: 500 and 500.0 are the same item, so the
+    # ladder must not depend on how the value was spelled when passed in.
+    key = (
+        f"{float(start):g}|{float(limit):g}|{Direction(direction).value}|"
+        f"{Unit(unit).value}|{Difficulty(difficulty).value}"
+    )
+    raw = []
+    for step in range(count):
+        digest = hashlib.sha256(f"{key}|step|{step}".encode()).digest()
+        raw.append(0.85 + 0.3 * (int.from_bytes(digest[:4], "big") / 2**32))
+    total = sum(raw)
+    return [weight * count / total for weight in raw]
+
+
+def _fraction_at(steps: int, weights: list[float]) -> float:
+    """Share of the start-to-limit distance covered after `steps` climbs."""
+    if steps <= 0:
+        return 0.0
+    if steps >= len(weights):
+        return 1.0
+    return sum(weights[:steps]) / sum(weights)
+
+
 # Absorbs float noise such as 119.99999999999999 when snapping to the grid.
 _GRID_EPSILON = 1e-9
 
@@ -91,16 +157,19 @@ def scripted_offer(
 ) -> float:
     """The counterpart's offer for one item in one round.
 
-    f = min(1, (round_number - 1) / (ROUNDS_TO_LIMIT[difficulty] - 1)) and the
-    offer is start + f * (limit - start), snapped to the unit's step grid
-    toward start. So it is never better for the user than the limit, never worse
-    than start, and never gets worse from one round to the next. Round 1 is
-    exactly start; round ROUNDS_TO_LIMIT and later are exactly the limit.
+    f is the share of the start-to-limit distance covered after
+    (round_number - 1) climbs, from the item's uneven step weights — so
+    consecutive rounds move by different amounts, and the offer is start +
+    f * (limit - start), snapped to the unit's step grid toward start. So it
+    is never better for the user than the limit, never worse than start, and
+    never gets worse from one round to the next. Round 1 is exactly start;
+    round ROUNDS_TO_LIMIT and later are exactly the limit.
     """
     if round_number < 1:
         raise ValueError("round_number starts at 1")
     direction = Direction(direction)
-    fraction = min(1.0, (round_number - 1) / (ROUNDS_TO_LIMIT[difficulty] - 1))
+    weights = step_weights(start, limit, direction, unit, difficulty)
+    fraction = _fraction_at(round_number - 1, weights)
     if fraction == 0:
         return float(start)
     if fraction == 1:
@@ -139,15 +208,18 @@ def counterpart_offer(
 
 
 def climbed(assessment: Assessment | str, moved: bool) -> bool:
-    """A round climbs one step when its argument moved them, or when the AI
-    service could not be reached (then it follows the old schedule)."""
+    """A round climbs one step when its argument moved them, or when its
+    assessment is "unavailable" — which only rounds saved before offers and
+    assessments existed carry, since their offers already followed the old
+    schedule. New rounds never get "unavailable" for a missing AI service:
+    without it the round is a 503 and nothing is written."""
     return moved or Assessment(assessment) is Assessment.unavailable
 
 
 def normalized_message(text: str) -> str:
     """Casefold, "’" to "'", whitespace runs to one space, stripped.
 
-    The same as `normalized` in ai-service/app/offline.py.
+    The same as `normalized` in ai-service/app/rules.py.
     """
     return " ".join(text.casefold().replace("’", "'").split())
 
@@ -192,69 +264,8 @@ def reaction_for(
     return Reaction.HEARD
 
 
-# --- wording ---
-
-OPENING = "My starting offer is {offers}. What change are you proposing, and why?"
-RANGE_REPLY = "I can offer {offers} right now. What number would work for you?"
-CONCEDING = (
-    "I hear you, and I can move a little. My offer is {offers}.",
-    "Fair point. Let me meet you partway: {offers}.",
-    "You are making a case. Here is a better offer: {offers}.",
-)
-HOLDING = (
-    "I am stretching here, but I can do this: {offers}.",
-    "That is hard for me. I can still adjust slightly: {offers}.",
-)
-FINAL = "My offer is {offers}. This is as far as I can go."
-MOVED_REPLY = "Fair point. I can improve my offer to {offers}."
-HEARD_REPLY = "I hear your point, but my offer stays at {offers}."
-HELD_REPLY = "I need more than that to move. My offer stays at {offers}."
-
-
-def scripted_message(
-    round_number: int,
-    at_limit: bool,
-    counterpart: str,
-    offers_text: str,
-    user_message: str = "",
-    *,
-    reaction: Reaction = Reaction.NONE,
-) -> str:
-    """One or two English sentences, chosen by round number.
-
-    Round 1 opens, rounds 2 to 4 concede, later rounds hold firm, and once
-    every offer is final the reply says "This is as far as I can go." The
-    final template comes first, then the range question, then the reaction
-    (MOVED, HEARD or HELD), then the round number. The templates never mention a
-    limit. `counterpart` is the scenario's
-    counterpart as the user describes it ("my manager"); the counterpart speaks
-    in the first person, so the fixed templates do not use it. It is part of
-    the signature so the EX3 AI service gets the same inputs.
-    """
-    del counterpart  # see the docstring
-    if round_number < 1:
-        raise ValueError("round_number starts at 1")
-    if at_limit:
-        template = FINAL
-    elif re.search(r"\b(?:range|budget)\b[^?]*\?", user_message, flags=re.IGNORECASE):
-        template = RANGE_REPLY
-    elif reaction == Reaction.MOVED:
-        template = MOVED_REPLY
-    elif reaction == Reaction.HEARD:
-        template = HEARD_REPLY
-    elif reaction == Reaction.HELD:
-        template = HELD_REPLY
-    elif round_number == 1:
-        template = OPENING
-    elif round_number <= 4:
-        template = CONCEDING[(round_number - 2) % len(CONCEDING)]
-    else:
-        template = HOLDING[(round_number - 5) % len(HOLDING)]
-    return template.format(offers=offers_text)
-
-
 def format_offers(offers: list[tuple]) -> str:
-    """[(name, unit, value), ...] -> "Price 61,000, Warranty months 1".
+    """[(name, unit, value), ...] -> "Price 61,000, Delivery days 3".
 
     A tuple may carry the item's unit_label fourth, for a CUSTOM unit:
     ("Coaching", Unit.CUSTOM, 3, "sessions") -> "Coaching 3 sessions".

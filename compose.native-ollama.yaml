@@ -1,0 +1,33 @@
+# Run the model on Ollama installed natively on the Mac (Metal GPU)
+# instead of Docker Model Runner inside Docker Desktop.
+#
+# Why: Docker Desktop on a Mac cannot pass the GPU into containers, so a
+# model served by Docker Model Runner (compose.model.yaml) runs CPU-only
+# inside Docker Desktop's Linux VM — far slower than the same model in
+# native Ollama on macOS, which uses Metal. On a Mac mini M1 this is the
+# single biggest speed win.
+#
+#   1. Install Ollama on the Mac: https://ollama.com/download
+#      (or `brew install ollama`)
+#   2. ollama pull gemma3:4b
+#   3. docker compose -f compose.yaml -f compose.native-ollama.yaml up --build -d --wait
+#
+# Use this INSTEAD of compose.model.yaml, not as well as it: the
+# model-bridge service is not started, and the AI service talks to the
+# host's Ollama directly at host.docker.internal:11434. AI_MODEL stays an
+# ollama: name, so the local inference path (structured output,
+# one-sentence replies, the longer local timeouts) is unchanged.
+# Pick the model with OLLAMA_MODEL in .env (default gemma3:4b); see the
+# README section "Running fast on a Mac mini M1" for the trade-offs.
+services:
+  ai-service:
+    environment:
+      AI_MODEL: ollama:${OLLAMA_MODEL:-gemma3:4b}
+      OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
+      AI_LOCAL_INFERENCE: "1"
+  backend:
+    environment:
+      AI_LOCAL_INFERENCE: "1"
+  frontend:
+    environment:
+      AI_LOCAL_INFERENCE: "1"

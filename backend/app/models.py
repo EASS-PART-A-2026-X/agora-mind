@@ -26,8 +26,19 @@ from sqlalchemy import text as sql_text
 from sqlmodel import Field, SQLModel
 
 MAX_ITEMS = 6
-MAX_ROUNDS = 10
+MAX_ROUNDS = 10  # the absolute cap on rounds in a try, whatever the difficulty
 MAX_ARGUMENTS = 10
+# Rounds per try, by difficulty: Easy 3, Medium 5, Hard 10. MAX_ROUNDS stays
+# only as the absolute cap (the database check, the request schemas).
+# Filled in after Difficulty below (it is defined further down this file).
+ROUNDS_BY_DIFFICULTY: dict["Difficulty", int] = {}
+
+
+def max_rounds_for(difficulty: "Difficulty | str") -> int:
+    """How many rounds a try of this difficulty lasts."""
+    return ROUNDS_BY_DIFFICULTY[Difficulty(difficulty)]
+
+
 MAX_TRAITS = 5
 MAX_KIND_LABEL = 30
 MAX_UNIT_LABEL = 20
@@ -60,6 +71,11 @@ class Difficulty(StrEnum):
     EASY = "EASY"
     MEDIUM = "MEDIUM"
     HARD = "HARD"
+
+
+ROUNDS_BY_DIFFICULTY.update(
+    {Difficulty.EASY: 3, Difficulty.MEDIUM: 5, Difficulty.HARD: 10}
+)
 
 
 class Unit(StrEnum):
@@ -98,8 +114,8 @@ class ReplySource(StrEnum):
     and older databases get the column filled with the text 'scripted'.
     """
 
-    ai = "ai"  # the AI service's /reply
-    scripted = "scripted"  # app.counterpart (no AI_SERVICE_URL, and older rounds)
+    ai = "ai"  # the AI service's /reply; every new round
+    scripted = "scripted"  # older rounds only (see below)
 
 
 class Strength(StrEnum):
@@ -117,11 +133,16 @@ class Assessment(StrEnum):
     """What happened when the backend tried to rate a round's argument.
 
     none: round 1 (never assessed). skipped: every offer was already at its
-    limit, so /assess was not called. unavailable: AI_SERVICE_URL empty, or no
-    usable answer for a reason the user's text cannot cause (refused, DNS,
-    timeout, any status but 502, a broken body); such a round climbs, as the
-    old schedule did. invalid: the AI service answered 502 (the model's rating
-    failed its validator): no climb. assessed: a valid rating came back.
+    limit, so /assess was not called. unavailable: no rating was made because
+    the previous round has no saved offers (a database from before offers
+    existed); such a round climbs, as the old schedule did. invalid: only
+    rows saved before the redo round (25 Dec 2026) carry it — since then an
+    unratable message rates WEAK instead, so no new round is ever "invalid".
+    assessed: a valid rating came back. A failed /assess call is never stored:
+    the round is a 503 and nothing is written. Before the online-only change
+    (25 Dec 2026) "unavailable" also meant AI_SERVICE_URL was empty and the
+    round was answered from scripted words; new rounds never get it for that
+    reason any more.
     Member names equal their values, like ReplySource: SQLModel stores the name.
     """
 
@@ -150,7 +171,7 @@ class Scenario(SQLModel, table=True):
     kind: ScenarioKind
     kind_label: str = Field(default="", max_length=MAX_KIND_LABEL)
     counterpart: str = Field(max_length=80)
-    context: str = Field(default="", max_length=2000)
+    context: str = Field(default="", max_length=1000)
     difficulty: Difficulty = Field(default=Difficulty.MEDIUM)
     created_at: datetime = Field(default_factory=utc_now)
     meeting_at: datetime | None = None  # UTC
@@ -244,7 +265,7 @@ class Round(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     attempt_id: int = Field(foreign_key="attempts.id", index=True)
     number: int = Field(ge=1, le=MAX_ROUNDS)
-    user_message: str = Field(max_length=2000)
+    user_message: str = Field(max_length=500)
     counterpart_message: str | None = None
     # The SQL default lets older code (a rollback) insert rounds without it.
     reply_source: ReplySource = Field(
@@ -264,7 +285,7 @@ class Round(SQLModel, table=True):
         default=False, sa_column_kwargs={"server_default": sql_text("0")}
     )
     # NULL means this row predates variable concessions and used at most one step.
-    concession_steps: int | None = Field(default=None, ge=0, le=2)
+    concession_steps: int | None = Field(default=None, ge=0, le=1)
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -376,7 +397,7 @@ Title = Annotated[
 Counterpart = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
 ]
-Context = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+Context = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
 ItemName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
 ]
@@ -700,19 +721,20 @@ REPHRASE_MESSAGE = (
 
 
 def check_message(text: str) -> str:
-    # Short answers and figures can be meaningful ("no", "5?"). A stray
-    # letter, punctuation or a key held down cannot communicate an argument.
-    content = "".join(c for c in text.casefold() if c.isalnum())
-    if not content or (
-        content.isascii() and content.isalpha() and len(set(content)) == 1
-    ):
-        raise PydanticCustomError("message_not_relevant", REPHRASE_MESSAGE)
+    # Note 10: any non-empty message gets a round — typos, emoji, a single
+    # letter, punctuation, a bare number, a hostile line. The assessor rates
+    # what carries no argument WEAK; nothing is blocked at the door for the
+    # shape of the words. The one limit is length: a round message is at
+    # most 500 characters (the frontend stops typing there and counts down
+    # near the limit), so a longer one is a 422. (An unrelated task request
+    # is still refused by the AI service itself, which answers 422
+    # message_not_relevant for it.)
     return text
 
 
 UserMessage = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
     AfterValidator(check_message),
 ]
 
@@ -826,10 +848,9 @@ class AttemptPublic(PublicModel):
     def rounds_used(self) -> int:
         return len(self.rounds)
 
-    @computed_field
-    @property
-    def max_rounds(self) -> int:
-        return MAX_ROUNDS
+    # Set by the router from the scenario's difficulty (Easy 3, Medium 5,
+    # Hard 10); the default is the absolute cap, for rows read without one.
+    max_rounds: int = MAX_ROUNDS
 
 
 class HistoryResult(PublicModel):

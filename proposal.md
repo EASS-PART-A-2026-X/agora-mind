@@ -3,7 +3,7 @@
 **Project name:** Agora Mind
 **Tagline:** Confidence starts with a conversation
 
-Originally a Socratic critical-thinking app; pivoted in Nov 2026 to negotiation training. The current EX1 and EX2 build uses a scripted counterpart. The independent AI service and deployment sections describe planned work.
+Originally a critical-thinking app; pivoted in Nov 2026 to negotiation training. The current EX1 and EX2 build uses a scripted counterpart. The independent AI service and deployment sections describe planned work.
 
 ## 1. What is the purpose?
 

@@ -1,8 +1,13 @@
-# All three services on one machine: docker compose up --build -d
-# No secrets here: a real model's key goes in the git-ignored .env, and with no
-# .env at all the AI service runs its offline models.
+# All three services on one machine:
+#   docker compose -f compose.yaml -f compose.model.yaml up --build -d
+# The model overlay is required: without it the AI service has no model and
+# live negotiation is paused (rounds, forks and feedback answer 503; the
+# page says so and only reads work). No secrets here: a real model's key
+# goes in the git-ignored .env.
 # Keep the existing project namespace so renaming the checkout preserves data.
-name: socratic-mind
+# Renamed from socratic-mind to agora-mind in Dec 2026: an installation that
+# still has a socratic-mind_backend-data volume must migrate it (see README).
+name: agora-mind
 
 services:
   ai-service:
@@ -13,7 +18,7 @@ services:
       - path: .env
         required: false # a clean clone has no .env and still starts
     environment:
-      AI_MODEL: ${AI_MODEL:-} # empty = the deterministic offline models
+      AI_MODEL: ${AI_MODEL:-} # empty = no model configured: the AI service 503s
       AI_DAILY_REQUEST_LIMIT: ${AI_DAILY_REQUEST_LIMIT:-} # empty = no cap
     healthcheck:
       test:

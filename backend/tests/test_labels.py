@@ -227,9 +227,9 @@ def test_format_value_with_a_unit_label() -> None:
 # --- GET /labels ---
 
 
-def test_labels_start_empty(client: TestClient) -> None:
-    # The seeds use no OTHER kind and no CUSTOM unit.
-    assert client.get("/labels").json() == {"kind_labels": [], "unit_labels": []}
+def test_labels_start_with_the_seed_labels(client: TestClient) -> None:
+    # The seeds use no OTHER kind; one seed uses the CUSTOM unit label "GB".
+    assert client.get("/labels").json() == {"kind_labels": [], "unit_labels": ["GB"]}
 
 
 def test_labels_are_distinct_and_sorted(client: TestClient) -> None:
@@ -246,7 +246,7 @@ def test_labels_are_distinct_and_sorted(client: TestClient) -> None:
         assert client.post("/scenarios", json=body).status_code == 201
     assert client.get("/labels").json() == {
         "kind_labels": ["Flat share", "Lease"],
-        "unit_labels": ["km", "rooms", "sessions"],
+        "unit_labels": ["GB", "km", "rooms", "sessions"],
     }
 
 

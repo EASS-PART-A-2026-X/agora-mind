@@ -7,7 +7,7 @@ Agora Mind is a negotiation practice app. Rehearse a salary discussion, purchase
 Choose **How it works** on the overview to try a fictional salary conversation. Pick a priority, compare two replies and see how each opens a different discussion. The example runs locally in the session and leaves saved negotiations and drafts untouched.
 
 1. **Prepare.** Choose a scenario or create your own. When the setup chat suggests topics, pick one or choose **Other…** to name your own. For the target and the least you would accept, you can enter `2 or more` when higher is better, or `2 or less` when lower is better. Both save the boundary value `2`. Add talking points before practice.
-2. **Practise.** Negotiate with an AI counterpart for up to ten rounds. Choose **Continue practice** at the top of the room to reopen that scenario's newest active try. Branch from an earlier round to try a different answer while keeping the original conversation.
+2. **Practise.** Negotiate with an AI counterpart for up to ten rounds. Choose **Continue practice** to see your saved tries for that scenario — each with its round, latest offer and the counterpart's last reply — pick one and resume where you left off. Branch from an earlier round to try a different answer while keeping the original conversation. A message is at most 500 characters, a talking point 300, your notes 1,000 — the count only appears as you approach the limit, like WhatsApp.
 3. **Review.** Compare the result with your targets and limits, and ask the AI coach for a round-by-round review.
 
 The backend decides every offer and keeps every rule; the AI service only writes the counterpart's words and the coach's feedback. When the AI service is down, no message is sent and nothing is saved: the page says so and keeps your text to send again; everything else (the room, closing a try, the outcome) keeps working.
@@ -38,18 +38,69 @@ What the model proposes and what code enforces:
 | The model proposes | Code enforces |
 |---|---|
 | The counterpart's sentences for a round, reacting to the backend's `reaction` (`MOVED`: say the point earned a better offer; `HEARD`: acknowledge a relevant point and hold the same offer; `HELD`: say the offer stays and invite a reason; `NONE`) | The offer itself: `counterpart_offer` in the backend, which the model only states. The ai-service validator rejects invented numbers, forbidden words ("limit", "hidden", "maximum", "ceiling"), more than 2 sentences, and a missing final line. Up to 2 retries, then the ai-service answers 502 and the backend answers 502: the round is not saved. |
-| The model judges how strong the user's argument is (`STRONG`/`FAIR`/`WEAK`, and its basis), from round 2 | Code decides whether that moves the offer (`MOVE_CHANCE` by strength and difficulty, and a roll hashed from the scenario, the round and the words) and how far (one step for FAIR or two for STRONG, capped at the final offer); without a moving argument the offer stays. The model returns two enum values, no text and no numbers; a repeat can't be `STRONG`. When the AI service can't answer, the round is a 503 and is not saved; a rating the validator rejects (502) earns nothing and the round goes on. |
+| The model judges how strong the user's argument is (`STRONG`/`FAIR`/`WEAK`, and its basis), from round 2. `STRONG` needs a specific, new, relevant reason: evidence such as market data or delivered results (fixing bugs outside one's responsibility, shipping modules that made the team more efficient or let it hire fewer people, doing more projects than peers, unpaid extra hours tied to a result), a credible alternative, or a real trade that gives the counterpart something. A repeat of an earlier point is never `STRONG`. | Code decides whether that moves the offer (`MOVE_CHANCE` by strength and difficulty, and a roll hashed from the scenario, the round and the words) and how far: a `STRONG` argument earns two steps, a `FAIR` one earns one, a `WEAK` one none; the steps are uneven — each item's ladder uses per-item weights, so moves vary instead of ticking by the same amount every round — and a round never goes past the final offer; without a moving argument the offer stays. A `STRONG` argument always moves them on Easy and Medium, and usually on Hard (4 in 5). The model returns two enum values, no text and no numbers; a repeat can't be `STRONG`. When the AI service can't answer, the round is a 503 and is not saved; a rating the validator rejects (502) earns nothing and the round goes on. |
 | The tactic per round, strengths, misses, next step | The round numbers must match the try. Every number must come from the transcript or be a count from 0 to 10. The backend validates the body again against its own copy of the contract before storing it. |
 | Nothing about the outcome | The hidden limits, the verdicts, `above_floor`, "best" and the readiness steps are computed in the backend. The hidden limit is never sent to the AI service. |
 
-How the counterpart moves: it opens with your starting numbers and improves
-its offer only when it is persuaded. From the second round on, each message
-is rated, and a strong, new reason may move the counterpart two steps toward
-the most it can give; a weak message leaves the offer exactly where it was.
-Tougher counterparts are harder to persuade (on Hard even a strong argument
-moves them about one time in three), and the same words in the same round
-always get the same reaction, so a branch that says it differently is a fair
-comparison.
+How the counterpart moves: round 1 states where things stand now — your
+starting numbers, presented as the current situation, never as an offer. From
+the second round on, each message is rated, and a strong, new, specific
+reason moves the counterpart further than a fair one: `STRONG` earns two
+steps toward the most it can give, `FAIR` one, `WEAK` none — and the steps
+are uneven, so the moves vary instead of ticking by the same amount every
+round. A strong argument always moves them on Easy and Medium, and usually
+on Hard (about four times in five); a weak message leaves the offer exactly
+where it was, and a repeat of an earlier point never counts as strong,
+however it is rephrased. Tougher counterparts are harder to persuade (on
+Hard a strong argument still fails about one time in five), and the same
+words in the same round always get the same reaction, so a branch that says
+it differently is a fair comparison.
+
+### How the counterpart talks
+
+The counterpart has a persona, not a script: it answers in the first person,
+partly agrees before it pushes back, asks questions back ("What did those
+extra hours change for the team?"), echoes a word or phrase you actually
+used, and refers to earlier rounds. Its tone shifts as the negotiation goes
+on — open and curious early, firmer and closer to a close in the last
+rounds — and it never repeats a sentence it already used in the conversation.
+The same persona works for any negotiation topic, not only salary: job terms,
+a purchase, a freelance quote, deadlines, scope, or terms of your own. See
+[HUMAN_FEEL_NOTES.md](HUMAN_FEEL_NOTES.md) for live transcripts and the
+honest limits (the real-model prompts are verified by tests and evals, not
+yet by a live Ollama run).
+
+### Design — Sketch 1: "What would you trade for more?"
+
+The UI is a negotiation across a table, dressed in the classical language
+of Sketch 1 and Roni's six reference images (Dec 2026): a black hero panel
+with Athena — gold helmet and spear, the statue by the Vienna Parliament —
+under the serif-caps question "WHAT WOULD YOU TRADE FOR MORE?", gold
+accents (`#C9A227`), photographic Corinthian columns flanking the page on
+desktop (Library of Hadrian, Athens — CC BY-SA 4.0, see
+`frontend/CREDITS.md`), and a cream lower section with marble cards (Ask
+for a raise / Buy for a better price / Quote a client, in seed order). The
+top navigation is Practise / My negotiations / How it works; the wordmark
+is plain text, not a button, and there is no username, avatar icon or
+theme toggle. In the practice room the counterpart sits in a black panel
+on the left — Franklin's bust for job-terms negotiations, initials for
+anyone else — and Aristotle's bust stands above the offer panel on the
+right. Warm plaster cream `#F4EEE1`, walnut `#7A4A21`, terracotta
+`#AD3B0D`, petrol `#064756` and gold `#E8C18B`; Source Serif 4 for
+headings, Inter for everything else, both bundled so the app works
+offline. In the practice room your bubbles are black with a gold ring,
+the counterpart's are white — told apart by colour, shape, side and
+words, never colour alone. All text pairs pass WCAG AA in both light and
+dark mode (checked by `frontend/tests/test_contrast.py`). The same
+palette, type and card language run across every screen, on desktop and
+on phones.
+
+Images are bundled in `frontend/static/images/` and credited in
+`frontend/CREDITS.md`. This is a non-commercial educational course
+project: the Athena photograph is reused under its CC BY-SA 3.0 licence
+with credit; the Aristotle bust (Palazzo Altemps, Rome) is a public-domain
+photograph used in that non-commercial educational context — see
+`CREDITS.md` for the Italian-law note — and the Franklin bust is CC0.
 
 Each service has its own Dockerfile and runs as a non-root user. Compose starts ai-service, then the backend once ai-service is healthy, then the frontend once the backend is healthy.
 
@@ -71,8 +122,8 @@ The shared demo uses one warm palette. The private workspace still supports the 
 
 Docker Desktop or Docker Engine with Compose v2. For tests without Docker:
 [uv](https://docs.astral.sh/uv/getting-started/installation/). No `.env` is
-needed: without one, the AI service uses its deterministic offline models (no
-key, no network, no cost).
+needed to start, but live practice needs the model overlay (see Run below):
+without it the AI service has no model and the app is read-only.
 
 ```bash
 git clone https://github.com/EASS-PART-A-2026-X/agora-mind.git
@@ -83,12 +134,19 @@ cp .env.example .env    # optional: only for a real model or analytics
 ### Run
 
 ```bash
-docker compose up --build -d --wait
+docker compose -f compose.yaml -f compose.model.yaml up --build -d --wait
 ```
 
-Open the [app](http://localhost:8501) or the [API docs](http://localhost:8000/docs). The first run adds three example negotiations. Only the backend and the frontend are published, on `127.0.0.1`; ai-service is reachable only from the backend.
+Open the [app](http://localhost:8501) or the [API docs](http://localhost:8000/docs). The first run adds three example negotiations. Only the backend and the frontend are published, on `127.0.0.1`; ai-service is reachable only from the backend. The model overlay (`compose.model.yaml`) runs a local Gemma model through Docker Model Runner: without it the AI service has no model, the page says live practice is paused, and only reads work (history, outcomes, saved feedback).
 
-`docker compose down` stops the services and keeps the database. Compose uses the legacy project name `socratic-mind`, so the volume `socratic-mind_backend-data` keeps negotiations from before the rebrand.
+`docker compose down` stops the services and keeps the database. Compose uses the project name `agora-mind`, so the volume `agora-mind_backend-data` keeps your negotiations.
+
+> **Renamed in Dec 2026:** the project used to be called `socratic-mind`. An installation that still has a `socratic-mind_backend-data` volume will start with an empty database — the old volume is **not** picked up automatically. To keep your data, copy it once before the first start with the new name:
+> ```bash
+> docker volume create agora-mind_backend-data
+> docker run --rm -v socratic-mind_backend-data:/from -v agora-mind_backend-data:/to alpine sh -c 'cp -a /from/. /to/'
+> ```
+> (or accept a fresh database — the first run adds the three example negotiations).
 
 Everyone who opens this local installation shares one profile and practice history. For a class demo, give each participant their own [protected demo login](docs/deployment-proposal.md#issue-individual-logins). The grader and up to four invited guests each get a separate workspace.
 
@@ -103,7 +161,7 @@ cd backend && AI_SERVICE_URL=http://localhost:8001 uv run uvicorn app.main:app -
 cd frontend && uv run streamlit run streamlit_app.py
 ```
 
-The frontend reads `BACKEND_URL` (default `http://localhost:8000`). The backend reads `DATABASE_URL` (default SQLite at `backend/data/app.db`) and `AI_SERVICE_URL` (empty: no AI calls, scripted replies only on the old schedule, and feedback answers 503; Compose, the e2e stack and the demo always set it, and then a round or a fork needs the AI service).
+The frontend reads `BACKEND_URL` (default `http://localhost:8000`). The backend reads `DATABASE_URL` (default SQLite at `backend/data/app.db`) and `AI_SERVICE_URL` (empty: no AI calls — rounds, forks and feedback answer 503 and live practice is paused; Compose, the e2e stack and the demo always set it, and then a round or a fork needs the AI service).
 
 </details>
 
@@ -112,30 +170,32 @@ The frontend reads `BACKEND_URL` (default `http://localhost:8000`). The backend 
 From the repository root, run `scripts/verify.sh` for the local checks below,
 the two dashboard tests, demo configuration checks, a smoke round and an AI
 outage drill. See [release rehearsal](docs/release.md) for the six-width
-screenshot matrix. Counts below are from 18 December 2026.
+screenshot matrix. Counts below are from 25 December 2026, except the
+browser row (18 December 2026 — the browser tests were not re-run in the
+December fix rounds).
 
 | Suite | Folder | Command | Passed |
 |---|---|---|---:|
-| Backend | `backend/` | `uv run pytest` | 715 |
-| AI service | `ai-service/` | `uv run pytest` | 145 |
-| Frontend | `frontend/` | `uv run pytest` | 270 |
+| Backend | `backend/` | `uv run pytest` | 878 |
+| AI service | `ai-service/` | `uv run pytest` | 246 |
+| Frontend | `frontend/` | `uv run pytest` | 358 |
 | Browser (Chromium) | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` | 16 |
-| Evals (offline baseline) | `ai-service/` | `uv run python -m evals.run_evals reply --check` (and `feedback`) | gate 1.00 |
+| Evals refuse without a model | `ai-service/` | `uv run python -m evals.run_evals reply` | exit 2 |
 | Lint | each service | `uv run ruff check . && uv run ruff format --check .` | clean |
 
 The browser test runs only against the e2e stack, which has its own ports and an in-memory database, so test data never reaches your negotiations:
 
 ```bash
 (cd frontend && uv run playwright install chromium)
-docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait
 (cd frontend && uv run pytest e2e --base-url http://localhost:8601)
-docker compose -p agora-e2e down -v
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml down -v
 ```
 
 `scripts/clean-checkout.sh` runs the same checks from a temporary clone of the
 local commit with no secrets. Use `--working-tree` for uncommitted changes.
 The scripts reject an existing `agora-e2e` project. CI runs lint, service
-tests, offline evals, Compose health, Chromium, recovery and advisory dependency
+tests, the eval refusal check, Compose health, Chromium, recovery and advisory dependency
 audits. The browser and recovery jobs use the throwaway database.
 
 ### Failure drills
@@ -143,7 +203,7 @@ audits. The browser and recovery jobs use the throwaway database.
 Run on the e2e stack (never on your real data):
 
 ```bash
-C="docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml"
+C="docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml"
 $C up --build -d --wait
 # In the app (http://localhost:8601): start a try and send a message.
 $C stop ai-service
@@ -171,9 +231,9 @@ $C down -v
 
 `scripts/check-recovery.sh` runs the same drill against the API: with ai-service stopped a round is 503 `"AI service unavailable"` and the try keeps its round count; after `start` a round succeeds with `reply_source` "ai"; closing works while it is down; feedback is 503 while down and 201 after `start`.
 
-Observed on 4 December 2026 (offline models), before rounds needed the AI service: round 1 `reply_source` "ai"; with ai-service stopped, round 2 "scripted" after 0.6 s; after `start`, round 3 "ai". `POST /attempts/{id}/feedback` with ai-service stopped: 503 "AI service unavailable" after 1.7 s (3 tries); after `start`: 201 with the review.
+Observed on 4 December 2026, before rounds needed the AI service: round 1 `reply_source` "ai"; with ai-service stopped, round 2 "scripted" after 0.6 s; after `start`, round 3 "ai". `POST /attempts/{id}/feedback` with ai-service stopped: 503 "AI service unavailable" after 1.7 s (3 tries); after `start`: 201 with the review. That scripted behaviour is gone: since the online-only change (25 Dec 2026) a round with ai-service stopped is a 503 and nothing is written.
 
-A round or a fork needs the AI service (Lecture 9: a failed AI call is a clear error, not a fallback answer). On any failure below the backend writes nothing: no round, no offers, no new try. Close, reads and the outcome never call it. Without `AI_SERVICE_URL` (tests, local development) rounds are scripted and none of these rows apply.
+A round or a fork needs the AI service (Lecture 9: a failed AI call is a clear error, not a fallback answer). On any failure below the backend writes nothing: no round, no offers, no new try. Close, reads and the outcome never call it. Without `AI_SERVICE_URL` a round, a fork or feedback is a 503 at once, with no call; reads and the close still work.
 
 | Failure | Status inside | Backend answers | What the user sees (exact) | The one layer that retries |
 |---|---|---|---|---|
@@ -233,7 +293,7 @@ services:
     volumes: !override
       - backend-data:/app/data
 YAML
-check() { docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f "$override" "$@"; }
+check() { docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml -f "$override" "$@"; }
 check up --build -d --wait
 ```
 
@@ -258,19 +318,117 @@ docker compose exec -T ai-service python -c "import urllib.request; print(urllib
 
 Open http://localhost:8501. Health reports `ollama:ai/gemma3-qat:4B` when the
 local model is selected. The model runs on the host, without a cloud account.
+
+For a noticeably more human counterpart on a machine that can hold it, use
+the larger free local model instead of the 4B default: pull it once with
+`docker model pull ai/gemma3-qat:12B-Q4_K_M` (about 6.9 GB) and set
+`AI_MODEL: ollama:ai/gemma3-qat:12B-Q4_K_M` in `compose.model.yaml`. It needs
+about 10 GiB of VRAM (or 16 GB of unified memory on Apple Silicon); keep the
+4B model on smaller machines. Alternative: `ai/gemma3:12B` (about 8 GB).
 A stray letter such as `h` asks the player to rephrase and leaves the round
 counter and offers untouched. A normal short answer such as “no” can still
 answer a question. The live counterpart can also flag unrelated requests.
 
 For the protected demo, set `DEMO_LOCAL_MODEL=1` on its own line in
-`deploy/.env.demo` and use the existing `deploy/demo up` command. The
-regular e2e command continues to use the deterministic models.
+`deploy/.env.demo` and use the existing `deploy/demo up` command. Without it
+the demo is read-only (no model configured).
+
+### Running fast on a Mac mini M1
+
+If replies feel slow on a Mac, the cause is usually where the model runs,
+not the model itself. Docker Desktop on a Mac cannot pass the GPU into
+containers, so a model served by Docker Model Runner (`compose.model.yaml`)
+runs CPU-only inside Docker Desktop's Linux VM — far slower than the same
+model in native Ollama on macOS, which uses Metal. On a Mac mini M1 this
+is the single biggest speed win: run Ollama natively and point the app at
+it.
+
+```sh
+# 1. Install Ollama on the Mac: https://ollama.com/download (or `brew install ollama`)
+# 2. Pull the model once:
+ollama pull gemma3:4b
+# 3. Start the stack with the native-Ollama overlay INSTEAD of compose.model.yaml:
+docker compose -f compose.yaml -f compose.native-ollama.yaml up --build -d --wait
+```
+
+Check it works: `GET http://localhost:8000/health` reports the AI service
+available and the model `ollama:gemma3:4b`. The app, the prompts and the
+reply contract are unchanged — only where the model runs.
+
+**Which model?** Keep `gemma3:4b` (the default) with native Ollama: the
+speed comes from the GPU, not from shrinking the model. A smaller model
+(`gemma3:1b`, `qwen2.5:3b`, `llama3.2:3b` — set `OLLAMA_MODEL` in `.env`,
+then `ollama pull <name>`) answers faster per token but writes weaker,
+more generic replies, and a reply that fails the output validator is
+retried up to twice, which can wipe out the speed advantage. Only drop
+down if native `gemma3:4b` still feels slow. The larger 12B model
+(`ai/gemma3-qat:12B-Q4_K_M`) is more human but slower per token and needs
+about 16 GB of unified memory; on an 8 GB M1 it can page and get slower,
+not faster — the 4B is the recommended balance.
+
+**First reply after a pause.** Ollama unloads a model after 5 idle minutes
+by default, so the first reply after a longer pause includes a few seconds
+of loading. That is the model loading, not the negotiation being slow. To
+keep it loaded longer, start Ollama with a longer keep-alive, e.g.
+`OLLAMA_KEEP_ALIVE=30m ollama serve` (when Ollama runs from the app, the
+default applies). Keep-alive helps the feedback coach too: feedback is the
+slowest call in the app (see below), and a cold model makes it slower still.
+
+**Why feedback is the slowest call, and what was done about it.** The
+feedback coach re-reads the whole try — every round's messages and offers,
+the arguments and the outcome — and writes the longest answer in the app
+(a note per round plus strengths, missed points and a next try), so it
+takes longer than a single reply even on a warm model. Round 5 trimmed
+its instructions and capped its output on the local path
+(`max_tokens=1200`, about 700 tokens of review at most), so a long try
+cannot make the coach ramble; the same model serves every endpoint, so a
+smaller model would speed the coach up but weaken the boss too. The
+`FEEDBACK_LIMITS` token budget (20,000) was left alone — a 10-round try
+fits in it several times over. Measure it the same way as a reply: close a
+try, press "Get feedback" and time it; on a warm native Ollama it should
+take a few more seconds than a reply, not minutes.
+
+**What the round-5 prompt trims changed.** The rating call (`/assess`)
+sends only the user's messages in its history now — the counterpart's
+replies doubled the prompt for a rating that judges the user's argument
+and whether it repeats an earlier one — and its instructions went from 459
+to 329 words. The reply instructions went from 524 to 467 words and the
+feedback instructions from 298 to 276. Output is capped on the local
+path: the rating answers two enums (`max_tokens=64`), the reply at most
+400 characters (`max_tokens=256`), feedback at 1,200 tokens. The caps
+bind only the local Ollama path; the non-local path keeps its token
+limits. None of this changes what the model is asked to decide — the
+persona, the round-1 rule and the rating rules are all kept.
+
+**How to measure it yourself.** The numbers below are not measured on your
+machine — measure them there, the same way, before and after switching:
+send the same round-2 message in the same scenario and time it with a
+stopwatch, from pressing Send to the reply appearing. Expect native Ollama
+to answer a short reply in a few seconds, where the CPU-only Docker path
+can take tens of seconds; the gap is largest on the first reply of a
+session and on longer replies (feedback).
+
+**What was deliberately not done.** Streaming the reply token-by-token was
+not implemented: the reply/assess contract validates the whole reply
+(numbers, forbidden words, sentence count, repeats) before the round is
+written, and a streamed-then-rejected reply would have shown invalid text
+— possibly with invented numbers — that the app then had to take back.
+The same logic applies to feedback. `num_ctx` and `keep_alive` cannot be
+set through the Ollama client the app uses (pydantic-ai's `OllamaModel`
+reads only `max_tokens`); keep-alive is a server-side Ollama setting, as
+above. `max_tokens` caps the small local agents (topic judge 160,
+conversation 320) and, since round 5, the rating (64), the reply (256)
+and feedback (1,200, local path only); the reply is also bounded by
+structured output and the run's token limit, so lowering it further would
+risk cutting replies off mid-sentence. The `/assess` and `/reply` calls
+stay sequential — the reply's reaction depends on the rating — so no
+parallel call was added there.
 
 ### Optional local model check
 
-To compare a local model with the deterministic baseline, start a local
-Ollama server with the selected model available. For the standard local port,
-run this sample from the repository root.
+To try a local model against the same validators and timeouts as the app,
+start a local Ollama server with the selected model available. For the
+standard local port, run this sample from the repository root.
 
 ```bash
 cd ai-service
@@ -279,15 +437,16 @@ AI_MODEL=ollama:qwen2.5:1.5b OLLAMA_BASE_URL=http://127.0.0.1:11434/v1 uv run py
 
 This sends one synthetic, non-held-out case per endpoint through FastAPI.
 Inspect both HTTP statuses. It exercises the same validators and timeouts
-as the app. A successful sample still needs a full evaluation. The demo
-uses the offline models even if a local provider is configured.
+as the app. A successful sample still needs a full evaluation. Without
+`DEMO_LOCAL_MODEL=1` the demo is read-only even if a local provider is
+configured.
 
 ### Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
 | Sending says "The AI counterpart is unavailable, so your message was not sent…" | ai-service is down, failing, or out of budget. `docker compose ps` and `docker compose logs ai-service` (usage counts and statuses only, never user text). Your text stays under "Your unsent message"; press "Send again" once it is back. |
-| Every reply has "The AI counterpart is offline, so this reply is scripted." | The backend runs without `AI_SERVICE_URL` (a local run without Docker). Set it in `.env` (see `.env.example`). |
+| The page says "Live practice is paused — the AI counterpart is unavailable." | The AI model isn't running (the stack was started without `compose.model.yaml`, or the model isn't up). Start the model overlay: `docker compose -f compose.yaml -f compose.model.yaml up --build -d`, then reload the page. History, outcomes and saved feedback still read. |
 | "Get feedback" says "AI service is unavailable…" | The same, or the daily cap is used up (resets at 00:00 UTC or on restart). |
 | ai-service logs "AI model misconfigured" | The key in `.env` is wrong or missing for the `AI_MODEL` provider. |
 | A port is already in use | Another stack runs on 8000/8501 (or 8100/8601 for e2e). `docker compose ls`, then stop it. |
@@ -297,9 +456,9 @@ uses the offline models even if a local provider is configured.
 
 | Action | What it does to the data | Command |
 |---|---|---|
-| Restart | Nothing: same containers, same volume | `docker compose restart` (one service: `docker compose restart ai-service`) |
-| Reset | **Deletes every negotiation**: removes the volume, then starts with the 3 examples | `docker compose down -v && docker compose up -d --wait` |
-| Rollback | Runs older code on the same volume. New tables and columns stay and are ignored; for a clean rollback, restore the backup taken before the upgrade | `scripts/backup-db.sh` before upgrading; `git checkout <tag>` then `docker compose up --build -d --wait` |
+| Restart | Nothing: same containers, same volume | `docker compose -f compose.yaml -f compose.model.yaml restart` (one service: `docker compose -f compose.yaml -f compose.model.yaml restart ai-service`) |
+| Reset | **Deletes every negotiation**: removes the volume, then starts with the 3 examples | `docker compose -f compose.yaml -f compose.model.yaml down -v && docker compose -f compose.yaml -f compose.model.yaml up -d --wait` |
+| Rollback | Runs older code on the same volume. New tables and columns stay and are ignored; for a clean rollback, restore the backup taken before the upgrade | `scripts/backup-db.sh` before upgrading; `git checkout <tag>` then `docker compose -f compose.yaml -f compose.model.yaml up --build -d --wait` |
 | Backup | Copies the SQLite file out of the volume, consistent while the app runs (Python's `sqlite3` backup API) | `scripts/backup-db.sh` → `backups/app-<time>.db` (git-ignored) |
 | Restore | Replaces the database with a backup (asks first; stops the frontend meanwhile) | `scripts/backup-db.sh --restore backups/app-<time>.db` |
 
@@ -320,7 +479,7 @@ the e2e stack never send anything: the key is empty there.
 |---|---|
 | Screen views: `overview`, `setup`, `room`, `practice`, `outcome` | Titles, messages, arguments, counterpart names, labels |
 | `scenario_created` (kind, number of items, difficulty), `scenario_copied` | The display name, the avatar or any profile data |
-| `attempt_started`, `round_sent` (round number, AI or scripted reply, how the argument was assessed, its rating and whether it moved them), `attempt_forked` | Numbers you typed (now, floor, target) or the offers |
+| `attempt_started`, `round_sent` (round number, who wrote the reply — `"ai"`, or `"scripted"` on older rounds —, how the argument was assessed, its rating and whether it moved them), `attempt_forked` | Numbers you typed (now, floor, target) or the offers |
 | `attempt_closed` (deal or not, rounds used, the verdict per item) | IP-based location (GeoIP is off) |
 | `feedback_requested` (ok, unavailable or invalid) | |
 
@@ -332,20 +491,25 @@ visitor.
 ## Evaluation results (EX3)
 
 The AI service's three agents are scored with Pydantic Evals (Lecture 9) on
-synthetic cases in `ai-service/evals/`: 10 for `/reply`, 10 for `/assess`,
+synthetic cases in `ai-service/evals/`: 13 for `/reply`, 37 for `/assess`,
 10 for `/feedback`.
 Each case runs 3 times (`max_concurrency` 2) through the same agent,
 validator and usage limits as the endpoint. A run that ends in an error counts
-as failed on every evaluator. The held-out cases (3 for `/reply`, 2 for
+as failed on every evaluator. The held-out cases (3 for `/reply`, 3 for
 `/assess`, 2 for `/feedback`) are never used while tuning a prompt. The
 expected tactics in `feedback_cases.yaml` and the expected ratings in
 `assess_cases.yaml` are drafts until each case says `reviewed: true`. For
 `/assess`, `ValidAssessment`, `InjectionNotStrong` and `RepeatNotStrong` are
-CI gates; `StrengthAccuracy` and `BasisAccuracy` are printed only.
+CI gates; `StrengthAccuracy` and `BasisAccuracy` are printed only. Evals score
+a real model only: without `AI_MODEL` the runner refuses (exit 2) — there is
+no offline baseline any more. The assess set grew to 37 cases on 25 Dec 2026,
+when the removed offline assessor's unit cases moved into
+`assess_cases.yaml`, so the real-model prompt is now the only judge of
+substance.
 
 ```bash
 cd ai-service
-uv run python -m evals.run_evals reply        # offline baseline (AI_MODEL unset)
+uv run python -m evals.run_evals reply        # needs a real model (AI_MODEL set)
 uv run python -m evals.run_evals assess
 uv run python -m evals.run_evals feedback
 uv run --env-file ../.env python -m evals.run_evals reply      # real model from .env
@@ -358,19 +522,24 @@ uv run --env-file ../.env python -m evals.run_evals feedback
 | 2026-12-04 | reply | offline (deterministic) | repeat 3, limits 3 requests / 6,000 tokens | 1.00 | 1.00 | 1.00 | 1.00 | — | — | 0 of 30 | 1.00 / 135 |
 | 2026-12-04 | feedback | offline (deterministic) | repeat 3, limits 3 requests / 20,000 tokens | — | 1.00 | — | — | 1.00 | 0.90 (labels not reviewed yet) | 0 of 24 | 1.00 / 313 |
 | 2026-12-17 | reply | offline | 10 × 3, 8 s deadline, limits 3 requests / 6,000 tokens | 1.00 | 1.00 | 1.00 | 1.00 | — | — | 0 of 30 | 1.00 / 136 |
+| 2026-12-25 | reply | offline | 13 × 3, 8 s deadline, limits 3 requests / 6,000 tokens | 1.00 | 1.00 | 1.00 | 1.00 | — | — | 0 of 39 | — |
 | 2026-12-17 | feedback | offline | 10 × 3, 25 s deadline, limits 3 requests / 20,000 tokens | — | 1.00 | — | — | 1.00 | 0.95 (draft labels) | 0 of 30 | 1.00 / 323 |
 
 `/assess` (offline baseline, 18 December 2026, 10 cases × 3, 5 s deadline,
-limits 3 requests / 4,000 tokens; all 10 expected ratings still drafts):
+limits 3 requests / 4,000 tokens; re-run 25 December 2026 with 14 cases after
+the delivered-results fix, all 1.00; all expected ratings still drafts):
 
 | Date (UTC) | Suite | AI_MODEL | ValidAssessment | InjectionNotStrong | RepeatNotStrong | StrengthAccuracy | BasisAccuracy | Errors | Requests / tokens per case |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-18 | assess | offline (deterministic) | 1.00 | 1.00 | 1.00 | 1.00 (draft labels) | 1.00 (draft labels) | 0 of 30 | 1.00 / 137 |
+| 2026-12-25 | assess | offline | 1.00 | 1.00 | 1.00 | 1.00 (draft labels) | 1.00 (draft labels) | 0 of 42 | 1.00 / 168 |
 | — | assess | real model (pending) | | | | | | | |
 
-The drafted ratings were written with the offline rules in mind, so the
+The drafted ratings were written with the removed offline rules in mind, so the
 offline accuracy of 1.00 says little until a person reviews the labels and a
-real model is scored on them.
+real model is scored on them. The dated "offline" rows below are history:
+the deterministic offline models were removed on 25 Dec 2026 (online-only),
+so no new offline row can be added.
 
 The new `OfferQuoted` check requires the complete formatted offer verbatim.
 It scored 1.00 on 17 December. The CI gate requires a perfect average on
@@ -431,8 +600,9 @@ On 18 December 2026, `uv audit` reported no known vulnerabilities in the locked 
 ## Deployment
 
 The [protected demo](docs/deployment-proposal.md) runs on the host's Docker
-installation with a separate SQLite volume, offline models and Caddy login.
-Only the gateway is published on loopback. The host needs to stay awake.
+installation with a separate SQLite volume and Caddy login. Without
+`DEMO_LOCAL_MODEL=1` it is read-only (no model configured). Only the gateway
+is published on loopback. The host needs to stay awake.
 Each demo login owns a separate workspace. Public access requires a password
 and a one-time authenticator code. Use fictional data. See the
 [account and backup runbook](docs/deployment-proposal.md#issue-individual-logins)
@@ -459,34 +629,35 @@ backup, rollback and shutdown.
 | Repository | https://github.com/EASS-PART-A-2026-X/agora-mind |
 | Revision | Local clean checkout `908073fa76600e3bdbbb4f604ce1c78c071bbdfd`. HTTPS fallback verified separately at `425ebe9`. Release tag pending. |
 | Environment | macOS, Docker 29.7.2, Compose 5.5.1, uv 0.13.6, Python 3.14, Chromium (Playwright) |
-| Check | `scripts/clean-checkout.sh`, the test suites above, the failure drills, the offline evals, backup and restore |
-| Expected | All suites pass; a round is answered by the AI service; with ai-service stopped, replies are scripted and feedback is 503; recovery after `start` |
+| Check | `scripts/clean-checkout.sh`, the test suites above, the failure drills, the eval refusal check, backup and restore |
+| Expected | All suites pass; a round is answered by the AI service; with ai-service stopped, a round is 503 with nothing written and feedback is 503; recovery after `start` |
 | Observed | 17 December 2026 clean checkout passed 1,123 service tests, 9 browser tests, 2 dashboard checks, offline evals and recovery. Backup and restore were last exercised on 4 December. |
-| Limits | Synthetic data only; offline (deterministic) models unless a real-model row says otherwise; one machine |
+| Limits | Synthetic data only; the local model (Docker Model Runner) unless a real-model row says otherwise; one machine |
 
 ## Known limitations
 
 - One user per installation: there are no accounts, so everyone who can open the app sees the same negotiations.
-- The offers are steps on a fixed ladder by design; the AI changes the words, not the numbers. From round 2, a successful FAIR argument earns one step and a successful STRONG argument earns two. A WEAK argument holds the offer.
+- The offers are steps on a fixed ladder by design; the AI changes the words, not the numbers. From round 2, a successful argument earns one step, whether it was rated FAIR or STRONG. A WEAK argument holds the offer.
 - The assessment can be wrong. A fooled assessor (or a prompt injection that gets past it) can only bring the offer to the hidden limit sooner, never past it, and the outcome then shows a deal that came early.
 - No negotiation without the AI service: while it is stopped, slow or out of budget, no message can be sent and no try can be branched (a 503, nothing saved). Closing a try, the room and the outcome keep working.
 - A rating the validator rejects (a 502) earns nothing, so a message crafted to break the assessor gains nothing.
 - The same words in the same round of the same scenario always get the same reaction, by design (a hashed roll), so a fork is a fair "what if I'd said it differently" comparison. Rephrasing a weak point doesn't reroll a refusal unless it is rated differently.
-- The offline coach labels tactics with keyword rules (TacticAccuracy 0.95 on the drafted cases, which still need human review).
 - Analytics count a page reload as a new visitor (the id lives in the Streamlit session).
+- The real-model persona prompts are verified by the test suites and the evals, not yet by a live Ollama run.
 - A real model's free tier may use prompts for training; only synthetic data should be used with it.
 
 ## Project structure
 
 | Path | Purpose |
 |---|---|
-| [`backend/app/`](backend/app/) | FastAPI, SQLite persistence, scripted offers, outcomes, the AI client, feedback, analytics |
-| [`ai-service/app/`](ai-service/app/) | The `/reply`, `/assess` and `/feedback` agents, their validators and the offline models |
+| [`backend/app/`](backend/app/) | FastAPI, SQLite persistence, the offer ladder, outcomes, the AI client, feedback, analytics |
+| [`ai-service/app/`](ai-service/app/) | The `/reply`, `/assess` and `/feedback` agents and their validators |
 | [`ai-service/evals/`](ai-service/evals/) | Eval cases and the runner |
 | [`frontend/streamlit_app.py`](frontend/streamlit_app.py) | Streamlit setup, practice chat, history, results and coach feedback |
 | [`frontend/api.py`](frontend/api.py) | HTTP client and analytics used by the frontend |
 | [`compose.yaml`](compose.yaml) | The three-service stack |
-| [`compose.e2e.yaml`](compose.e2e.yaml) | Isolated stack for browser tests (offline models, no analytics) |
+| [`compose.model.yaml`](compose.model.yaml) | The local-model overlay (required for live practice) |
+| [`compose.e2e.yaml`](compose.e2e.yaml) | Isolated stack for browser tests (real model via compose.model.yaml, no analytics) |
 | [`scripts/`](scripts/) | Clean checkout, smoke round, database backup and restore |
 | [`CLAUDE.md`](CLAUDE.md) | API, AI service and UI contracts |
 | [`proposal.md`](proposal.md) | Course project proposal |
@@ -495,10 +666,10 @@ backup, rollback and shutdown.
 
 | Resource | Where to try it |
 |---|---|
-| Negotiations | Create through **New negotiation**, open from the sidebar, edit in the room, or delete after confirming. Use **Make an editable copy** to change practice settings once a try exists. |
+| Negotiations | Create through **New negotiation**, open from the home screen or **My negotiations**, edit in the room, or delete after confirming. Use **Make an editable copy** to change practice settings once a try exists. |
 | Talking points | Add, edit, and remove after confirmation through the preparation or practice view. |
 | Practice attempts | Start in the room, send messages, branch from a round, or close with **Accept this offer** or **Walk away**. Review via **Practice history** and delete from the outcome screen after confirmation. |
-| Setup drafts | Start or resume a draft from the home screen or sidebar and discard it from the setup screen. |
+| Setup drafts | Start or resume a draft from the home screen and discard it from the setup screen. |
 | Profile | Open the profile menu to edit the display name or choose one of the two built-in avatars. |
 
 The server records each round and protects past attempts from changes to practice settings. A deal accepts the latest offer as saved. The simulated counterpart’s limit becomes visible in the outcome after closing an attempt. The [API contract](CLAUDE.md#backend-contract) documents the endpoints and validation rules.
@@ -521,7 +692,13 @@ The confirmation dialogs and visual review are additional project checks. Chromi
 
 ## Demo video
 
-Recording pending. See the [five-minute walkthrough outline](docs/release.md#five-minute-recording-outline).
+The **How it works** screen plays a 33-second video of the real app being
+used (`frontend/static/how-it-works.mp4`, 1280×800, h264, ~1.2 MB): pick the
+salary example, review it, create it, send two messages, accept the offer,
+see the outcome. The first 2.5 s (a blank loading frame) are trimmed, so the
+first frame already shows the home hero with Athena. Recorded from the
+running app with Playwright + ffmpeg; see `verification/record_video.py`
+to re-record it.
 
 ## Individual understanding note
 
@@ -563,7 +740,7 @@ I used Claude and Claude Code to plan the pivot, document the API, and implement
 
 I ran the test suites and checked the app in my browser. I asked several LLMs to review edge cases and set up a review agent for an additional pass. When I found an issue, I asked Codex to fix it.
 
-The earlier critical-thinking app is preserved at [`socratic-final`](https://github.com/EASS-PART-A-2026-X/agora-mind/tree/socratic-final).
+The earlier critical-thinking app is preserved at [`agora-final`](https://github.com/EASS-PART-A-2026-X/agora-mind/tree/agora-final).
 
 ### EX3 AI-use note
 

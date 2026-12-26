@@ -151,7 +151,11 @@ def test_assess_request_has_exactly_the_fields_we_send(client: TestClient):
 def test_assess_request_limits_fit_what_we_send():
     request = fields(SCHEMAS["AssessRequest"])
     ours = RoundCreate.model_json_schema()["properties"]["user_message"]
-    assert request["user_message"]["maxLength"] == ours["maxLength"] == 2000
+    # The AI service still accepts up to 2000, but a round message is at
+    # most 500 characters (round 6): what we send must fit, not match.
+    assert request["user_message"]["maxLength"] == 2000
+    assert ours["maxLength"] == 500
+    assert ours["maxLength"] <= request["user_message"]["maxLength"]
     assert request["round_number"]["minimum"] == 2  # round 1 is never assessed
     assert request["round_number"]["maximum"] == 10
     assert HISTORY_TURNS <= request["history"]["maxItems"]
@@ -164,9 +168,12 @@ def test_assess_request_limits_fit_what_we_send():
 def test_reply_request_limits_fit_what_we_send():
     request = fields(SCHEMAS["ReplyRequest"])
     turn = fields(SCHEMAS["HistoryTurn"])
-    # The user's message: the same limit as a round's message.
+    # The user's message: the AI service accepts up to 2000, but a round
+    # message is at most 500 characters (round 6) — fit, not equality.
     ours = RoundCreate.model_json_schema()["properties"]["user_message"]
-    assert request["user_message"]["maxLength"] == ours["maxLength"] == 2000
+    assert request["user_message"]["maxLength"] == 2000
+    assert ours["maxLength"] == 500
+    assert ours["maxLength"] <= request["user_message"]["maxLength"]
     assert turn["user"]["maxLength"] == 2000
     # The history: at most HISTORY_TURNS turns, each reply cut to 400 characters.
     assert HISTORY_TURNS <= request["history"]["maxItems"]

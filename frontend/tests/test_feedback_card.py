@@ -80,15 +80,20 @@ def test_feedback_is_shown_round_by_round(backend):
     assert "feedback_get_11" not in button_keys(at)
 
 
-def test_debrief_shows_the_boundary_and_pairs_advice_with_the_actual_message(backend):
+def test_debrief_pairs_advice_with_the_actual_message(backend):
     closed_try(backend)
     row = outcome_row(VACATION, 3.5, 3.5, "MAXED_OUT")
     backend.outcomes[11] = [row | {"walk_away_value": 5, "above_floor": False}]
     backend.feedback[11] = feedback()
     at = run_app(attempt=11)
     assert not at.exception
-    assert has_text(at, "You accepted 3.5 days. Your walk-away point was 5 days.")
-    assert has_text(at, "Even their best offer of 3.5 days fell short.")
+    # The outcome table still shows the agreed value and the walk-away
+    # point, but the "What to take into your next conversation" card that
+    # used to spell out the boundary is gone (round 2, note 18).
+    assert has_text(at, "Your walk-away point")
+    assert has_text(at, "3.5 days")
+    assert not has_text(at, "What to take into your next conversation")
+    assert not has_text(at, "REVEALED")
     assert has_text(at, "You wrote “Message 2”")
 
 

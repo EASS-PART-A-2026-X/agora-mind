@@ -13,7 +13,7 @@ enableStaticServing = true  # serves static/ at app/static/ (the fonts)
 [theme]
 base = "light"
 baseFontSize = 17
-backgroundColor = "#F8F5EF"           # cream
+backgroundColor = "#F4EEE1"           # cream
 secondaryBackgroundColor = "#FFFCF6"  # surface: inputs, cards
 textColor = "#211C17"                 # ink
 primaryColor = "#AD3B0D"              # primary action
@@ -34,7 +34,7 @@ blueColor = "#064756"
 blueTextColor = "#064756"
 blueBackgroundColor = "#DCEDE9"
 baseRadius = "12px"
-buttonRadius = "18px"
+buttonRadius = "6px"
 showWidgetBorder = true
 
 # Bundled in static/fonts (OFL): no font CDN, so they work offline and in Docker.
@@ -42,7 +42,7 @@ showWidgetBorder = true
 # a name with a space and a number must be quoted in CSS, which Streamlit's
 # font matching does not handle. The font files themselves are unmodified.
 font = "Inter, 'Helvetica Neue', Arial, sans-serif"
-headingFont = "Inter, Helvetica Neue, Arial, sans-serif"
+headingFont = "'SourceSerif4', Georgia, serif"
 headingFontWeights = 600
 
 [[theme.fontFaces]]

@@ -136,6 +136,7 @@ def attempt(
     parent: int | None = None,
     forked_at: int | None = None,
     scenario_id: int = 4,
+    max_rounds: int = 5,  # MEDIUM, the SCENARIO fixture's difficulty (note 8)
 ) -> dict:
     return {
         "id": attempt_id,
@@ -147,7 +148,7 @@ def attempt(
         "closed_at": None if status == "ACTIVE" else CREATED,
         "rounds": rounds,
         "rounds_used": len(rounds),
-        "max_rounds": 10,
+        "max_rounds": max_rounds,
     }
 
 
@@ -373,8 +374,13 @@ def backend(mock: respx.MockRouter) -> FakeBackend:
 
 
 def run_app(*, enter_practice: bool = True, **query: Any) -> AppTest:
-    """Run the page, opened on `query` (new=1, scenario=<id> or attempt=<id>)."""
+    """Run the page, opened on `query` (new=1, scenario=<id> or attempt=<id>).
+
+    The session counts as already launched, so the URL is left alone: only a
+    fresh launch resets it to the Overview (see test_fresh_launch.py).
+    """
     at = AppTest.from_file(APP, default_timeout=30)  # a cold run can take > 3 s
+    at.session_state["launched"] = True
     for key, value in query.items():
         at.query_params[key] = str(value)
     if enter_practice and "attempt" in query:

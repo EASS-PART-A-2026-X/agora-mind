@@ -72,3 +72,71 @@ def test_final_line():
     assert ends_with_final_line("My offer is 5. This is as far as I can go.")
     assert ends_with_final_line("This is as far as I can go.  ")
     assert not ends_with_final_line("This is as far as I can go. Or is it?")
+
+
+# --- Round 4: round 1 never states the terms ---
+
+
+def _round1_request(**overrides):
+    from app.schemas import ReplyRequest
+
+    body = {
+        "counterpart": "the seller",
+        "kind_label": "Purchase",
+        "difficulty": "MEDIUM",
+        "round_number": 1,
+        "final": False,
+        "user_message": "Could we agree on Price of 54,000?",
+        "history": [],
+        "offers_text": "Price 62,000",
+    }
+    body.update(overrides)
+    return ReplyRequest.model_validate(body)
+
+
+def test_round_1_must_not_state_the_terms():
+    from app.rules import reply_problems
+
+    request = _round1_request()
+    assert reply_problems("My offer is Price 62,000.", request) != []
+    assert (
+        reply_problems("62,000 is the price, and the car was just serviced.", request)
+        != []
+    )
+    # A substantive reply that answers the point passes.
+    assert (
+        reply_problems(
+            "The price reflects the recent service — what did you have in mind?",
+            request,
+        )
+        == []
+    )
+
+
+def test_round_2_may_state_the_offer():
+    from app.rules import reply_problems
+
+    request = _round1_request(round_number=2, reaction="HEARD")
+    assert (
+        reply_problems("I hear you, and my offer stays at Price 62,000.", request) == []
+    )
+
+
+def test_round_1_fallback_never_states_the_terms():
+    from app.reply_agent import fallback_reply
+
+    assert fallback_reply(_round1_request()) == (
+        "I hear your point. What change are you proposing?"
+    )
+    assert fallback_reply(_round1_request(round_number=2)) == (
+        "My offer is Price 62,000."
+    )
+
+
+def test_round_1_holds_the_terms_for_any_kind():
+    from app.reply_agent import holding_terms
+
+    assert holding_terms(_round1_request())
+    assert holding_terms(_round1_request(kind_label="Job terms"))
+    assert not holding_terms(_round1_request(round_number=2, reaction="NONE"))
+    assert holding_terms(_round1_request(round_number=2, reaction="HELD"))

@@ -17,8 +17,11 @@ for service in backend ai-service frontend; do
 done
 (
   cd ai-service
-  uv run --locked python -m evals.run_evals reply --check
-  uv run --locked python -m evals.run_evals feedback --check
+  # Evals score a real model: without AI_MODEL the runner refuses (exit 2).
+  if uv run --locked python -m evals.run_evals reply; then
+    echo "Evals ran without a model: expected a refusal." >&2
+    exit 1
+  fi
 )
 (cd frontend && uv run --locked playwright install chromium)
 active="$(docker compose -p agora-e2e ps -aq)"
@@ -27,7 +30,7 @@ if [ -n "$active" ]; then
   exit 1
 fi
 trap 'docker compose -p agora-e2e down -v' EXIT
-docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait
 curl -fsS http://127.0.0.1:8100/health
 curl -fsS http://127.0.0.1:8601/_stcore/health
 echo

@@ -11,13 +11,14 @@ from app.db import make_engine
 from app.main import create_app
 from app.models import Attempt, ScenarioCreate
 from app.seed import SEED_SCENARIOS, seed_scenarios
-from tests.conftest import scenario_body
+from tests.conftest import install_fake_ai, scenario_body
 
 
 def test_data_survives_restart(tmp_path: Path) -> None:
     url = f"sqlite:///{tmp_path / 'app.db'}"
 
     with TestClient(create_app(url)) as client:
+        install_fake_ai(client.app)
         body = scenario_body(
             meeting_at="2026-12-03T09:00:00Z",
             counterpart_role="Head of sales",
@@ -98,8 +99,65 @@ def test_seed_is_valid_and_idempotent(tmp_path: Path) -> None:
     engine = make_engine(f"sqlite:///{tmp_path / 'seed.db'}")
     try:
         SQLModel.metadata.create_all(engine)
-        assert seed_scenarios(engine) == 3
+        assert seed_scenarios(engine) == len(SEED_SCENARIOS)
         assert seed_scenarios(engine) == 0
+    finally:
+        engine.dispose()
+
+
+def _older_database_with_originals_only(tmp_path: Path, titles: list[str]):
+    """A database as if seeded before the seven newer examples existed:
+    the original examples plus the old marker, but no v2 marker."""
+    from app.models import AppMeta
+    from app.seed import NEW_EXAMPLES_ADDED, _add_example, _row_randoms
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    SQLModel.metadata.create_all(engine)
+    row_randoms = _row_randoms()
+    with Session(engine) as db:
+        db.add(AppMeta(key="examples_added", value="2026-12-01T00:00:00Z"))
+        assert db.get(AppMeta, NEW_EXAMPLES_ADDED) is None
+        for row in SEED_SCENARIOS:
+            if row["title"] in titles:
+                _add_example(db, row, row_randoms[row["title"]])
+    return engine
+
+
+def test_backfill_adds_only_the_newer_examples(tmp_path: Path) -> None:
+    from sqlmodel import select
+
+    from app.models import Scenario
+    from app.seed import ORIGINAL_SEED_TITLES
+
+    engine = _older_database_with_originals_only(tmp_path, list(ORIGINAL_SEED_TITLES))
+    try:
+        assert seed_scenarios(engine) == 7
+        assert seed_scenarios(engine) == 0  # the v2 marker: runs once
+        with Session(engine) as db:
+            titles = {s.title for s in db.exec(select(Scenario)).all()}
+        assert titles == {row["title"] for row in SEED_SCENARIOS}
+    finally:
+        engine.dispose()
+
+
+def test_backfill_never_restores_a_deleted_original(tmp_path: Path) -> None:
+    from sqlmodel import select
+
+    from app.models import Scenario
+    from app.seed import ORIGINAL_SEED_TITLES
+
+    kept = ["Annual salary review", "Website redesign quote"]  # car deleted
+    engine = _older_database_with_originals_only(tmp_path, kept)
+    try:
+        assert seed_scenarios(engine) == 7
+        with Session(engine) as db:
+            titles = {s.title for s in db.exec(select(Scenario)).all()}
+        assert "Buying a used car" not in titles
+        assert titles == set(kept) | {
+            row["title"]
+            for row in SEED_SCENARIOS
+            if row["title"] not in ORIGINAL_SEED_TITLES
+        }
     finally:
         engine.dispose()
 
@@ -238,3 +296,191 @@ def test_upgrade_marks_the_existing_seeds_as_examples(tmp_path: Path) -> None:
     [fill] = [fill for _, column, _, fill in ADDED_COLUMNS if column == "is_example"]
     for row in SEED_SCENARIOS:
         assert f"'{row['title']}'" in fill
+
+
+# --- Round 4: the "Warranty months" term is stripped from saved data ---
+
+
+def _old_car_database(tmp_path: Path):
+    """A database as if seeded before round 2: the used-car example with a
+    "Warranty months" item, its offers, and round messages quoting it —
+    the shape Roni's screenshots showed."""
+    from app.models import (
+        AppMeta,
+        Attempt,
+        AttemptFeedback,
+        Round,
+        RoundOffer,
+        SavedLabel,
+        Scenario,
+        ScenarioItem,
+        SetupDraft,
+    )
+
+    url = f"sqlite:///{tmp_path / 'old-car.db'}"
+    engine = make_engine(url)
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(AppMeta(key="examples_added", value="2026-12-01T00:00:00Z"))
+        car = Scenario(
+            title="Buying a used car",
+            kind="PURCHASE",
+            counterpart="the seller",
+            difficulty="MEDIUM",
+            is_example=True,
+        )
+        db.add(car)
+        db.flush()
+        price = ScenarioItem(
+            scenario_id=car.id,
+            position=1,
+            name="Price",
+            unit="CURRENCY",
+            direction="LESS",
+            start_value=62000,
+            target_value=54000,
+            walk_away_value=58000,
+            hidden_limit=56000,
+        )
+        warranty = ScenarioItem(
+            scenario_id=car.id,
+            position=2,
+            name="Warranty months",
+            unit="COUNT",
+            direction="MORE",
+            start_value=0,
+            target_value=6,
+            walk_away_value=0,
+            hidden_limit=6,
+        )
+        db.add(price)
+        db.add(warranty)
+        db.flush()
+        attempt = Attempt(scenario_id=car.id)
+        db.add(attempt)
+        db.flush()
+        round1 = Round(
+            attempt_id=attempt.id,
+            number=1,
+            user_message="Could we agree on Price of 54,000, Warranty months of 6?",
+            counterpart_message="My offer is Price 62,000, Warranty months 0.",
+            reply_source="ai",
+        )
+        db.add(round1)
+        db.flush()
+        db.add(RoundOffer(round_id=round1.id, item_id=price.id, value=62000))
+        db.add(RoundOffer(round_id=round1.id, item_id=warranty.id, value=0))
+        db.add(
+            AttemptFeedback(
+                attempt_id=attempt.id,
+                review={
+                    "rounds": [
+                        {
+                            "number": 1,
+                            "tactic": "ANCHOR",
+                            "note": "You asked for a warranty of 6 months.",
+                        }
+                    ],
+                    "strengths": ["You named a number."],
+                    "missed": [],
+                    "next_try": "Try again.",
+                },
+                model="stub",
+            )
+        )
+        db.add(
+            SetupDraft(
+                state={
+                    "answers": {
+                        "title": "Buying a used car",
+                        "items": [
+                            {"name": "Price"},
+                            {"name": "Warranty months"},
+                        ],
+                    },
+                    "step": "items",
+                }
+            )
+        )
+        db.add(SavedLabel(kind="unit", text="Warranty months"))
+        db.commit()
+        scenario_id = car.id
+    return url, engine, scenario_id
+
+
+def _warranty_hits(engine) -> list[str]:
+    """Every stored text that still mentions the term, as table.column."""
+    from sqlalchemy import text
+
+    hits = []
+    with engine.connect() as conn:
+        for table, column in [
+            ("scenario_items", "name"),
+            ("rounds", "user_message"),
+            ("rounds", "counterpart_message"),
+            ("setup_drafts", "state"),
+            ("saved_labels", "text"),
+            ("attempt_feedback", "review"),
+            ("scenarios", "title"),
+            ("scenarios", "context"),
+        ]:
+            count = conn.execute(
+                text(
+                    f"SELECT COUNT(*) FROM {table}"
+                    f" WHERE lower({column}) LIKE '%warranty%'"
+                )
+            ).scalar()
+            if count:
+                hits.append(f"{table}.{column} ({count})")
+    return hits
+
+
+def test_migration_strips_warranty_from_an_old_database(tmp_path: Path) -> None:
+    from sqlmodel import select
+
+    from app.db import migrate_removed_terms
+    from app.models import Round, Scenario, ScenarioItem
+
+    url, engine, scenario_id = _old_car_database(tmp_path)
+    try:
+        counts = migrate_removed_terms(engine)
+        assert counts["items"] == 1
+        assert counts["round_offers"] == 1
+        assert counts["rounds"] == 1
+        assert counts["drafts"] == 1
+        assert counts["labels"] == 1
+        assert counts["feedback"] == 1  # the review still named the term
+        assert _warranty_hits(engine) == []
+        # The scrubbed messages still read as sentences, with the price kept.
+        with Session(engine) as db:
+            round1 = db.exec(select(Round)).one()
+            assert round1.user_message == "Could we agree on Price of 54,000?"
+            assert round1.counterpart_message == "My offer is Price 62,000."
+            scenario = db.get(Scenario, scenario_id)
+            assert [
+                item.name
+                for item in db.exec(
+                    select(ScenarioItem).where(ScenarioItem.scenario_id == scenario.id)
+                ).all()
+            ] == ["Price"]
+        # A second run changes nothing.
+        assert migrate_removed_terms(engine) == {k: 0 for k in counts}
+        assert _warranty_hits(engine) == []
+    finally:
+        engine.dispose()
+
+
+def test_startup_migrates_an_old_database(tmp_path: Path) -> None:
+    """The lifespan runs the migration, so a restart is enough: the car
+    example comes back Price-only, and the word appears nowhere."""
+    url, engine, scenario_id = _old_car_database(tmp_path)
+    engine.dispose()
+    with TestClient(create_app(url)) as client:
+        scenario = client.get(f"/scenarios/{scenario_id}").json()
+        assert [item["name"] for item in scenario["items"]] == ["Price"]
+        assert "Warranty" not in client.get(f"/attempts?scenario_id={scenario_id}").text
+    engine = make_engine(url)
+    try:
+        assert _warranty_hits(engine) == []
+    finally:
+        engine.dispose()

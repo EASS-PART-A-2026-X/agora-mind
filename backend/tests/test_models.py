@@ -121,7 +121,7 @@ def test_scenario_defaults_and_stripping() -> None:
 
 @pytest.mark.parametrize(
     ("field", "ok", "too_long"),
-    [("title", 120, 121), ("counterpart", 80, 81), ("context", 2000, 2001)],
+    [("title", 120, 121), ("counterpart", 80, 81), ("context", 1000, 1001)],
 )
 def test_scenario_text_lengths(field, ok, too_long) -> None:
     assert len(getattr(ScenarioCreate(**scenario(**{field: "x" * ok})), field)) == ok

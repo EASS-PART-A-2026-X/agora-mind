@@ -1,5 +1,9 @@
 
 [data-testid="stMainBlockContainer"] {
+  /* Content paints above the fixed decorative columns at the page edges
+     (they are z-index 0): without this, a full-width row's right end —
+     e.g. the bottom Accept button — slides under the right column. */
+  position: relative; z-index: 1;
   max-width: 1420px; padding: 2.65rem clamp(1rem, 3vw, 3rem) 3rem;
 }
 
@@ -21,7 +25,7 @@
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
   background: #F7DFC7;
 }
-[class*="st-key-nav-entry-"] { gap: 2px; }
+[class*="st-key-nav-entry-"], .st-key-nav-draft { gap: 2px; }
 [class*="st-key-nav-entry-"] [data-testid="stBaseButton-tertiary"],
 [class*="st-key-nav-entry-"] [data-testid="stBaseButton-primary"] {
   padding-top: 0.3rem; padding-bottom: 0.3rem;
@@ -98,6 +102,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 [class*="st-key-monogram-"], [class*="st-key-mono-"] {
   background: #F6E3D6; width: 46px; height: 46px; min-width: 46px;
   border-radius: 999px; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 2px var(--gold);  /* the counterpart's seat marker */
 }
 [class*="st-key-monogram-"] p, [class*="st-key-mono-"] p {
   margin: 0; font-weight: 600; color: #211C17;
@@ -158,8 +163,12 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .brand-lockup img { width: 40px; height: 40px; flex: none; }
 .brand-lockup span { display: block; }
 .brand-wordmark {
-  font: 700 1.45rem/1.1 Inter, sans-serif; letter-spacing: -0.055em;
+  font: 600 1.45rem/1.1 "SourceSerif4", Georgia, serif; letter-spacing: -0.02em;
   color: var(--brand-ink, #211C17);
+}
+/* Display type is serif everywhere a heading speaks; Inter does the talking. */
+:is(.stApp, [role="dialog"]) :is(h1, h2, h3) {
+  font-family: "SourceSerif4", Georgia, serif;
 }
 .brand-tagline {
   margin-top: 0.25rem; font-size: 0.75rem; color: var(--brand-ink, #211C17);
@@ -194,6 +203,22 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   border-color: #AD3B0D;
 }
 [class*="st-key-card-"]:has([class*="st-key-open_room_"] button:focus-visible) {
+  outline: 3px solid #AD3B0D; outline-offset: 2px;
+}
+/* The same for the practice cards on the home screen and the set-up: the
+   "Practise this" / "Show all examples" / "Create your own scenario"
+   button's hit area covers the whole card, so the card itself is the
+   button. */
+[class*="st-key-practice-"] { position: relative; isolation: isolate; }
+[class*="st-key-practice-"] [class*="st-key-practice_"] { position: static; }
+[class*="st-key-practice-"] [class*="st-key-practice_"] button::after {
+  content: ""; position: absolute; inset: 0; z-index: 1;
+  border-radius: inherit; cursor: pointer;
+}
+[class*="st-key-practice-"]:has([class*="st-key-practice_"] button:hover) {
+  border-color: #AD3B0D;
+}
+[class*="st-key-practice-"]:has([class*="st-key-practice_"] button:focus-visible) {
   outline: 3px solid #AD3B0D; outline-offset: 2px;
 }
 [class*="st-key-card-"] [class*="st-key-delete_card_"] button {
@@ -235,18 +260,29 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .round-meter span { flex: 1; height: 6px; border-radius: 3px; background: #E4D4C1; }
 .round-meter .played { background: #AD3B0D; }
 .st-key-round-clock-late .round-meter .played { background: #943D1B; }
-.st-key-track {
-  border-top: 3px solid #AD3B0D;
-  box-shadow: 0 3px 12px rgba(42, 37, 64, 0.05);
+/* The terms — and the revealed line — sit on the table: the card's top
+   edge is walnut. The edge lives on the bordered wrapper, which is the
+   visible border; the inner div carries no border of its own. */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> .st-key-track),
+[data-testid="stVerticalBlockBorderWrapper"]:has(> .st-key-revealed) {
+  border-top: 4px solid var(--walnut);
 }
 [class*="st-key-offer-term-"] {
   background: #FAF2E8; border-radius: 10px; padding: 0.75rem 0.85rem;
   font-variant-numeric: tabular-nums;
+  border-top: 2px solid var(--gold);  /* a term card on the table */
 }
 [class*="st-key-them-"] {
   background: #FFFCF6; border: 1px solid #DDCAB4;
   border-radius: 4px 14px 14px 14px; padding: 0.8rem 1.15rem;
 }
+/* Two seats at the table: your avatar wears a petrol ring, theirs a
+   terracotta one. The ring is an extra cue only — the bubbles already
+   differ in colour, shape and side, and every message says who spoke. */
+[data-testid="stChatMessage"]:has([class*="st-key-you-"])
+  [data-testid^="stChatMessageAvatar"] img { box-shadow: 0 0 0 2px #C9A227; }
+[data-testid="stChatMessage"]:has([class*="st-key-them-"])
+  [data-testid^="stChatMessageAvatar"] img { box-shadow: 0 0 0 2px #AD3B0D; }
 [class*="st-key-you-"] { border-radius: 14px 4px 14px 14px; }
 @keyframes reply-arrives {
   from { opacity: 0.55; transform: translateY(5px); }
@@ -321,16 +357,30 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 [data-testid="stDialog"] button:focus-visible {
   outline: 3px solid #AD3B0D; outline-offset: 3px;
 }
-.message-anchor { height: 1px; scroll-margin-top: 5rem; }
-
-/* Agora: warm limestone, terracotta, bronze and ink. */
+/* Agora: warm limestone, terracotta, bronze and ink.
+   "Across the table": plaster walls, a walnut table edge where the terms
+   sit, two seats — you in deep petrol, the counterpart in terracotta.
+   Display type is Source Serif 4 (headings, big numbers); Inter does the
+   talking. One card language everywhere: 1px line, 20px radius, one soft
+   shadow. Meaning is never carried by colour alone: every state also has
+   words, and every text colour below passes WCAG AA on its background. */
 :root {
   --ink: #211C17;
   --clay: #AD3B0D;
   --sea: #064756;
   --paper: #FFFCF6;
   --rule: #DDCAB4;
+  --walnut: #7A4A21;  /* the table edge: decoration only, never text */
+  --gold: #E8C18B;
+  --r-card: 20px;
   --shadow: 0 12px 30px #58381910, 0 2px 6px #58381909;
+}
+/* Every bordered container speaks the same card language. The wrapper
+   carries the one shadow; the inner divs keep only their radius, so no
+   card gets a doubled shadow. (Dialog boxes sit outside the main block
+   and stay flat, which suits a modal.) */
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlockBorderWrapper"] {
+  border-radius: 22px; box-shadow: var(--shadow);
 }
 .stApp {
   color: var(--ink); background-color: #F8F5EF;
@@ -347,6 +397,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 [data-testid="stSidebar"] { background: var(--paper); }
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
   color: var(--clay); background: #FAF0E1;
+  box-shadow: inset 3px 0 0 #AD3B0D;  /* the open entry is marked, in words too */
 }
 :is(.stApp,[role=dialog]) h1, .stApp h2, .stApp h3 { letter-spacing: -.04em; }
 :is(.stApp,[role=dialog]) button p { font-weight: 500; }
@@ -354,7 +405,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 :is(.stApp,[role=dialog]) button[kind="primary"]:hover { box-shadow: var(--shadow); }
 .st-key-home-dashboard [class*="st-key-card-"],
 .st-key-home-progress, [class*="st-key-box-"], .st-key-revealed, .st-key-room-steps {
-  box-shadow: var(--shadow); border-radius: 22px;
+  border-radius: 22px;
 }
 [class*="st-key-card-"] { border-radius: 20px; }
 [data-testid="stMainBlockContainer"] { container: workspace / inline-size; }
@@ -362,36 +413,51 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   display: block; font: 600 .76rem/1.45 Inter, sans-serif;
   letter-spacing: .145em; color: var(--clay); text-transform: uppercase;
 }
-/* The lower hills sit under the ticket. The sculpture is a separate layer
-   so its position can change at narrow widths without obscuring live text. */
+/* Sketch 1 hero: a black panel, gold rules, Athena on the right. The panel
+   stays black in both themes; its text uses colours the dark-mode transform
+   does not remap (see DARK_COLORS in streamlit_app.py), so the headline can
+   never turn dark-on-dark. */
 .st-key-overview-header {
   position: relative; isolation: isolate; overflow: hidden;
-  min-height: clamp(475px, 52cqw, 655px); justify-content: center;
-  background: linear-gradient(180deg, #FCE9CF 56%, #FCE9CFD6 82%, #FCE9CF33),
-    var(--hills) left bottom / 100% auto no-repeat;
+  min-height: clamp(420px, 44cqw, 560px); justify-content: center;
+  background: #141210;
   padding: clamp(28px,4.2cqw,68px); gap: clamp(22px,3cqw,44px);
   border-radius: 28px; box-shadow: var(--shadow);
+  border-bottom: 4px solid #C9A227;
 }
-.st-key-overview-header::before {
-  content: ""; z-index: -1; position: absolute; inset: 0 0 0 auto; width: 54%;
-  background: url("/app/static/backgrounds/balance.webp") left top / cover no-repeat;
-  max-height: 59cqw;
-  mask-image: linear-gradient(90deg, transparent, black 7%);
+.hero-athena {
+  position: absolute; right: 0; top: 0; height: 100%; width: 46%;
+  object-fit: cover; object-position: center 18%;
+  mask-image: linear-gradient(90deg, transparent, black 18%);
 }
-.st-key-home-copy { max-width: 49%; gap: 1rem; }
+/* Streamlit wraps every element in an element-container with
+   position: relative — that zero-height wrapper would become the
+   image's containing block and collapse it to height 0 (the hero
+   showed no Athena at all). Take it out of the positioning chain so
+   the image anchors to the header panel instead. */
+.st-key-overview-header > .stElementContainer:has(.hero-athena) {
+  position: static;
+}
+.st-key-home-copy { max-width: 50%; gap: 1rem; position: relative; z-index: 1; }
 .st-key-home-copy .hero-title {
-  font: 700 clamp(2rem,6.65cqw,5.7rem)/.99 Inter,sans-serif !important;
-  letter-spacing: -.06em; margin: 0; padding: .9rem 0 0; color: #191815;
+  font: 600 clamp(2rem,5.2cqw,4.4rem)/1.08 "SourceSerif4", Georgia, serif !important;
+  letter-spacing: .02em; text-transform: uppercase; margin: 0; padding: .9rem 0 0;
+  color: #FBF7EF;
 }
-.hero-title em { font-style: normal; color: #AD3B0D; }
-.st-key-home-copy [data-testid="stMarkdownContainer"] p { line-height: 1.4; }
+.st-key-home-copy [data-testid="stMarkdownContainer"] p { color: #EDE6D6; }
+.st-key-home-copy [data-testid="stCaptionContainer"] { color: #E8C18B; }
 .st-key-home-actions { align-items: center; }
 .st-key-home-actions button { border-radius: 99px; padding: .7rem .9rem; }
-.st-key-home_create button[kind="primary"] {
-  background: #211C17; border-color: #211C17; color: #fff;
+/* Gold "Start practising" on the black hero panel. */
+.st-key-overview_practise button[kind="primary"] {
+  background: #C9A227; border-color: #C9A227; color: #141210;
 }
-.st-key-home_create button[kind="primary"]:hover { background: var(--sea); }
-.st-key-home_demo button { padding-inline: .25rem; }
+.st-key-overview_practise button[kind="primary"]:hover { background: #E8C18B; }
+.st-key-overview_practise button[kind="primary"] p { color: #141210; font-weight: 700; }
+.st-key-home_create button { border-color: #E8C18B; color: #FBF7EF; }
+.st-key-home_create button p { color: #FBF7EF; }
+.st-key-home_demo button { padding-inline: .25rem; color: #E8C18B; }
+.st-key-home_demo button p { color: #E8C18B; }
 .st-key-practice-pass {
   width: min(46%,28rem); gap: 0; border-radius: 17px;
   background: var(--paper); box-shadow: 0 8px 16px #64371022;
@@ -418,6 +484,45 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .st-key-practice-pass:has(.st-key-overview_draft) { padding-right: 1.2rem; }
 .st-key-practice-pass:has(.st-key-overview_draft)::after { display: none; }
 .st-key-home-dashboard { padding-top: .6rem; }
+
+/* Sketch 1 top navigation: the current screen is underlined in gold. */
+.st-key-top-nav { border-bottom: 1px solid #DDCAB4; padding: .2rem 0 .7rem; margin-bottom: 1.2rem; }
+.st-key-top-nav [data-testid="stBaseButton-primary"] {
+  background: transparent; border: none; box-shadow: inset 0 -3px 0 #C9A227;
+  border-radius: 0; color: #211C17;
+}
+.st-key-top-nav [data-testid="stBaseButton-primary"] p { font-weight: 700; }
+.st-key-top-nav [data-testid="stBaseButton-tertiary"] { background: transparent; border: none; }
+@media (min-width: 1100px) {
+  /* Round 3: photographic Corinthian columns flank the page on desktop
+     (Library of Hadrian, Athens — CC BY-SA 4.0, see CREDITS.md). They
+     disappear below this width. The strips run capital-to-base and are
+     stretched to the full viewport height so the capital and the base
+     stay visible; content clears them via the main-block padding below. */
+  .stApp::before, .stApp::after {
+    content: ""; position: fixed; top: 0; bottom: 0; width: 90px; z-index: 0;
+    pointer-events: none;
+    background-size: 100% 100%; background-repeat: no-repeat;
+  }
+  .stApp::before {
+    left: 0; background-image: url("/app/static/images/column-strip-b.webp");
+  }
+  .stApp::after {
+    right: 0; background-image: url("/app/static/images/column-strip.webp");
+  }
+}
+/* My negotiations rows: serif caps titles, like the sketch. */
+[class*="st-key-neg-row-"] strong {
+  font-family: "SourceSerif4", Georgia, serif; letter-spacing: .04em;
+  text-transform: uppercase;
+}
+/* Sketch 1 practice room: your bubbles are black, theirs are light. */
+[class*="st-key-you-"], [class*="st-key-you-"] p,
+[class*="st-key-you-"] [data-testid="stCaptionContainer"] { background: #141210; color: white; }
+[data-testid="stChatMessage"]:has([class*="st-key-you-"])
+  [data-testid^="stChatMessageAvatar"] img { box-shadow: 0 0 0 2px #C9A227; }
+/* The number on the table is gold-dark, readable on cream in both themes. */
+.st-key-track [class*="st-key-offer-term-"] strong { color: #8A6D1B; }
 
 /* The guided example. */
 .st-key-tour { gap: 1.4rem; }
@@ -466,32 +571,48 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 
 /* Live conversation. Keep the original reading order on narrow screens. */
 .st-key-dialogue { padding: 1rem; border-radius: 22px; background: var(--paper); box-shadow:var(--shadow); }
-.st-key-dialogue [class*="st-key-them-"] { background: #FAF0E1; border: none; }
+.st-key-dialogue [class*="st-key-them-"] { background: #FAF0E1; border: 1px solid #E8C18B; }
+/* The decision sits on the table too: its own card under the offers. */
+.st-key-decision {
+  background: var(--paper); border: 1px solid var(--rule);
+  border-radius: var(--r-card); box-shadow: var(--shadow);
+  padding: 0.9rem 1rem;
+}
+.st-key-decision .st-key-on-the-table { border-top: none; padding-top: 0; }
 [class*="st-key-you-"], [class*="st-key-you-"] p,
-[class*="st-key-you-"] [data-testid="stCaptionContainer"] { background: #064756; color: white; }
-.st-key-track { overflow:hidden; box-shadow:var(--shadow); border-radius: 20px; border-top: none; }
+[class*="st-key-you-"] [data-testid="stCaptionContainer"] { background: #141210; color: white; }
+.st-key-track { overflow:hidden; border-radius: 20px; border-top: none; }
 .offer-art { display:none; }
 .st-key-offer-panel .offer-art {
+  /* Round 3: Aristotle's bust above the offer panel, as in the reference.
+     Round 4: object-position 40% — the face sits in the middle of the
+     crop (eyes/nose), not at 18%, which showed only the top of the head. */
   display:block; width:calc(100% + 2rem); max-width:none;
-  height:clamp(86px,11cqw,150px); margin:-1rem -1rem 0;
-  object-fit:cover; object-position:center 70%;
+  height:clamp(130px,15cqw,200px); margin:-1rem -1rem 0;
+  object-fit:cover; object-position:center 40%;
+  mask-image: linear-gradient(180deg, #000 80%, transparent 100%);
 }
 .st-key-track [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
 .st-key-track [data-testid="stColumn"] { flex: 1 1 13rem; }
 @container workspace (min-width: 840px) {
   .st-key-practice-workspace {
-    display:grid; grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);
+    /* Round 3: three columns — the counterpart's black panel, the chat,
+       and the offer panel — as in the practice-room reference. */
+    display:grid; grid-template-columns:minmax(190px,.8fr) minmax(0,1.65fr) minmax(300px,1fr);
     grid-template-rows:auto 1fr; align-items:start; gap:1rem 1.3rem;
   }
   .st-key-practice-workspace > * { min-width:0; }
-  .st-key-practice-workspace > :is(.st-key-dialogue,:has(> .st-key-dialogue)) {
+  .st-key-practice-workspace > :is(.st-key-counterpart-panel,:has(> .st-key-counterpart-panel)) {
     grid-column:1; grid-row:1/3;
   }
+  .st-key-practice-workspace > :is(.st-key-dialogue,:has(> .st-key-dialogue)) {
+    grid-column:2; grid-row:1/3;
+  }
   .st-key-practice-workspace > :is(.st-key-offer-panel,:has(> .st-key-offer-panel)) {
-    grid-column:2; grid-row:1;
+    grid-column:3; grid-row:1;
   }
   .st-key-practice-workspace > :is(.st-key-decision,:has(> .st-key-decision)) {
-    grid-column:2; grid-row:2;
+    grid-column:3; grid-row:2;
   }
 }
 @container workspace (max-width: 839px) {
@@ -512,24 +633,23 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 @container workspace (max-width: 630px) {
   .st-key-overview-header {
     border-radius: 21px; padding: 1.15rem; gap: .9rem; min-height: 0;
-    background: linear-gradient(180deg,#FCE9CF 60%,#FCE9CFA1),var(--hills) center bottom/cover;
+    background: #141210;
   }
-  .st-key-overview-header::before {
-    width: 52%; height: 52cqw; background-size: 100% auto;
-    background-position: 0 0; mask-image: linear-gradient(90deg,transparent,#000 6%),
-      linear-gradient(180deg,#000 72%,transparent 100%); mask-composite:intersect;
+  .hero-athena {
+    position: static; width: 100%; height: auto; max-height: 300px;
+    mask-image: none; border-radius: 14px; object-position: center 15%;
   }
   .st-key-home-copy { max-width:100%; gap: .9rem; }
   .st-key-home-copy .hero-title {
     font-size: clamp(1.5rem,7.95cqw,2.65rem) !important; padding-top: .75rem;
   }
-  .st-key-home-copy .overline { font-size: .61rem; width: 44%; }
-  .st-key-home-copy [data-testid="stMarkdownContainer"]:not(button *) { max-width:51%; }
+  .st-key-home-copy .overline { font-size: .61rem; }
+  .st-key-home-copy [data-testid="stMarkdownContainer"]:not(button *) { max-width:100%; }
   .st-key-home-copy [data-testid="stMarkdownContainer"] p { font-size:.89rem; }
   .st-key-home-actions { width:100%; flex-direction:row; align-items:center; flex-wrap:wrap; gap:.4rem; }
   .st-key-home-actions > div, .st-key-home-actions button { width:auto; }
   .st-key-home-actions button { padding-inline: .45rem; }
-  .st-key-practice-pass { width: 100%; padding-block:.6rem; }
+  .st-key-practice-pass { width: 100%; padding-block:.6rem; padding-right:1.2rem; }
   .st-key-practice-pass button p { font-size:.9rem; }
   .st-key-practice-pass button { min-height: 44px; }
   .st-key-dialogue { padding:.7rem; }
@@ -557,6 +677,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   background: linear-gradient(90deg,#FCE9CF 55%,transparent 72%),
     url("/app/static/illustrations/agora.webp") right 66% / 45% auto no-repeat, #FCE9CF;
   box-shadow: var(--shadow); gap: .7rem;
+  border-bottom: 3px solid var(--walnut);  /* the table edge, as on the hero */
 }
 .st-key-setup-heading {
   background-image: linear-gradient(90deg,#FCE9CF 55%,transparent 72%),
@@ -569,7 +690,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 :is(.st-key-room-heading,.st-key-setup-heading,.st-key-result-heading,.st-key-dialogue-heading) h1 {
   margin:0; padding:0 0 .45rem;
 }
-:is(.st-key-label-room,.st-key-label-outcome) p { color:var(--clay); }
+:is(.st-key-label-room,.st-key-label-outcome,.st-key-label-goal,.st-key-label-revealed) p { color:var(--clay); }
 [class*="st-key-feedback-"] { background:var(--paper); border-radius:22px; border-top:4px solid var(--sea); }
 .st-key-box-reflection { border-left:5px solid var(--sea); }
 .st-key-coach-next {
@@ -584,6 +705,30 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   padding-block: .5rem .85rem;
   gap: .3rem;
 }
+/* The coach's observations sit beside "Next time": same card language,
+   green edge for what worked. */
+.st-key-coach-observations {
+  border-inline-start: 3px solid #12605A;
+  background: color-mix(in srgb, #12605A 8%, transparent);
+  border-radius: 0 12px 12px 0;
+  padding: .85rem 1rem;
+  gap: .25rem;
+}
+/* The set-up's coach tip and pencil editor are sand cards, like the
+   counterpart's side of the table. */
+.st-key-setup-tip {
+  background: #FAF0E1; border-left: 4px solid var(--clay);
+  border-radius: 12px; padding: .8rem 1rem;
+}
+.st-key-setup-editor {
+  background: #FAF0E1; border: 1px solid var(--rule);
+  border-radius: 14px; padding: .8rem 1rem;
+}
+.st-key-quote-draft-suggestion {
+  background: #F8F5EF; border-left: 3px solid var(--gold);
+  border-radius: 12px; padding: .6rem .9rem;
+}
+.st-key-track-details { border-top: 1px dashed var(--rule); padding-top: .4rem; }
 [class*="st-key-result-terms-"] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
@@ -605,11 +750,6 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
 .st-key-dialogue [data-testid="stChatMessage"] [class*="st-key-"] { gap:.35rem; }
 .st-key-tour-copy [class*="st-key-guide_"] button > div { width:100%; justify-content:flex-start; }
 @container workspace (min-width:631px) and (max-width:890px) {
-  .st-key-overview-header::before {
-    height: 54cqw; background-size:100% auto; background-position:right top;
-    mask-image:linear-gradient(90deg,transparent,#000 6%),linear-gradient(#000 70%,transparent 100%);
-    mask-composite:intersect;
-  }
   .st-key-home-copy { max-width:46%; }
   .st-key-home-actions button p { font-size:.88rem; }
   .st-key-home-actions button { padding:.5rem; }
@@ -633,6 +773,12 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   .st-key-dialogue-heading [class*="st-key-round-clock"] > :last-child { grid-column:1/-1; }
   .st-key-track [data-testid="stHorizontalBlock"] { gap:.5rem; }
   .st-key-track [class*="st-key-offer-term-"] { padding:.45rem .65rem; }
+  /* The decision bar wraps instead of clipping: caption on its own line,
+     the two buttons share the row and shrink to fit. */
+  .st-key-decision { padding: .7rem .8rem; }
+  .st-key-on-the-table { flex-wrap: wrap; row-gap: .4rem; }
+  .st-key-on-the-table [data-testid="stCaptionContainer"] { flex: 1 1 100%; }
+  .st-key-on-the-table button { flex: 1 1 9rem; }
   .st-key-home-copy .hero-title { padding-top:.5rem; }
   .st-key-home-copy [data-testid="stCaptionContainer"] { max-width:45%; }
   .st-key-home-actions button p { font-size:.82rem; }
@@ -642,3 +788,258 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em
   [data-testid="stMainBlockContainer"] { padding-top: .65rem; }
   .st-key-mobile-brand .brand-lockup { margin-left: 3.35rem; }
 }
+
+/* --- Redo round (Dec 2026): no sidebar, neutral notices, logo button --- */
+
+/* There is no sidebar any more: navigation, the theme toggle and the
+   profile all live in the top bar. Hide the sidebar and its button. */
+[data-testid="stSidebar"],
+[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapseButton"] { display: none !important; }
+
+/* A notice is neutral text, never a green status bar. */
+.st-key-notice {
+  border-left: 3px solid #C9A227; background: #FFFCF6;
+  border-radius: 0 12px 12px 0; padding: .7rem 1rem;
+}
+.st-key-notice p { margin: 0; }
+
+/* The logo is a button home: the wordmark in serif, no button chrome. */
+.st-key-logo-home { gap: .45rem; }
+.st-key-logo-home .brand-lockup img { width: 40px; height: 40px; }
+.st-key-logo-home button {
+  background: transparent !important; border: none !important;
+  box-shadow: none !important; padding: .2rem 0 !important; min-height: 0 !important;
+}
+.st-key-logo-home button p {
+  font: 600 1.45rem/1.1 "SourceSerif4", Georgia, serif !important;
+  letter-spacing: -0.02em; color: var(--brand-ink, #211C17);
+}
+.st-key-logo-home button:hover p { text-decoration: underline; }
+
+/* The top bar wraps on narrow screens instead of clipping. */
+.st-key-top-nav [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+.st-key-top-nav-links { flex: 1 1 auto; }
+
+/* Sketch 1 practice cards: marble cards, serif caps titles, the
+   "Practise this" link underlined like the sketch. */
+[class*="st-key-practice-"] { border-top: 3px solid #E8C18B; }
+[class*="st-key-practice-"] strong {
+  font-family: "SourceSerif4", Georgia, serif; letter-spacing: .04em;
+  text-transform: uppercase; font-size: 1.05rem;
+}
+[class*="st-key-practice-"] button p { text-decoration: underline; }
+.st-key-practice-custom strong { font-size: 1.6rem; }
+
+/* "How it works" without a video yet: real screenshots cycle, one step
+   at a time, with the captions below. */
+.how-slideshow {
+  position: relative; aspect-ratio: 16 / 10; overflow: hidden;
+  border-radius: 20px; box-shadow: var(--shadow); background: #141210;
+}
+.how-slideshow img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: top center; opacity: 0;
+  animation: how-fade 15s infinite;
+}
+.how-slideshow img:nth-child(2) { animation-delay: 5s; }
+.how-slideshow img:nth-child(3) { animation-delay: 10s; }
+@keyframes how-fade {
+  0% { opacity: 0; }
+  4% { opacity: 1; }
+  33% { opacity: 1; }
+  38% { opacity: 0; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .how-slideshow img { animation: none; opacity: 1; position: static; }
+  .how-slideshow img + img { display: none; }
+  .how-slideshow { aspect-ratio: auto; }
+}
+
+/* Top bar on phones (kept last: it must beat the generic top-nav rules
+   above). The three tabs share one full row instead of stacking, with
+   the logo above and toggle + profile below. The links container holds
+   the buttons directly (no column wrappers); its element-container
+   wrapper is the flex item that takes the full row. */
+@container workspace (max-width: 630px) {
+  .st-key-top-nav [data-testid="stHorizontalBlock"]
+    > [data-testid="stLayoutWrapper"]:has(> .st-key-top-nav-links) {
+    flex: 1 1 100%; min-width: 0;
+  }
+  .st-key-top-nav .st-key-top-nav-links {
+    flex: 1 1 100%; flex-wrap: nowrap; gap: .1rem;
+  }
+  .st-key-top-nav-links button { flex: 1 1 0; min-width: 0; padding-inline: .3rem; }
+  .st-key-top-nav-links button p { font-size: .88rem; white-space: nowrap; }
+  .st-key-logo-home button p { font-size: 1.15rem !important; }
+}
+
+/* --- Round 3 (Dec 2026): the design as in Roni's references ---
+   Classical marble busts, black/cream split, serif display type, gold +
+   dark-red accents, photographic columns framing the page, marble cards.
+   Behaviour is unchanged from round 2 (clickable cards, 10 examples,
+   Home = the home tab, no search/mic/date/status bar, online-only). */
+
+/* Flat warm cream page, as in the references (no radial wash). */
+.stApp { background-color: #F4EEE1; background-image: none; }
+
+/* Buttons are rectangles in the references, never pills. */
+:is(.stApp, [role="dialog"]) button { border-radius: 6px; }
+
+/* Hero: a flat black panel, edge to edge between the columns on desktop
+   (the 90px flanks are the photographic columns' width); no rounded
+   corners, no gold rule under it. On phones it stays a rounded card.
+   Round 4: max-width: none is the fix — Streamlit caps every vertical
+   block at max-width: 100%, which clamped the calc() width to the main
+   column (1220px) on viewports wider than 1420px and left a wide empty
+   cream strip on the right (Roni's 1600px screenshot). */
+.st-key-overview-header { border-bottom: none; }
+@media (min-width: 1100px) {
+  .st-key-overview-header {
+    width: calc(100vw - 180px);
+    max-width: none;
+    margin-left: calc(50% - 50vw + 90px);
+    border-radius: 0; box-shadow: none;
+  }
+  /* The practice room breaks out the same way: title, round clock and
+     the three-column workspace span between the columns instead of
+     sitting as a narrow centred column with empty margins. */
+  .st-key-dialogue-heading,
+  .st-key-practice-workspace {
+    width: calc(100vw - 180px);
+    max-width: none;
+    margin-left: calc(50% - 50vw + 90px);
+  }
+}
+/* Athena is on black now, so no fade is needed at the image's edge. */
+.hero-athena { mask-image: none; }
+/* Gold "Start practising": a rectangular gold button with a dark border,
+   as in the reference — not a pill. */
+.st-key-home-actions button { border-radius: 4px; }
+.st-key-overview_practise button[kind="primary"] {
+  background: #C9A227; border: 1.5px solid #8A6D1B; color: #141210;
+  padding: .7rem 1.4rem;
+}
+.st-key-overview_practise button[kind="primary"]:hover { background: #D9A441; }
+.st-key-overview_practise button[kind="primary"] p { color: #141210; font-weight: 700; }
+/* "See how it works" is an underlined cream link on the black panel. */
+.st-key-home_demo button { padding-inline: .25rem; }
+.st-key-home_demo button p {
+  color: #FBF7EF; text-decoration: underline; text-underline-offset: 3px;
+}
+
+/* Practice cards: marble, thin border, small radius — as in the
+   references. The wrapper carries the radius, the inner div the marble. */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> [class*="st-key-practice-"]) {
+  border-radius: 6px; box-shadow: 0 2px 8px #58381910;
+}
+[class*="st-key-practice-"] {
+  background-image: url("/app/static/images/marble-card.webp");
+  background-size: cover; border-top: 1px solid #D8CBB6; border-radius: 6px;
+}
+[class*="st-key-practice-"] [data-testid="stCaptionContainer"] { color: #4A4238; }
+
+/* The counterpart's bubbles are white, as in the practice-room reference. */
+[class*="st-key-them-"] { background: #FFFFFF; }
+.st-key-dialogue [class*="st-key-them-"] {
+  background: #FFFFFF; border: 1px solid #DDCAB4;
+}
+/* The track is a plain white card: no walnut top edge. */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> .st-key-track) {
+  border-top: none;
+}
+
+/* My negotiations: the filter pills are text tabs with a gold underline
+   on the active one, as in the reference; the "Show" label is not shown. */
+.st-key-negotiations_tab label { display: none; }
+.st-key-negotiations_tab [role="radiogroup"] { gap: 0; }
+.st-key-negotiations_tab [role="radio"] {
+  background: transparent !important; border: none !important;
+  border-radius: 0 !important; box-shadow: none !important;
+  padding: .4rem .15rem !important; margin-right: 1.6rem;
+  font-weight: 500;
+}
+.st-key-negotiations_tab [role="radio"][aria-checked="true"] {
+  box-shadow: inset 0 -3px 0 #C9A227 !important; font-weight: 700;
+}
+/* "New negotiation" and "Continue" are black rectangles; the other row
+   actions are white rectangles with a dark border. */
+.st-key-negotiations_new button[kind="primary"],
+[class*="st-key-neg-row-"] button[kind="primary"] {
+  background: #141210; border-color: #141210; border-radius: 4px;
+}
+.st-key-negotiations_new button[kind="primary"] p,
+[class*="st-key-neg-row-"] button[kind="primary"] p { color: #FFFFFF; }
+[class*="st-key-neg-row-"] button[kind="secondary"] {
+  background: #FFFFFF; border: 1px solid #211C17; border-radius: 4px;
+}
+[class*="st-key-neg-row-"] button[kind="secondary"] p { color: #211C17; }
+
+/* --- Round 3, continued: practice room, photographic columns --- */
+
+/* The counterpart's black panel on the left of the practice room, as in
+   the reference: bust on black, name in serif caps, role and traits
+   below in muted cream. */
+.st-key-counterpart-panel {
+  background: #141210; border-radius: 12px; padding: 1rem .9rem 1.1rem;
+  color: #F4EEE1; text-align: center;
+}
+.st-key-counterpart-panel .counterpart-bust {
+  width: 100%; display: block; border-radius: 8px; margin-bottom: .7rem;
+}
+.st-key-counterpart-panel [data-testid="stMarkdownContainer"] p {
+  font-family: "SourceSerif4", Georgia, serif; font-weight: 700;
+  letter-spacing: .06em; color: #F4EEE1; margin-bottom: .15rem;
+}
+.st-key-counterpart-panel [data-testid="stCaptionContainer"] { color: #CFC4B2; }
+
+/* On narrow screens the room stacks: the counterpart panel becomes a slim
+   black strip (name, role, traits) so the chat stays reachable. Round 4:
+   the bust stays visible as a small round thumb — the panel is never
+   imageless, on any width. */
+@container workspace (max-width: 839px) {
+  .st-key-counterpart-panel { padding: .7rem .9rem; }
+  .st-key-counterpart-panel .counterpart-bust {
+    width: 72px; height: 72px; object-fit: cover; object-position: center 12%;
+    border-radius: 50%; margin: 0 auto .45rem;
+  }
+}
+
+/* Content clears the photographic columns: on desktop the main column and
+   the pinned chat input start 100px in from each edge (the columns are
+   90px wide), so no card or text paints over the photos. The hero's
+   full-bleed calc is independent of this padding, so it still spans
+   exactly between the columns. */
+@media (min-width: 1100px) {
+  [data-testid="stMainBlockContainer"] { padding-left: 100px; padding-right: 100px; }
+  [data-testid="stBottomBlockContainer"] { padding-left: 100px; padding-right: 100px; }
+}
+
+/* The intro screen's three difficulty pills must all fit on a phone —
+   at 390px the third one ran off the right edge. (Worded without the
+   screen's title: the test helper counts the injected stylesheet as page
+   text, so a literal title here would trip "the intro is skipped" tests.) */
+.st-key-intro_difficulty [role="radiogroup"] { flex-wrap: wrap; }
+
+/* Round 6: WhatsApp-style character counter. Invisible until the user is
+   near the limit — the script toggles display and the warn/limit classes,
+   so a normal message shows no count at all. */
+.char-counter {
+  display: none;
+  text-align: right;
+  font-size: 0.8rem;
+  color: #645244;
+  padding-top: 0.15rem;
+}
+.char-counter-warn,
+.char-counter-limit {
+  color: var(--clay);
+  font-weight: 600;
+}
+
+/* Round 6: Streamlit shows its own "N/500" count inside the chat input
+   whenever max_chars is set — even for a short message. The count must
+   appear only near the limit (WhatsApp-style), so hide the built-in one;
+   the counter below the input is the only count shown. */
+#stChatInputInstructions { display: none; }

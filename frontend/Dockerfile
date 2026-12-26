@@ -27,6 +27,11 @@ COPY .streamlit ./.streamlit
 COPY static ./static
 COPY api.py streamlit_app.py ./
 
+# Static files must be world-readable: the app runs as appuser, and a file
+# copied in with mode 0660 (the Athena image, the how-it-works video) would
+# otherwise fail to load in the container with a 403 / permission error.
+RUN chmod -R a+rX static .streamlit api.py streamlit_app.py
+
 USER appuser
 
 EXPOSE 8501

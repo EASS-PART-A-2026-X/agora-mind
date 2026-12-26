@@ -1,17 +1,9 @@
 import random
-import re
 
 import pytest
 
 from app.counterpart import (
-    CONCEDING,
-    FINAL,
-    HEARD_REPLY,
-    HELD_REPLY,
-    HOLDING,
     MOVE_CHANCE,
-    MOVED_REPLY,
-    OPENING,
     ROUNDS_TO_LIMIT,
     Assessment,
     Reaction,
@@ -24,8 +16,9 @@ from app.counterpart import (
     move_roll,
     normalized_message,
     reaction_for,
-    scripted_message,
     scripted_offer,
+    step_weights,
+    steps_earned,
 )
 from app.limits import UNIT_STEPS, generate_limit
 from app.models import MAX_ROUNDS, Difficulty, Direction, Unit
@@ -92,18 +85,19 @@ def test_generated_cases_cover_every_combination() -> None:
 @pytest.mark.parametrize(
     ("start", "limit", "direction", "unit", "difficulty", "expected"),
     [
-        # MEDIUM: f = (n - 1) / 5. 106 -> 100, 112 -> 110, 118 -> 110, 124 -> 120.
+        # MEDIUM: uneven steps from the item's own numbers, snapped to the
+        # CURRENCY grid. 106 -> 100, 112 -> 110, 118 -> 110, 124 -> 120.
         (100, 130, Direction.MORE, Unit.CURRENCY, Difficulty.MEDIUM,
          [100, 100, 110, 110, 120, 130, 130, 130, 130, 130]),
         # LESS rounds up (toward start): 488 -> 490, 476 -> 480, 464 -> 470, ...
         (500, 440, Direction.LESS, Unit.CURRENCY, Difficulty.MEDIUM,
          [500, 490, 480, 470, 460, 440, 440, 440, 440, 440]),
-        # EASY: f = (n - 1) / 3, limit at round 4.
+        # EASY: uneven steps, limit at round 4. 12 -> 14 -> 15.5 -> 18.
         (12, 18, Direction.MORE, Unit.DAYS, Difficulty.EASY,
-         [12, 14, 16, 18, 18, 18, 18, 18, 18, 18]),
-        # HARD: f = (n - 1) / 7, limit at round 8. 60 - 15k/7 rounded up to 0.5.
+         [12, 14, 15.5, 18, 18, 18, 18, 18, 18, 18]),
+        # HARD: uneven steps, limit at round 8. 60 -> 58 -> 56 -> 54 -> 52.
         (60, 45, Direction.LESS, Unit.DAYS, Difficulty.HARD,
-         [60, 58, 56, 54, 51.5, 49.5, 47.5, 45, 45, 45]),
+         [60, 58, 56, 54, 52, 49.5, 47.5, 45, 45, 45]),
     ],
 )  # fmt: skip
 def test_pinned_schedules(start, limit, direction, unit, difficulty, expected):
@@ -178,51 +172,6 @@ def test_round_number_starts_at_1(round_number) -> None:
         scripted_offer(
             100, 130, Direction.MORE, Unit.CURRENCY, round_number, Difficulty.EASY
         )
-    with pytest.raises(ValueError):
-        scripted_message(round_number, False, "the seller", "Price 100")
-
-
-# --- wording ---
-
-BANNED = ("limit", "hidden", "maximum", "ceiling")
-ALL_TEMPLATES = (OPENING, *CONCEDING, *HOLDING, FINAL)
-OFFERS_TEXT = "Price 61,000, Warranty months 1"
-
-
-def sentences(text: str) -> int:
-    return len(re.findall(r"[.!?](?:\s|$)", text))
-
-
-@pytest.mark.parametrize("template", ALL_TEMPLATES)
-def test_templates_never_mention_the_limit(template) -> None:
-    for word in BANNED:
-        assert word not in template.lower()
-
-
-@pytest.mark.parametrize("round_number", ROUNDS)
-@pytest.mark.parametrize("at_limit", [False, True])
-def test_message_wording(round_number, at_limit) -> None:
-    text = scripted_message(round_number, at_limit, "the seller", OFFERS_TEXT)
-    assert OFFERS_TEXT in text
-    assert 1 <= sentences(text) <= 2, text
-    assert text.isascii()
-    for word in BANNED:
-        assert word not in text.lower()
-    assert ("This is as far as I can go." in text) is at_limit
-
-
-def test_message_is_chosen_by_round_number() -> None:
-    def msg(n: int) -> str:
-        return scripted_message(n, False, "my manager", "X")
-
-    assert msg(1) == OPENING.format(offers="X")
-    assert [msg(n) for n in (2, 3, 4)] == [t.format(offers="X") for t in CONCEDING]
-    assert msg(5) == HOLDING[0].format(offers="X")
-    assert msg(6) == HOLDING[1].format(offers="X")
-    assert msg(7) == HOLDING[0].format(offers="X")
-    assert scripted_message(3, True, "x", "X") == FINAL.format(offers="X")
-    # Same inputs, same message: there is no randomness.
-    assert msg(4) == msg(4)
 
 
 @pytest.mark.parametrize(
@@ -242,21 +191,8 @@ def test_format_value(value, unit, expected) -> None:
 
 
 def test_format_offers() -> None:
-    text = format_offers([("Price", Unit.CURRENCY, 61000), ("Warranty", Unit.COUNT, 1)])
-    assert text == "Price 61,000, Warranty 1"
-
-
-def test_a_range_question_gets_the_current_offer_and_a_follow_up() -> None:
-    text = scripted_message(
-        1,
-        False,
-        "my manager",
-        "Salary 20,000",
-        user_message="Before we go further, what range do you have in mind?",
-    )
-    assert (
-        text == "I can offer Salary 20,000 right now. What number would work for you?"
-    )
+    text = format_offers([("Price", Unit.CURRENCY, 61000), ("Delivery", Unit.DAYS, 3)])
+    assert text == "Price 61,000, Delivery 3 days"
 
 
 # --- earned concessions ---
@@ -266,8 +202,8 @@ def test_move_chance_table() -> None:
     assert MOVE_CHANCE == {
         Strength.STRONG: {
             Difficulty.EASY: 1.0,
-            Difficulty.MEDIUM: 0.7,
-            Difficulty.HARD: 0.35,
+            Difficulty.MEDIUM: 1.0,
+            Difficulty.HARD: 0.8,
         },
         Strength.FAIR: {
             Difficulty.EASY: 0.5,
@@ -324,8 +260,19 @@ def test_easy_strong_always_moves_and_hard_fair_never_does() -> None:
     assert decide_move("STRONG", "EASY", 0.999999) is True
 
 
+def test_medium_strong_always_moves_and_hard_strong_usually_does() -> None:
+    # A genuinely STRONG argument is a product expectation, not a dice roll:
+    # it always moves the counterpart on MEDIUM, whatever the roll.
+    for i in range(200):
+        roll = move_roll(1, 2, f"message {i}")
+        assert decide_move(Strength.STRONG, Difficulty.MEDIUM, roll) is True
+    assert decide_move("STRONG", "MEDIUM", 0.999999) is True
+    assert decide_move("STRONG", "HARD", 0.79) is True
+    assert decide_move("STRONG", "HARD", 0.81) is False
+
+
 @pytest.mark.parametrize(
-    ("difficulty", "expected"), [(Difficulty.MEDIUM, 0.7), (Difficulty.HARD, 0.35)]
+    ("difficulty", "expected"), [(Difficulty.MEDIUM, 1.0), (Difficulty.HARD, 0.8)]
 )
 def test_strong_moves_at_about_the_table_rate(difficulty, expected) -> None:
     rolls = [move_roll(7, 2 + i % 9, f"synthetic argument {i}") for i in range(2000)]
@@ -409,12 +356,62 @@ def test_climbing_rounds_to_reach_the_limit() -> None:
 
 
 def test_a_round_that_does_not_climb_stays() -> None:
-    # MEDIUM 100 -> 130 by step: [100, 100, 110, 110, 120, 130, ...]
+    # MEDIUM 100 -> 130 by uneven steps: [100, 100, 110, 110, 120, 130, ...]
     args = (100, 130, Direction.MORE, Unit.CURRENCY)
     assert counterpart_offer(*args, 0, Difficulty.MEDIUM) == 100
     assert counterpart_offer(*args, 2, Difficulty.MEDIUM) == 110
     assert counterpart_offer(*args, 5, Difficulty.MEDIUM) == 130
     assert counterpart_offer(*args, 9, Difficulty.MEDIUM) == 130
+
+
+def test_step_weights_are_uneven_deterministic_and_sum_to_the_step_count() -> None:
+    """The ladder's steps are not equal: consecutive climbs move by
+    different amounts, but the same item always has the same ladder, and
+    the weights sum to the step count so the limit is reached exactly."""
+    for start, limit, direction, unit, difficulty in CASES:
+        weights = step_weights(start, limit, direction, unit, difficulty)
+        assert len(weights) == ROUNDS_TO_LIMIT[difficulty] - 1
+        assert all(0.7 <= w <= 1.4 for w in weights)
+        assert abs(sum(weights) - len(weights)) < 1e-9
+        assert weights == step_weights(start, limit, direction, unit, difficulty)
+        # Uneven: not every step the same size.
+        assert len(set(round(w, 6) for w in weights)) > 1
+
+
+def test_step_weights_differ_between_items() -> None:
+    """Two items in one negotiation have different ladders, so the
+    counterpart can give more on one term than on another in the same round."""
+    first = step_weights(100, 130, Direction.MORE, Unit.CURRENCY, Difficulty.MEDIUM)
+    second = step_weights(500, 440, Direction.LESS, Unit.CURRENCY, Difficulty.MEDIUM)
+    assert first != second
+    # ... and the offers they produce at the same step count differ in kind:
+    # the same number of climbs is a different share of each item's range.
+    more = counterpart_offer(
+        100, 130, Direction.MORE, Unit.CURRENCY, 2, Difficulty.MEDIUM
+    )
+    less = counterpart_offer(
+        500, 440, Direction.LESS, Unit.CURRENCY, 2, Difficulty.MEDIUM
+    )
+    assert more == 110
+    assert less == 480
+
+
+@pytest.mark.parametrize(
+    ("strength", "moved", "expected"),
+    [
+        (Strength.STRONG, True, 2),
+        (Strength.FAIR, True, 1),
+        (Strength.WEAK, True, 0),
+        (Strength.STRONG, False, 0),
+        (Strength.FAIR, False, 0),
+        (None, True, 0),
+        (None, False, 0),
+    ],
+)
+def test_steps_earned(strength, moved, expected) -> None:
+    """A STRONG argument earns two ladder steps, a FAIR one earns one, and
+    anything that did not move them earns none."""
+    assert steps_earned(strength, moved) == expected
 
 
 @pytest.mark.parametrize(
@@ -435,50 +432,3 @@ def test_a_round_that_does_not_climb_stays() -> None:
 )
 def test_reaction_for(assessment, strength, moved, expected) -> None:
     assert reaction_for(assessment, strength, moved) is expected
-
-
-@pytest.mark.parametrize("template", (MOVED_REPLY, HEARD_REPLY, HELD_REPLY))
-def test_reaction_templates_never_mention_the_limit(template) -> None:
-    for word in BANNED:
-        assert word not in template.lower()
-
-
-@pytest.mark.parametrize("round_number", ROUNDS)
-@pytest.mark.parametrize("reaction", list(Reaction))
-@pytest.mark.parametrize("at_limit", [False, True])
-def test_message_with_each_reaction(round_number, reaction, at_limit) -> None:
-    text = scripted_message(
-        round_number, at_limit, "the seller", OFFERS_TEXT, reaction=reaction
-    )
-    assert OFFERS_TEXT in text
-    assert 1 <= sentences(text) <= 2, text
-    assert text.isascii()
-    for word in BANNED:
-        assert word not in text.lower()
-    if at_limit:
-        assert text == FINAL.format(offers=OFFERS_TEXT)
-    elif reaction is Reaction.MOVED:
-        assert text == "Fair point. I can improve my offer to " + OFFERS_TEXT + "."
-    elif reaction is Reaction.HEARD:
-        assert text == "I hear your point, but my offer stays at " + OFFERS_TEXT + "."
-    elif reaction is Reaction.HELD:
-        assert text == (
-            "I need more than that to move. My offer stays at " + OFFERS_TEXT + "."
-        )
-    else:
-        assert text == scripted_message(round_number, at_limit, "x", OFFERS_TEXT)
-
-
-@pytest.mark.parametrize("reaction", list(Reaction))
-def test_range_question_comes_before_the_reaction(reaction) -> None:
-    question = "Before we go further, what range do you have in mind?"
-    text = scripted_message(
-        3, False, "x", "Salary 20,000", user_message=question, reaction=reaction
-    )
-    assert (
-        text == "I can offer Salary 20,000 right now. What number would work for you?"
-    )
-    final = scripted_message(
-        3, True, "x", "Salary 20,000", user_message=question, reaction=reaction
-    )
-    assert final == FINAL.format(offers="Salary 20,000")

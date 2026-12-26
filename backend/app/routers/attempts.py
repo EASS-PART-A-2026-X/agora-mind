@@ -6,15 +6,12 @@ parent stays exactly as it was.
 
 Every round stores the user's message, the counterpart's reply and its offer for
 each item. The offers come from app.counterpart: a ladder of steps. Round 1
-offers the start values; from round 2 a round climbs one or two steps when the
-argument moved the counterpart, or when AI_SERVICE_URL is empty (then the old
-schedule holds); otherwise it repeats the previous offers. The AI service's
-/assess rates the argument; the backend alone decides (MOVE_CHANCE and a
-hashed roll) whether that moves the offer. The words come from /reply, or
-from the scripted counterpart when AI_SERVICE_URL is empty (reply_source says
-which). When AI_SERVICE_URL is set, a round or a fork needs the AI service: a
-failed call is a 503 or a 502 and nothing is written (app.ai_client). The
-backend owns every rule either way. A DEAL accepts the latest offers, so a
+offers the start values; from round 2 a round climbs one step when the
+argument moved the counterpart. The AI service's /assess rates the argument;
+the backend alone decides (MOVE_CHANCE and a hashed roll) whether that moves
+the offer. The words come only from /reply (online-only: no scripted reply,
+and without the AI service a round or a fork is a 503 and nothing is written).
+The backend owns every rule either way. A DEAL accepts the latest offers, so a
 deal is always one the counterpart offered.
 """
 
@@ -36,7 +33,7 @@ from app.counterpart import (
     format_offers,
     move_roll,
     reaction_for,
-    scripted_message,
+    steps_earned,
 )
 from app.db import DbSession
 from app.limits import above_floor, is_better_or_equal, item_verdict
@@ -67,6 +64,7 @@ from app.models import (
     ScenarioKind,
     Strength,
     Unit,
+    max_rounds_for,
     utc_now,
 )
 from app.routers.scenarios import get_scenario_or_404, items_by_scenario
@@ -83,9 +81,10 @@ KIND_WORDS = {
     ScenarioKind.PURCHASE: "Purchase",
     ScenarioKind.FREELANCE: "Freelance",
 }
-# How many earlier rounds /reply sees. The contract allows 9; fewer keeps every
-# model request small, and a retry re-sends all of it (Lecture 9).
-HISTORY_TURNS = 4
+# How many earlier rounds /reply sees. The contract allows 9, so send all 9:
+# with fewer the boss forgets the user's case by round 6, and a retry
+# re-sends all of it (Lecture 9).
+HISTORY_TURNS = 9
 
 
 # --- helpers ---
@@ -179,17 +178,31 @@ def _to_public(
     rounds: Sequence[Round],
     offers: Offers,
     results: list[HistoryResult] | None = None,
+    max_rounds: int = MAX_ROUNDS,
 ) -> AttemptPublic:
     data = attempt.model_dump()
+    data["max_rounds"] = max_rounds
     data["rounds"] = [_round_public(r, offers[r.id]) for r in rounds]
     if results is not None:
         return ClosedAttemptPublic(**data, results=results)
     return AttemptPublic.model_validate(data)
 
 
+def _scenario_max_rounds(db: Session, scenario_id: int) -> int:
+    """The try length for this scenario's difficulty (Easy 3, Medium 5,
+    Hard 10)."""
+    scenario = db.get(Scenario, scenario_id)
+    return max_rounds_for(scenario.difficulty) if scenario else MAX_ROUNDS
+
+
 def to_public(db: Session, attempt: Attempt) -> AttemptPublic:
     rounds = _rounds_of(db, [attempt.id])
-    return _to_public(attempt, rounds, _offers_of(db, [r.id for r in rounds]))
+    return _to_public(
+        attempt,
+        rounds,
+        _offers_of(db, [r.id for r in rounds]),
+        max_rounds=_scenario_max_rounds(db, attempt.scenario_id),
+    )
 
 
 def _round_count(db: Session, attempt_id: int) -> int:
@@ -237,7 +250,6 @@ class RoundInputs:
     history: list[dict[str, str]]  # the last HISTORY_TURNS rounds
     earlier_steps: int  # earlier rounds of this attempt that climbed
     previous_offers_text: str  # the last round's offers, "" if none
-    previous_strong_held: bool
 
 
 @dataclass(frozen=True)
@@ -251,7 +263,6 @@ class PlannedRound:
     argument_strength: Strength | None
     argument_moved: bool
     concession_steps: int
-    scripted_reply: str
     reply_request: dict[str, Any]  # the /reply body: never a hidden limit
 
 
@@ -316,11 +327,6 @@ def _read_round_inputs(
             if r.number > 1
         ),
         previous_offers_text=previous_offers_text,
-        previous_strong_held=bool(
-            earlier
-            and last.argument_strength == Strength.STRONG
-            and not last.argument_moved
-        ),
     )
 
 
@@ -343,9 +349,11 @@ def _offers_at(inputs: RoundInputs, steps: int) -> list[tuple[ItemFacts, float]]
 
 def _assess(ai: AIClient, inputs: RoundInputs) -> tuple[Assessment, Strength | None]:
     """Round 1: "none". Every offer already at its limit (nothing left to
-    earn): "skipped". Otherwise /assess decides; with no AI_SERVICE_URL, or no
-    offers on the last round to show (an older database), "unavailable"
-    without a call. A failed /assess call raises 503 (see app.ai_client)."""
+    earn): "skipped". No offers on the last round to show (a database from
+    before offers existed): "unavailable" without a call. Otherwise /assess
+    decides; a 502 from it rates the message WEAK (note 10), never "invalid".
+    A failed /assess call raises 503 (see app.ai_client); without
+    the AI service at all it raises 503 before any call."""
     if inputs.number < 2:
         return Assessment.none, None
     current = _offers_at(inputs, inputs.earlier_steps)
@@ -356,9 +364,18 @@ def _assess(ai: AIClient, inputs: RoundInputs) -> tuple[Assessment, Strength | N
     return ai.assess(_assess_request(inputs))
 
 
+# How much of a very long message the AI service is sent: the stored
+# message is never cut, only what the model reads.
+AI_MESSAGE_CHARS = 1000
+
+
 def _assess_request(inputs: RoundInputs) -> dict[str, Any]:
     """The /assess body: words and what the user has already seen. Never a
-    hidden limit, a floor, a target or anything derived from them."""
+    hidden limit, a floor, a target or anything derived from them. Round 5:
+    the counterpart's own words are stripped from the history — the rating
+    judges the user's message and whether it repeats an earlier one, so
+    only the user's messages are needed, and sending the counterpart's
+    replies again would double the prompt for no signal."""
     return {
         "counterpart": inputs.counterpart,
         "counterpart_role": inputs.counterpart_role,
@@ -366,45 +383,38 @@ def _assess_request(inputs: RoundInputs) -> dict[str, Any]:
         "kind_label": inputs.kind_words,
         "difficulty": str(inputs.difficulty),
         "round_number": inputs.number,
-        "user_message": inputs.user_message,
-        "history": inputs.history,
+        "user_message": inputs.user_message[:AI_MESSAGE_CHARS],
+        "history": [
+            {"user": turn["user"], "counterpart": ""} for turn in inputs.history
+        ],
         "offers_on_table": inputs.previous_offers_text,
     }
 
 
 def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
-    """Assess the argument (when allowed), decide the move, compute the offers,
-    the scripted reply as a fallback, and the /reply request."""
+    """Assess the argument (when allowed), decide the move, compute the offers
+    and the /reply request. The words come from the AI service only."""
     assessment, strength = _assess(ai, inputs)
-    second_strong = (
-        inputs.difficulty == Difficulty.MEDIUM
-        and inputs.previous_strong_held
-        and strength == Strength.STRONG
+    moved = assessment is Assessment.assessed and decide_move(
+        strength,
+        inputs.difficulty,
+        move_roll(inputs.scenario_id, inputs.number, inputs.user_message),
     )
-    moved = assessment is Assessment.assessed and (
-        second_strong
-        or decide_move(
-            strength,
-            inputs.difficulty,
-            move_roll(inputs.scenario_id, inputs.number, inputs.user_message),
-        )
-    )
-    earned = (
-        2 if moved and strength is Strength.STRONG else int(climbed(assessment, moved))
-    )
+    # How far the offer moves: a STRONG argument earns two ladder steps, a
+    # FAIR one earns one, a WEAK one none — so strong arguments move the
+    # offer visibly further, and the ladder's uneven steps keep consecutive
+    # moves from looking mechanical. A round saved before assessments
+    # existed still climbs one step, as its offers already followed the
+    # old schedule.
+    if assessment is Assessment.assessed:
+        earned = steps_earned(strength, moved)
+    else:
+        earned = int(climbed(assessment, moved))
     steps = inputs.earlier_steps + earned
     offers = _offers_at(inputs, steps)
     offers_text = format_offers([(i.name, i.unit, v, i.unit_label) for i, v in offers])
     final = all(value == item.hidden_limit for item, value in offers)
     reaction = reaction_for(assessment, strength, moved)
-    scripted = scripted_message(
-        inputs.number,
-        at_limit=final,
-        counterpart=inputs.counterpart,
-        user_message=inputs.user_message,
-        offers_text=offers_text,
-        reaction=reaction,
-    )
     request = {
         "counterpart": inputs.counterpart,
         "counterpart_role": inputs.counterpart_role,
@@ -413,7 +423,7 @@ def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
         "difficulty": str(inputs.difficulty),
         "round_number": inputs.number,
         "final": final,
-        "user_message": inputs.user_message,
+        "user_message": inputs.user_message[:AI_MESSAGE_CHARS],
         "history": inputs.history,
         "offers_text": offers_text,
     }
@@ -427,18 +437,16 @@ def _plan_round(ai: AIClient, inputs: RoundInputs) -> PlannedRound:
         argument_strength=strength,
         argument_moved=moved,
         concession_steps=earned,
-        scripted_reply=scripted,
         reply_request=request,
     )
 
 
 def _reply_for(ai: AIClient, planned: PlannedRound) -> tuple[str, ReplySource]:
-    """The AI service's words, or the scripted ones when AI_SERVICE_URL is
-    empty. A failed /reply call raises 503 or 502: nothing is written."""
-    message = ai.reply(planned.reply_request)
-    if message:
-        return message, ReplySource.ai
-    return planned.scripted_reply, ReplySource.scripted
+    """The AI service's words. A failed /reply call raises 503 and nothing
+    is written; a 502 (the model's words failed validation) falls back to
+    the safe reply inside app.ai_client, so the round still goes through
+    (note 10)."""
+    return ai.reply(planned.reply_request), ReplySource.ai
 
 
 def _write_round(
@@ -489,7 +497,7 @@ def create_attempt(scenario_id: int, db: DbSession, track: TrackerDep) -> Attemp
     db.commit()
     db.refresh(attempt)
     track("attempt_started")
-    return _to_public(attempt, [], {})
+    return _to_public(attempt, [], {}, max_rounds=_scenario_max_rounds(db, scenario_id))
 
 
 @router.get("/attempts", response_model=list[ClosedAttemptPublic | AttemptPublic])
@@ -501,12 +509,14 @@ def list_attempts(
     include_results: bool = False,
 ) -> list[AttemptPublic]:
     """Optionally include compact results for closed tries on this page."""
-    query = select(Attempt)
+    query = select(Attempt, Scenario.difficulty).join(
+        Scenario, Scenario.id == Attempt.scenario_id
+    )
     if scenario_id is not None:
         query = query.where(Attempt.scenario_id == scenario_id)
-    attempts = db.exec(
-        query.order_by(col(Attempt.id)).offset(offset).limit(limit)
-    ).all()
+    rows = db.exec(query.order_by(col(Attempt.id)).offset(offset).limit(limit)).all()
+    attempts = [a for a, _ in rows]
+    limits = {a.id: max_rounds_for(d) for a, d in rows}
     rounds_by_attempt: dict[int, list[Round]] = {a.id: [] for a in attempts}
     rounds = _rounds_of(db, list(rounds_by_attempt))
     for r in rounds:
@@ -514,7 +524,13 @@ def list_attempts(
     offers = _offers_of(db, [r.id for r in rounds])
     results = _history_results(db, attempts) if include_results else {}
     return [
-        _to_public(a, rounds_by_attempt[a.id], offers, results.get(a.id))
+        _to_public(
+            a,
+            rounds_by_attempt[a.id],
+            offers,
+            results.get(a.id),
+            max_rounds=limits.get(a.id, MAX_ROUNDS),
+        )
         for a in attempts
     ]
 
@@ -541,18 +557,20 @@ def add_round(
     The server picks the number; the client cannot. The database work comes
     first; then, with no transaction or connection held, the AI service rates
     the argument, the backend decides the move and the offers, and the AI
-    service writes the words (the scripted reply only when AI_SERVICE_URL is
-    empty). A failed AI call is a 503 or a 502 and writes nothing. The
-    message, the reply, the offers, reply_source and the assessment are then
-    saved in one new transaction.
+    service writes the words. Without the AI service, or on a failed AI call,
+    the round is a 503 and writes nothing — except a 502 from /reply, which
+    falls back to the safe reply, and a 502 from /assess, which rates the
+    message WEAK (note 10). The message, the reply, the offers, reply_source
+    and the assessment are then saved in one new transaction.
     """
     attempt = _active_attempt_or_error(db, attempt_id)
     earlier = _rounds_of(db, [attempt_id])
     used = len(earlier)
-    if used >= MAX_ROUNDS:
+    limit = _scenario_max_rounds(db, attempt.scenario_id)
+    if used >= limit:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Attempt {attempt_id} already has {MAX_ROUNDS} rounds; close it",
+            f"Attempt {attempt_id} already has {limit} rounds; close it",
         )
     inputs = _read_round_inputs(
         db, attempt.scenario_id, used + 1, payload.user_message, earlier
@@ -607,12 +625,17 @@ def fork_attempt(
     It copies rounds 1..from_round-1 with both messages, their offers, their
     reply_source and their assessment (so their climbs count), then adds
     round from_round with the new user_message, assessed like any round, a fresh
-    reply (AI, or scripted when AI_SERVICE_URL is empty) and its offer. A
-    failed AI call is a 503 or a 502 and creates nothing. The parent is never
-    modified.
+    reply from the AI service and its offer. A failed AI call is a 503 or a 502
+    and creates nothing. The parent is never modified. As for a round, the
+    parent is checked again after the AI calls:
+    if it was deleted, closed or given another round while we waited, the fork
+    is a 409 and creates nothing (a parent already closed when the fork
+    started stays forkable).
     """
     parent = get_attempt_or_404(db, attempt_id)
     parent_rounds = _rounds_of(db, [attempt_id])
+    parent_status = parent.status
+    parent_round_count = len(parent_rounds)
     if payload.from_round > len(parent_rounds):
         _body_error(
             "from_round",
@@ -646,7 +669,15 @@ def fork_attempt(
     planned = _plan_round(ai, inputs)
     message, source = _reply_for(ai, planned)
 
-    get_attempt_or_404(db, attempt_id)  # deleted while we waited?
+    # A new transaction. The parent may have been deleted, closed or given
+    # another round while we waited; a parent that was already closed when the
+    # fork started stays forkable, so what is checked is that nothing changed.
+    parent_now = get_attempt_or_404(db, attempt_id)  # deleted while we waited?
+    if (
+        parent_now.status != parent_status
+        or _round_count(db, attempt_id) != parent_round_count
+    ):
+        raise _changed_meanwhile(attempt_id)
     child = Attempt(
         scenario_id=scenario_id,
         parent_attempt_id=attempt_id,
@@ -673,8 +704,8 @@ def close_attempt(
     """NO_DEAL walks away. DEAL accepts the counterpart's latest offers.
 
     Order of checks: body (422), already closed (409), no offer yet (409), then
-    the limits (409). The last one is a defensive guard: scripted offers are
-    never beyond the limit, but the agreed values must hold whatever proposed them.
+    the limits (409). The last one is a defensive guard: offers are never
+    beyond the limit, but the agreed values must hold whatever proposed them.
     """
     attempt = get_attempt_or_404(db, attempt_id)
     if attempt.status != AttemptStatus.ACTIVE:

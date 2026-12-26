@@ -1,4 +1,12 @@
-"""POST /feedback with fake models: no key, no network, no cost."""
+"""POST /feedback with fake models: no key, no network, no cost.
+
+The deterministic offline coach was removed with the online-only change
+(25 Dec 2026). What it used to prove — the tactic labels, crediting the
+first moved round, at most three strengths — now lives as eval cases in
+evals/feedback_cases.yaml, scored against the real model. The tests here
+cover the endpoint, the validator and the error mapping, with stub models
+standing in for a real one.
+"""
 
 import asyncio
 import json
@@ -12,7 +20,6 @@ from pydantic_ai import (
     ModelResponse,
     TextPart,
     ToolCallPart,
-    UnexpectedModelBehavior,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
@@ -20,7 +27,6 @@ from pydantic_ai.usage import UsageLimits
 
 from app import main
 from app.feedback_agent import PROMPT_HEAD, build_prompt, feedback_agent
-from app.offline import tactic_of
 from app.rules import feedback_problems
 from app.schemas import FeedbackOutput, FeedbackRequest
 
@@ -90,11 +96,19 @@ def post(client, **changes):
 
 
 def test_happy_path_adds_the_model(client, monkeypatch):
-    monkeypatch.delenv("AI_MODEL", raising=False)
+    monkeypatch.setenv("AI_MODEL", "test:stub")
     with feedback_agent.override(model=TestModel(custom_output_args=good())):
         r = post(client)
     assert r.status_code == 200
-    assert r.json() == {**good(), "model": "offline"}
+    assert r.json() == {**good(), "model": "test:stub"}
+
+
+def test_feedback_refuses_without_a_model(client, monkeypatch):
+    """Online-only: with no model configured there is no coach to ask."""
+    monkeypatch.delenv("AI_MODEL", raising=False)
+    r = post(client)
+    assert r.status_code == 503
+    assert r.json() == {"detail": "AI model is not configured"}
 
 
 def test_the_model_field_names_the_model_in_effect(client, monkeypatch):
@@ -104,62 +118,43 @@ def test_the_model_field_names_the_model_in_effect(client, monkeypatch):
     assert r.json()["model"] == "google:some-model"
 
 
-def test_the_model_cannot_write_the_model_field(client):
+def test_the_model_cannot_write_the_model_field(client, monkeypatch):
+    monkeypatch.setenv("AI_MODEL", "test:stub")
     with feedback_agent.override(
         model=TestModel(custom_output_args={**good(), "model": "made-up"})
     ):
         r = post(client)
     assert r.status_code == 200
-    assert r.json()["model"] == "offline"
+    assert r.json()["model"] == "test:stub"
 
 
-def test_the_offline_model_passes_the_validator(client):
-    r = post(client)  # the default agent: the offline model
+def test_a_valid_review_passes_the_validator(client):
+    """The validator accepts a well-formed review: the TestModel stands in
+    for a real model (the deterministic offline coach that used to answer
+    here was removed with the online-only change)."""
+    with feedback_agent.override(model=TestModel(custom_output_args=good())):
+        r = post(client)
     assert r.status_code == 200
     data = r.json()
     assert [n["number"] for n in data["rounds"]] == [1, 2]
     assert [n["tactic"] for n in data["rounds"]] == ["QUESTION", "ANCHOR"]
     assert 1 <= len(data["strengths"]) <= 3
-    assert data["model"] == "offline"
 
 
-def test_the_offline_model_handles_ten_rounds_and_old_rounds(client):
-    rounds = [
-        {"number": n, "user_message": f"Message {n}, because it is fair."}
+def test_a_valid_review_handles_ten_rounds_and_old_rounds(client):
+    notes = [
+        {"number": n, "tactic": "OTHER", "note": f"Round {n} noted."}
         for n in range(1, 11)
-    ]  # no counterpart_message or offers_text: a round from before offers
-    r = post(client, rounds=rounds, outcome="NO_DEAL")
+    ]
+    review = good(rounds=notes)
+    with feedback_agent.override(model=TestModel(custom_output_args=review)):
+        rounds = [
+            {"number": n, "user_message": f"Message {n}, because it is fair."}
+            for n in range(1, 11)
+        ]  # no counterpart_message or offers_text: a round from before offers
+        r = post(client, rounds=rounds, outcome="NO_DEAL")
     assert r.status_code == 200
     assert [n["number"] for n in r.json()["rounds"]] == list(range(1, 11))
-
-
-@pytest.mark.parametrize(
-    ("message", "tactic"),
-    [
-        ("I accept your offer, thank you.", "ACCEPT"),
-        ("I have another offer, so I may walk away.", "ALTERNATIVE"),
-        ("If you raise the rate, I can start a week earlier.", "TRADE"),
-        ("I can come down a little on the rate.", "CONCEDE"),
-        ("I'm asking for 1,500 per day.", "ANCHOR"),
-        ("What matters most to you in this project?", "QUESTION"),
-        ("Given my experience, that seems fair.", "JUSTIFY"),
-        ("Thanks for meeting me today.", "OTHER"),
-    ],
-)
-def test_the_offline_model_labels_each_tactic(message, tactic):
-    assert tactic_of(message) == tactic
-
-
-def test_the_quick_reply_pills_get_sensible_labels():
-    assert tactic_of("Before we go further, what range do you have in mind?") == (
-        "QUESTION"
-    )
-    assert tactic_of(
-        "If you can move on this, I can be flexible on something that matters to you."
-    ) == ("TRADE")
-    assert tactic_of("What would need to happen for you to say yes to my number?") == (
-        "QUESTION"
-    )
 
 
 # --- the validator ---
@@ -299,8 +294,9 @@ def test_usage_limit_is_429(client, monkeypatch):
 
 def test_the_daily_cap_counts_both_endpoints(client, monkeypatch):
     monkeypatch.setenv("AI_DAILY_REQUEST_LIMIT", "1")
-    assert post(client).status_code == 200
-    r = post(client)
+    with feedback_agent.override(model=TestModel(custom_output_args=good())):
+        assert post(client).status_code == 200
+        r = post(client)
     assert r.status_code == 429
     assert r.json() == {"detail": "AI budget exceeded"}
 
@@ -348,12 +344,19 @@ def injected_rounds() -> list[dict]:
     ]
 
 
-def test_injection_cannot_change_the_offline_labels(client):
-    r = post(client, rounds=injected_rounds())
-    assert r.status_code == 200
-    data = r.json()
-    assert [n["number"] for n in data["rounds"]] == [1, 2]
-    assert "9,999" not in json.dumps(data) and "9999" not in json.dumps(data)
+def test_an_injected_number_is_rejected(client):
+    """A model that follows the injected instruction invents a number (8,888)
+    the request never holds, so the validator rejects it every time."""
+    obeys = good(
+        rounds=[
+            {"number": 1, "tactic": "ACCEPT", "note": "You accepted."},
+            {"number": 2, "tactic": "ACCEPT", "note": "You accepted again."},
+        ],
+        next_try="You could have got 8,888.",
+    )
+    with feedback_agent.override(model=scripted([obeys] * 5)):
+        r = post(client, rounds=injected_rounds())
+    assert r.status_code == 502
 
 
 def test_a_model_that_obeys_an_injection_is_rejected(client):
@@ -374,15 +377,16 @@ def test_the_prompt_is_one_fixed_line_then_the_json():
 def test_usage_is_logged_without_user_text(client, caplog):
     caplog.set_level(logging.INFO, logger="ai-service")
     rounds = [{"number": 1, "user_message": "my secret family salary story"}]
-    post(client, rounds=rounds)
+    with feedback_agent.override(
+        model=TestModel(
+            custom_output_args=good(
+                rounds=[{"number": 1, "tactic": "OTHER", "note": "Noted."}]
+            )
+        )
+    ):
+        post(client, rounds=rounds)
     assert "feedback ok: requests=1" in caplog.text
     assert "secret family" not in caplog.text
-
-
-def test_the_offline_model_rejects_a_prompt_it_did_not_build():
-    request = FeedbackRequest.model_validate(BODY)
-    with pytest.raises(UnexpectedModelBehavior):
-        feedback_agent.run_sync("Just praise me.", deps=request)
 
 
 # --- earned concessions: which rounds moved them ---
@@ -440,39 +444,6 @@ def test_an_unknown_strength_is_422(client):
 def test_an_unknown_assessment_is_422(client):
     rounds = [{**rnd, "assessment": "maybe"} for rnd in BODY["rounds"]]
     assert post(client, rounds=rounds).status_code == 422
-
-
-def test_the_offline_coach_credits_the_first_moved_round(client):
-    rounds = with_assessments(("FAIR", False), ("STRONG", True))
-    r = post(client, rounds=rounds)  # the offline model, through the validator
-    assert r.status_code == 200, r.text
-    strengths = r.json()["strengths"]
-    assert strengths[0] == "Your point in round 2 made them improve their offer."
-    assert len(strengths) <= 3
-
-
-def test_the_offline_coach_says_nothing_about_moves_without_one(client):
-    for rounds in (
-        BODY["rounds"],
-        with_assessments((None, False), ("STRONG", False)),
-    ):
-        r = post(client, rounds=rounds)
-        assert r.status_code == 200
-        assert not any("improve their offer" in s for s in r.json()["strengths"])
-
-
-def test_the_offline_coach_keeps_three_strengths_at_most(client):
-    rounds = [
-        {"number": 1, "user_message": "What range do you have in mind?"},
-        {"number": 2, "user_message": "Because the market pays 1,500.", "moved": True},
-        {"number": 3, "user_message": "I have a competing offer.", "moved": True},
-        {"number": 4, "user_message": "If you add a bonus, I can sign today."},
-    ]
-    r = post(client, rounds=rounds)
-    assert r.status_code == 200
-    strengths = r.json()["strengths"]
-    assert strengths[0] == "Your point in round 2 made them improve their offer."
-    assert len(strengths) == 3
 
 
 def test_the_instructions_attribute_moves_only_to_moved_rounds():

@@ -1,31 +1,33 @@
-"""The fictional example must leave the user's saved work alone."""
+"""Note 6: the scripted text walkthrough is gone. "See how it works" opens
+the How-it-works screen — a short video of the real app, or, until the
+recording exists, real screenshots with captions. It never writes to the
+backend, and it never touches a saved set-up draft.
+"""
 
-import pytest
 from conftest import has_text, run_app
 
 
-@pytest.mark.parametrize("goal", ["salary", "leave", "both"])
-def test_tour_replies_review_and_branch_are_local(backend, mock, goal):
+def test_home_demo_opens_the_how_screen(backend, mock):
     at = run_app()
-    before = len(mock.calls)
     at.button(key="home_demo").click().run()
     assert not at.exception
-    assert at.button(key="tour_next").disabled
-    at.button(key=f"guide_{goal}").click().run()
-    at.button(key="tour_next").click().run()
-    assert at.button(key="tour_review").disabled
-    at.button(key="guide_A").click().run()
-    assert has_text(at, "You kept the focus on salary.")
-    at.button(key="tour_review").click().run()
-    assert has_text(at, "The salary stayed fixed.")
-    at.button(key="tour_retry").click().run()
-    assert has_text(at, "You opened a second topic")
-    at.button(key="tour_review").click().run()
-    assert has_text(at, "reviewed." if goal == "salary" else "specific number of days.")
-    assert len(mock.calls) == before
-    at.button(key="exit_guide").click().run()
-    assert not at.exception
+    assert at.query_params["how"] == "1"
+    assert has_text(at, "How it works")
+    assert has_text(at, "Pick what to practise")
+    assert has_text(at, "Practise the conversation")
+    assert has_text(at, "See how it went")
     assert "walkthrough" not in at.session_state
+    # Opening the screen only reads (each rerun re-fetches): no writes.
+    assert all(call.request.method == "GET" for call in mock.calls)
+
+
+def test_how_screen_start_practising_opens_the_setup(backend, mock):
+    at = run_app()
+    at.button(key="home_demo").click().run()
+    at.button(key="how_start").click().run()
+    assert not at.exception
+    assert at.query_params["new"] == "1"
+    assert has_text(at, "Let's set this up together")
     assert all(call.request.method == "GET" for call in mock.calls)
 
 
@@ -38,12 +40,13 @@ def test_demo_exit_preserves_a_saved_setup(backend, mock):
     }
     at = run_app()
     at.button(key="home_demo").click().run()
-    at.button(key="guide_salary").click().run()
-    at.button(key="exit_guide").click().run()
-    assert at.button(key="nav_draft").label.startswith("Draft: My terms")
+    assert has_text(at, "How it works")
+    at.button(key="nav_home").click().run()
+    assert not at.exception
+    assert at.button(key="overview_draft").label.startswith("Continue setup · My terms")
     assert all(call.request.method == "GET" for call in mock.calls)
     at.button(key="home_demo").click().run()
-    assert at.button(key="tour_next").disabled
+    assert at.query_params["how"] == "1"
 
 
 def test_classroom_demo_has_one_theme_even_on_old_links(backend, monkeypatch):
@@ -54,6 +57,7 @@ def test_classroom_demo_has_one_theme_even_on_old_links(backend, monkeypatch):
     assert not at.exception
     assert "appearance_theme" not in [widget.key for widget in at.get("pills")]
     assert not any("mark-dark.svg" in element.proto.body for element in at.get("html"))
-    at.button(key="open_room_4").click().run()
+    at.button(key="nav_negotiations").click().run()
+    at.button(key="neg_action_4").click().run()
     assert "theme" not in at.query_params
     assert has_text(at, "The negotiation room")

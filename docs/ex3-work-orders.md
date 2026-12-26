@@ -254,7 +254,7 @@ Lecture 10 first and follow it.
   --preview-features audit-command per service.
 - scripts/clean-checkout.sh (executable): clones the current commit into a
   temp folder with no .env and runs the stack there as its own project,
-  never the default one. compose.yaml says `name: socratic-mind`, so a plain
+  never the default one. compose.yaml says `name: agora-mind`, so a plain
   `docker compose up` in the clone would join my real project and its
   backend-data volume, and `down -v` would delete my data. So every compose
   command in the script uses `-p agora-clean`, plus a temporary override
@@ -321,7 +321,7 @@ ${AI_MODEL:-}, AI_DAILY_REQUEST_LIMIT optional). Backend gets
 AI_SERVICE_URL: http://ai-service:8001 and depends_on ai-service:
 service_healthy. All three services get cap_drop: [ALL] and security_opt:
 ["no-new-privileges:true"]; published ports stay on 127.0.0.1. Keep
-`name: socratic-mind`. compose.e2e.yaml inherits env_file: .env, so it
+`name: agora-mind`. compose.e2e.yaml inherits env_file: .env, so it
 sets `environment: AI_MODEL: ""` on ai-service (environment wins over
 env_file): the e2e stack stays offline even when my .env holds a real model.
 .env.example gets every setting with placeholders only. In ci.yml's compose

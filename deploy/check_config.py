@@ -62,7 +62,7 @@ if __name__ == "__main__":
         (data,) = stack["backend"]["volumes"]
         assert (data["source"], data["target"]) == ("demo-data", "/app/data")
         assert not any(s.get("env_file") for s in stack.values())
-        assert stack["ai-service"]["environment"]["AI_MODEL"] == "offline"
+        assert stack["ai-service"]["environment"]["AI_MODEL"] == ""
         assert stack["ai-service"]["environment"]["AI_DAILY_REQUEST_LIMIT"] == "500"
         for app in ("frontend", "backend"):
             assert stack[app]["environment"]["POSTHOG_API_KEY"] == key

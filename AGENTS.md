@@ -1,8 +1,8 @@
 # Agora Mind
 
 Course project (EASS): negotiation training with a FastAPI backend and a
-Streamlit frontend. The earlier Socratic critical-thinking app is preserved at
-the `socratic-final` tag. EX3 adds a third service, `ai-service/` (FastAPI +
+Streamlit frontend. The earlier critical-thinking app is preserved at
+the `agora-final` tag. EX3 adds a third service, `ai-service/` (FastAPI +
 Pydantic AI): it writes the counterpart's words and the coach feedback, and the
 backend keeps every rule and all the data.
 
@@ -16,7 +16,7 @@ backend keeps every rule and all the data.
 - Test data never reaches real data. Anything that creates, edits or deletes
   records to verify a change (the browser test, screenshots, manual checks)
   runs against the e2e stack: `docker compose -p agora-e2e -f compose.yaml
-  -f compose.e2e.yaml up --build -d --wait` (backend 8100, frontend 8601, a
+  -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait` (backend 8100, frontend 8601, a
   `tmpfs` database), and ends with `docker compose -p agora-e2e down -v`.
   Nothing writes to the default project's `backend-data` volume. A run still
   deletes what it created. The only exception is a cleanup the prompt asks
@@ -47,15 +47,17 @@ backend keeps every rule and all the data.
 | AI service | `ai-service/` | `uv run fastapi dev --port 8001` |
 | AI service tests | `ai-service/` | `uv run pytest` |
 | Evals | `ai-service/` | `uv run python -m evals.run_evals reply` (or `feedback`) |
-| E2E stack up | repo root | `docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait` |
+| E2E stack up | repo root | `docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait` |
 | Browser test | `frontend/` | `uv run pytest e2e --base-url http://localhost:8601` (refuses any other port) |
 | E2E stack down | repo root | `docker compose -p agora-e2e down -v` |
 | Lint | each service | `uv run ruff check . && uv run ruff format --check .` |
 
 The backend listens on http://localhost:8000 (docs at `/docs`), the frontend on
 http://localhost:8501, the AI service on http://localhost:8001 when run on its
-own (in Compose it publishes no port). The default Compose project keeps its legacy name
-`socratic-mind` so existing installations continue to use their saved data.
+own (in Compose it publishes no port). The default Compose project is named
+`agora-mind` (renamed from `socratic-mind` in Dec 2026; an existing
+installation's old `socratic-mind_backend-data` volume is not picked up
+automatically — see the README for the one-time copy).
 
 ## Backend contract
 
@@ -69,7 +71,7 @@ target for `docs/earned-concessions-work-orders.md`.
 
 | Method | Path | Success | Other answers |
 |---|---|---|---|
-| GET | `/health` | 200 `{"status":"ok"}` | |
+| GET | `/health` | 200 `{"status":"ok","ai_service":{"available":bool,"model":str\|null,"reason":...}}` | |
 | POST | `/scenarios` | 201, the scenario | 422 |
 | GET | `/scenarios?offset=&limit=` | 200, list newest first (id descending) | 422 |
 | GET | `/scenarios/{id}` | 200 | 404 |
@@ -84,8 +86,8 @@ target for `docs/earned-concessions-work-orders.md`.
 | POST | `/scenarios/{id}/attempts` | 201, the attempt, status `ACTIVE` | 404 |
 | GET | `/attempts?scenario_id=&offset=&limit=` | 200, list ordered by id | 422 |
 | GET | `/attempts/{id}` | 200 | 404 |
-| POST | `/attempts/{id}/rounds` | 201, the round with the counterpart's reply and offer | 404, 409, 422, 502, 503 |
-| POST | `/attempts/{id}/fork` | 201, the new attempt | 404, 422, 502, 503 |
+| POST | `/attempts/{id}/rounds` | 201, the round with the counterpart's reply and offer (an AI 502 falls back to a safe reply, see "Calling the AI service") | 404, 409, 422, 503 |
+| POST | `/attempts/{id}/fork` | 201, the new attempt (an AI 502 falls back to a safe reply, see "Calling the AI service") | 404, 422, 503 |
 | POST | `/attempts/{id}/close` | 200, the attempt | 404, 409, 422 |
 | GET | `/attempts/{id}/outcome` | 200, list of outcome rows | 404, 409 while `ACTIVE` |
 | POST | `/attempts/{id}/feedback` | 201, the feedback (replaces an earlier one) | 404, 409, 502, 503 |
@@ -118,7 +120,7 @@ by `position`).
   (`JOB_TERMS`, `PURCHASE`, `FREELANCE`, `OTHER`), `kind_label` (1 to 30 after
   stripping, required when `kind` is `OTHER`; must be empty, the default `""`,
   for any other kind), `counterpart` (1 to 80), `context`
-  (0 to 2000, default `""`), `difficulty` (`EASY`, `MEDIUM`, `HARD`, default
+  (0 to 1000, default `""`), `difficulty` (`EASY`, `MEDIUM`, `HARD`, default
   `MEDIUM`), `items` (1 to 6, names unique ignoring case), `meeting_at`
   (ISO date-time, optional, default `null`; no zone = UTC, any zone is
   converted; returned in UTC with `Z`), `counterpart_role` (0 to 80, default
@@ -192,40 +194,47 @@ never recomputes it.
 
 **Attempt** as returned: `id`, `scenario_id`, `status` (`ACTIVE`, `DEAL`,
 `NO_DEAL`), `parent_attempt_id`, `forked_at_round`, `created_at`, `closed_at`,
-`rounds` (ordered by number), `rounds_used`, `max_rounds` (always 10).
+`rounds` (ordered by number), `rounds_used`, `max_rounds` (from the scenario's
+difficulty: EASY 3, MEDIUM 5, HARD 10; `MAX_ROUNDS = 10` is only the absolute
+cap).
 
 **Round** as returned: `id`, `attempt_id`, `number` (1..10), `user_message`,
 `counterpart_message`, `counterpart_offer` (a list of
 `{item_id, value, above_floor}`, one per item, ordered by item `position`),
 `reply_source` (`"ai"` or `"scripted"`: who wrote `counterpart_message`;
-`"scripted"` only when `AI_SERVICE_URL` is empty, and on older rounds),
+`"scripted"` only on older rounds (new rounds are always `"ai"`)),
 `assessment`, `argument_strength`, `argument_moved` (see the vocabulary
 below), `created_at`.
 
-- Create body: exactly `user_message` (1 to 2000). The server sets `number` to
+- Create body: exactly `user_message` (1 to 500). The server sets `number` to
   the existing rounds + 1, and in the same transaction stores the counterpart's
   reply, its offer for every item and `reply_source`.
 - The offers come from `counterpart_offer` in `backend/app/counterpart.py`:
   `scripted_offer` evaluated at step 1 + steps, where steps is the number of
-  rounds of this attempt that climbed, this one included. A round climbs
+  ladder steps the attempt has earned, this round included. A round climbs
   when `argument_moved` is true or `assessment` is `"unavailable"`. Round 1
-  never climbs. So for each item, round 1 offers `start_value`, and each
-  climbing round moves one equal step toward the hidden limit, which it
-  reaches after 3 (`EASY`), 5 (`MEDIUM`) or 7 (`HARD`) climbing rounds and
-  then stays there. A round that does not climb repeats the previous round's
-  offers. With `AI_SERVICE_URL` empty every round from 2 on climbs, which is
-  exactly the old schedule. Offers are on the unit's step grid (10 for
-  `CURRENCY`, 0.5 for `DAYS`, `HOURS`, `PERCENT`, 1 for `COUNT` and `CUSTOM`), rounded
-  toward the start, never past the limit, never worse than the round before.
+  never climbs. A climbing round earns ladder steps by its strength
+  (`STEPS_EARNED`): `STRONG` 2, `FAIR` 1, `WEAK` 0; an unassessed round
+  earns 1 (the legacy climb). So for each item, round 1 offers
+  `start_value`, and each climbing round moves toward the hidden limit by
+  one or two uneven steps — `step_weights` gives each item its own ladder
+  of weights between 0.85 and 1.15, normalised to the step count — which
+  the offer reaches after 3 (`EASY`), 5 (`MEDIUM`) or 7 (`HARD`) steps and
+  then stays there; `STRONG` rounds get there sooner. A `STRONG` argument
+  always moves them on `EASY` and `MEDIUM`, and usually on `HARD`. A round
+  that does not climb repeats the previous round's offers. Offers are on
+  the unit's step grid (10 for `CURRENCY`, 0.5 for `DAYS`, `HOURS`,
+  `PERCENT`, 1 for `COUNT` and `CUSTOM`), rounded toward the start, never
+  past the limit, never worse than the round before.
 - The vocabulary:
 
   | Term | Values | Meaning |
   |---|---|---|
-  | `assessment` (stored per round) | `none`, `skipped`, `unavailable`, `invalid`, `assessed` | `none`: round 1. `skipped`: every offer was already at its limit, so `/assess` was not called. `unavailable`: no call was made because `AI_SERVICE_URL` is empty, or because the previous round has no saved offers (an older database). With `AI_SERVICE_URL` set, an `/assess` with no usable answer (refused, DNS, any timeout, any status other than 502, or a body that breaks the contract) is never stored: the round is a 503 and nothing is written. `invalid`: the AI service answered 502, meaning the model's rating failed its validator even after the retries. `assessed`: a valid rating came back. |
+  | `assessment` (stored per round) | `none`, `skipped`, `unavailable`, `invalid`, `assessed` | `none`: round 1. `skipped`: every offer was already at its limit, so `/assess` was not called. `unavailable`: no call was made because the previous round has no saved offers (an older database). An `/assess` with no usable answer (refused, DNS, any timeout, any status other than 502, or a body that breaks the contract) is never stored: the round is a 503 and nothing is written. `invalid`: only on rounds saved before the December 2026 redo — an `/assess` that answered 502 used to be stored as `invalid`; since then a 502 is stored as `assessed` with `WEAK` (see "Calling the AI service"). `assessed`: a valid rating came back, or a 502 fell back to `WEAK`. |
   | `argument_strength` (stored) | `STRONG`, `FAIR`, `WEAK`, null | The rating; null unless `assessment` is `assessed`. |
   | `argument_moved` (stored) | bool | The rating and the roll moved the counterpart this round. |
   | climbed (derived) | bool | `argument_moved` is true, or `assessment` is `unavailable`. |
-  | `reaction` (sent to `/reply`) | `MOVED`, `HEARD`, `HELD`, `NONE` | `MOVED`: moved. `HEARD`: assessed `STRONG` or `FAIR` but not moved. `HELD`: assessed `WEAK`. `NONE`: anything else (round 1, skipped, unavailable, invalid). |
+  | `reaction` (sent to `/reply`) | `MOVED`, `HEARD`, `HELD`, `NONE` | `MOVED`: moved. `HEARD`: assessed `STRONG` or `FAIR` but not moved. `HELD`: assessed `WEAK`. `NONE`: anything else (round 1, skipped, unavailable, or a legacy `invalid` row). |
 
 - Whether an argument moves the counterpart: from round 2, the backend calls
   the AI service's `POST /assess`, which rates the user's message `STRONG`,
@@ -234,7 +243,7 @@ below), `created_at`.
 
   | Strength | `EASY` | `MEDIUM` | `HARD` |
   |---|---|---|---|
-  | `STRONG` | 1.0 | 0.7 | 0.35 |
+  | `STRONG` | 1.0 | 1.0 | 0.8 |
   | `FAIR` | 0.5 | 0.2 | 0.0 |
   | `WEAK` | 0 | 0 | 0 |
 
@@ -242,16 +251,18 @@ below), `created_at`.
   of `sha256("<scenario_id>|<round_number>|<normalized message>")` read as a
   big-endian integer and divided by 2**64, where normalized means casefold,
   "’" turned into "'", and runs of whitespace collapsed to one space,
-  stripped (the same as `normalized` in `ai-service/app/offline.py`). So the
+  stripped (the same as `normalized` in `ai-service/app/rules.py`). So the
   same words in the same round of the same scenario always get the same
-  reaction. No `/assess` call on round 1 (`none`), when every item's offer at
+  reaction. Strength changes only the chance of moving, never the size of the
+  move: a round that moves earns exactly one step. No `/assess` call on round 1 (`none`), when every item's offer at
   the current step (1 + the earlier rounds' climbs) is already its hidden
-  limit (`skipped`, checked before the next two), when `AI_SERVICE_URL` is
-  empty (`unavailable`), or when the previous round has no saved offers (an
+  limit (`skipped`, checked before the next two), or when the previous round has no saved offers (an
   older database: there is no `offers_on_table` to send; `unavailable`).
-- The words come from the AI service's `POST /reply` (see "Calling the AI
-  service" below); `scripted_message` writes them only when `AI_SERVICE_URL`
-  is empty. A failed AI call is a 503 or a 502 and writes nothing. Either
+- The words come only from the AI service's `POST /reply` (see "Calling the AI
+  service" below). Without the AI service a round or a fork is a 503 and
+  nothing is written. A failed AI call is a 503, or a 502 that falls back to
+  a safe in-character reply (see "Calling the AI service"), and either way
+  writes the round. Either
   way, when
   every offer is final the reply ends with "This is as far as I can go."
   Replies are 1–2 English sentences and never say "limit", "hidden", "maximum"
@@ -269,9 +280,10 @@ the parent's number of rounds (422 otherwise, `loc == ["body", "from_round"]`).
 The new attempt is `ACTIVE`, on the same scenario, with `parent_attempt_id` and
 `forked_at_round` set. It copies rounds 1..`from_round`-1 with both messages and
 their offers, then adds round `from_round` with the new message, a fresh reply
-(AI, or scripted when `AI_SERVICE_URL` is empty, as for a round) and an offer
-computed as for a round. A failed AI call is a 503 or a 502, as for a round,
-and creates nothing: no attempt, no rounds. Each
+(from the AI service, as for a round) and an offer
+computed as for a round. A failed AI call is a 503, or a 502 that falls back
+to a safe in-character reply as for a round, and creates nothing on a 503.
+Each
 copied round keeps its `reply_source`, `assessment`, `argument_strength` and
 `argument_moved`, so the new round's steps count the copied rounds' climbs;
 the new round gets its own and is assessed like any other. The parent may be
@@ -287,7 +299,7 @@ including `agreed` (even `[]`), is a 422 (`loc == ["body", "agreed"]`).
 - Defensive guard: every accepted value must lie between `start_value` and the
   hidden limit, both included (409 with exactly
   `"The counterpart would not agree to these terms."`, which never depends on
-  the limit). The scripted counterpart never triggers it.
+  the limit). The offer ladder never triggers it.
 - Order of checks: body (422), then already closed (409), then no offer (409),
   then the limits (409).
 
@@ -327,14 +339,17 @@ order), `strengths` (1–3 strings), `missed` (0–3 strings), `next_try`, `mode
 
 **Calling the AI service** (rounds, forks, feedback)
 
-- Backend env `AI_SERVICE_URL`, default empty: no AI calls, scripted replies
-  only, `assessment` `"unavailable"` and the old schedule (so tests and local
-  development never need a local ai-service), and feedback answers 503.
+- Backend env `AI_SERVICE_URL`, default empty: no AI calls — a round, a fork
+  or feedback answers 503 at once (online-only; tests use a fake AI client,
+  never a live model).
   Compose, the e2e stack and the demo always set it (`http://ai-service:8001`);
   `.env.example` shows `http://localhost:8001` for a run without Docker.
 - No negotiation without the AI service (Lecture 9: a failed AI call is a
-  clear error, not a fallback answer). When `AI_SERVICE_URL` is set, `POST
-  /attempts/{id}/rounds` and `/fork` need it, and a failure writes nothing
+  clear error, not a fallback answer) — except that since the December 2026
+  redo a 502 from the AI service no longer fails the round: the backend falls
+  back instead of failing (see below). When `AI_SERVICE_URL` is set, `POST
+  /attempts/{id}/rounds` and `/fork` need it, and a failure other than a 502
+  writes nothing
   (no round, no offers, no fork). Close, reads, the outcome, scenarios and
   every other endpoint never need it.
 - `POST /attempts/{id}/rounds` and `/fork`: the backend plans the round (the
@@ -351,13 +366,18 @@ order), `strengths` (1–3 strings), `missed` (0–3 strings), `next_try`, `mode
   checks again that the attempt exists and is still `ACTIVE` (the existing
   404 and 409 sentences), since it may have been closed or deleted during the
   call.
-- `/assess`: a 502 → `"invalid"`: not an outage (the model's rating failed
-  its validator, which a user's text can cause). The round does not climb, so
+- `/assess`: a 502 → the round is stored as `assessed` with `WEAK` (the
+  model's rating failed its validator, which a user's text can cause, so an
+  unratable message is `WEAK`, never `invalid`). The round does not climb, so
   a message crafted to break the assessor gains nothing, and it goes on to
   `/reply`. Refused, DNS, any timeout, any other status (429, 500, 503, 504,
   other 4xx) or a broken body → 503 `"AI service unavailable"`; `/reply` is
   not called.
-- `/reply`: a 502 → 502 `"AI service returned invalid output"`. Refused,
+- `/reply`: a 502 → the backend uses its safe fallback reply instead of
+  failing: the reaction opening (`MOVED`/`HEARD`/`HELD`, or nothing when the
+  offers are final) plus exactly the offers it computed, 1–2 sentences, no
+  invented numbers. The round is written with `reply_source` `"ai"`.
+  Refused,
   DNS, any timeout, any other status (429, 500, 503, 504, other 4xx) or a
   broken body → 503 `"AI service unavailable"`. The same detail strings as
   `/feedback`.
@@ -459,7 +479,8 @@ KB."). The backend stores it as sent and never reads it. `GET /draft` and
   - `"Scenario 5 not found"`, `"Attempt 3 not found"`
   - `"Scenario 5 has attempts and can no longer be edited"` (or `deleted`)
   - `"Attempt 3 is DEAL and takes no more rounds"`
-  - `"Attempt 3 already has 10 rounds; close it"`
+  - `"Attempt 3 already has 5 rounds; close it"` (the number is the
+    scenario's difficulty limit: 3, 5 or 10)
   - `"Attempt 3 is already closed"`
   - `"There is no offer on the table yet"`
   - `"The counterpart would not agree to these terms."`
@@ -478,18 +499,23 @@ KB."). The backend stores it as sent and never reads it. `GET /draft` and
   - `"Label 3 not found"`
   - `"A negotiation can have at most 10 arguments"`
 
-**Seed data (the examples).** The 3 examples (one per built-in kind) are added
-only on the first start: when the database has no scenarios and no
-`app_meta` row `examples_added`. That row is written on every first start,
-also when an existing database already has scenarios (then no examples are
-added). So an example that was deleted or renamed stays that way, even if
-every scenario is deleted. Examples have `is_example: true`; user scenarios
-`false`. Hidden limits come from `random.Random(42)`, one derived Random per
-example. The upgrade that adds `is_example` marks rows with the three seed
-titles once. Each example has a floor strictly between start and target for every item, and 2 or 3 arguments (one
-`LEAD`); "Annual salary review" has a `meeting_at`, "Buying a used car" a
-`counterpart_role` and two `counterpart_traits`. An example's arguments are
-added only together with it, so a restart never duplicates them.
+**Seed data (the examples).** The 10 examples are added only on the first
+start: when the database has no scenarios and no `app_meta` row
+`examples_added`. That row is written on every first start, also when an
+existing database already has scenarios (then no examples are added). A
+second marker, `examples_added_v2`, backfills only the 7 newer examples
+into a database that already has the original 3, so an example that was
+deleted or renamed stays that way, even if every scenario is deleted.
+Examples have `is_example: true`; user scenarios `false`. Hidden limits come
+from `random.Random(42)`, one derived Random per example, replayed in seed
+order so a fresh install and a backfilled one draw the same limits. The
+upgrade that adds `is_example` marks rows with the ten seed titles once.
+Each example has a floor strictly between start and target for every item,
+and 2 or 3 arguments (one `LEAD`); "Buying a used car" has a
+`counterpart_role` and two `counterpart_traits`. No example has a
+`meeting_at` (dates were removed from scenario creation). An example's
+arguments are added only together with it, so a restart never duplicates
+them.
 
 ## AI service contract
 
@@ -499,15 +525,16 @@ stores nothing. Ruff settings are the same as in `backend/pyproject.toml`.
 
 General
 
-- Models from `AI_MODEL`. Unset, empty or `"offline"`: deterministic offline
-  models (a `FunctionModel` per endpoint, no network, no key), used by the
-  default stack, the e2e stack, CI and the eval baseline. Any other value is a
+- Models from `AI_MODEL`. Unset, empty or `"offline"`: no model configured —
+  `/reply`, `/assess` and `/feedback` answer 503 `"AI model is not
+  configured"`, and `/health` reports `model_configured: false`. Any other
+  value is a
   Pydantic AI model name (for example `"google:<model>"`; not
   `"google-gla:"`, which Lecture 6 says pydantic-ai 2.x rejects with "Unknown
   model"); its key comes only from the git-ignored `.env`. Tests never call a
   real model (`models.ALLOW_MODEL_REQUESTS = False`).
 - `GET /health` → 200 `{"status": "ok", "model": "<AI_MODEL in effect, or
-  'offline'>"}`.
+  null>", "model_configured": bool}`.
 - Request bodies: `extra="forbid"`, `str_strip_whitespace`. They never hold
   the hidden limit, `gap_to_limit` or anything derived from them.
 - Numbers: a model writes numbers as digits. `numbers_in(text)` reads
@@ -571,7 +598,7 @@ General
   no free text and no numbers.
 - Meanings (also in the instructions): `STRONG` = a specific, relevant
   reason this counterpart would find hard to ignore and that is new in this
-  conversation (evidence such as market data or results; a credible
+  conversation (evidence such as market data or delivered results — fixing bugs outside one's responsibility, shipping modules that made the team more efficient or let it hire fewer people, doing more projects than peers, unpaid extra hours tied to a result; a credible
   alternative; a real trade that gives them something). `FAIR` = a relevant
   reason that is vague, generic or only partly new. `WEAK` = no reason:
   pressure, a bare number, a question, small talk, a threat without
@@ -607,8 +634,7 @@ General
   reasonable point against a firm counterpart; say so."
 - 200: `rounds`: one `{number, tactic, note (1–200)}` per request round, same
   numbers, same order; `strengths`: 1–3 strings (1–200); `missed`: 0–3
-  strings (1–200); `next_try`: 1–300; `model` (the `AI_MODEL` in effect, or
-  `"offline"`, added by the service, not written by the model). Every number
+  strings (1–200); `next_try`: 1–300; `model` (the `AI_MODEL` in effect, added by the service, not written by the model). Every number
   in the model's output appears in the request's text (every string field
   plus the round numbers) or is a whole number from 0 to 10 (counts like "2
   of your 3 arguments" or "all 4 rounds").
@@ -657,7 +683,7 @@ contract below is the target for the rebuild.
   `st.session_state["analytics_id"]` (from `api.new_analytics_id()`), passes
   it with `api.set_analytics_id(...)` at the top of every run, and calls
   `api.track_screen(name)` (`overview`, `setup`, `room`, `practice`,
-  `outcome`) only when the screen differs from
+  `outcome`, `negotiations`) only when the screen differs from
   `st.session_state["last_screen"]`. Off unless `POSTHOG_API_KEY` is set and
   not empty.
 - Use `httpx`, not `httpx2` and not `requests` (respx only intercepts
@@ -691,6 +717,15 @@ contract below is the target for the rebuild.
   come from the backend as they are.
 - Where the UI disables something the backend would refuse (the locked fields
   in Edit), the backend's 409 is still handled and shown in words.
+- When the backend's `/health` reports the AI service unavailable, the page
+  shows the AI-unavailable notice at the top of every screen ("Something
+  went wrong, so live practice is paused for now. Please try again later —
+  you can still look at your negotiations, past tries and saved feedback.")
+  and disables starting a try, sending a round, forking and asking for
+  feedback; reads, closing a try, scenarios and arguments, and existing
+  feedback stay available. Scenario creation stays available (plain data
+  entry): creating one while the model is down starts no try. The notice
+  contains no technical words (no "docker", no "compose").
 - Current Streamlit APIs only: `st.rerun()`, `width="stretch"`, `st.dialog`,
   `st.pills`, `st.popover`, `st.badge`, `st.query_params`, `st.context`. No
   `experimental_*`, no `use_container_width`.
@@ -702,9 +737,9 @@ Palette
 | Name | Hex | Used for |
 |---|---|---|
 | cream | `#F7F3EE` | page background |
-| surface | `#FFFDFB` | cards, sidebar |
+| surface | `#FFFDFB` | cards |
 | lavender | `#EDE8F5` | the steps panel, "Backup" pills, your chat bubbles |
-| lavender row | `#F4F0FA` | alternate rows, the open sidebar entry |
+| lavender row | `#F4F0FA` | alternate rows |
 | peach | `#F6E3D6` | the counterpart's monogram, the "Edit" pill |
 | line | `#E6DFEE` | 1px borders (not text) |
 | ink | `#2A2540` | text |
@@ -795,18 +830,22 @@ try's number: the scenario's attempts ordered by `id`, numbered 1, 2, 3…
 
 **Navigation and loading**
 
-The open screen lives in `st.query_params`, so a reload keeps it:
+The open screen lives in `st.query_params` while the session runs. A fresh
+launch always opens on the Overview: the first run of a new session clears
+the navigation params (only the theme survives), so a URL left over from a
+previous visit never resumes a room, a practice chat or an outcome:
 
 | Params | Screen |
 |---|---|
 | none | Overview |
 | `new=1` | New negotiation (the set-up chat) |
+| `negotiations=1` | My negotiations (the list) |
 | `scenario=<id>` | The room |
 | `scenario=<id>&view=tries` | All tries of a scenario (the tries tree) |
 | `attempt=<id>` | Practice chat while `ACTIVE`; Outcome once closed |
 | `attempt=<id>&view=chat` | A closed try's conversation, read-only |
 
-Spinner texts: "Loading your negotiations…" (sidebar, Overview, the set-up's
+Spinner texts: "Loading your negotiations…" (Overview, the set-up's
 labels), "Loading the room…" (room, tries), "Loading the conversation…"
 (practice chat), "Loading the outcome…" (outcome), "Checking…" (`POST
 /items/check`), "Saving…" (writes), "Sending…" (a message), "Writing your
@@ -839,89 +878,107 @@ Verdict words: `REACHED_TARGET` ":material/flag: Reached your target",
 `NO_DEAL` ":material/block: No deal". Floor words from `above_floor`: true
 "above your floor" (green), false "below your floor" (rust).
 
-**Sidebar** (every screen) — `GET /scenarios`, then
-`GET /scenarios/{id}/summary` for each scenario, and `GET /draft`.
+**Top navigation** (every screen) — Sketch 1 (Dec 2026).
 
-- Logo: a keyed container (key `logo`) with the Agora symbol, "Agora Mind"
-  (serif), and the tagline. A compact wordmark appears on narrow screens.
-- Nav buttons "Overview" (key `nav_overview`, clears the params) and "New
-  negotiation" (key `nav_new`, sets `new=1`).
-- Caption "Your negotiations". While a draft exists, first an entry (container
-  key `nav-draft`) with a button (key `nav_draft`) "Draft: <the draft's title,
-  or 'New negotiation' before it has one>" that opens the set-up and continues
-  the draft (no "Continue or start over" question). Then one entry per
-  scenario, newest first (the backend's order; container key
-  `nav-entry-<id>`): a button (key `nav_scenario_<id>`) with label `<title>`,
-  and under it a muted line "<date or 'no date'> · <ready_steps> of 4 ready",
-  plus a small gray "Example" badge for an example. Title and line start at the
-  same left edge, 2px apart. The open scenario's entry has the lavender-row
-  background (`type="primary"` on its button, styled).
-- Profile row: a popover (key `profile_menu`, `GET /profile`) shows the
-  avatar and display name. The display name saves on Enter or blur with
-  `PATCH /profile` and `{"display_name": …}` when it changes.
-- The "Avatar" picker (key `profile-tiles`) offers "Avatar 1" and "Avatar 2"
-  with keys `profile_pick_preset-1` and `profile_pick_preset-2`. The current
-  choice has a purple ring and "(selected)" in its accessible name.
-  Selecting a different avatar sends `PATCH /profile` with `{"avatar": …}`.
-  Avatar 1 is the visual fallback for older profile choices.
-- When analytics is on, the sidebar's last line is the caption "Anonymous
-  usage analytics: counts only, never what you type."
+- Top navigation (container key `top-nav`): the brand on the left — a button
+  (key `logo_button`) that goes home (the Overview) from every screen — and
+  three buttons: "Practise" (key `nav_practise`, clears the params, opens the
+  Overview), "My negotiations" (key `nav_negotiations`, sets
+  `negotiations=1`) and "How it works" (key `nav_how`, opens the How-it-works
+  screen, `how=1`). The current screen's button is underlined in gold.
+  Classical columns flank the page on desktop (CSS only, in `agora.css`);
+  they disappear on narrow screens, where the hero stacks.
+- There is no sidebar: the profile row (popover key `profile_menu`, `GET
+  /profile`; the display name saves on Enter or blur with `PATCH /profile`
+  and `{"display_name": …}` when it changes; the "Avatar" picker, key
+  `profile-tiles`, offers "Avatar 1" and "Avatar 2" with keys
+  `profile_pick_preset-1` and `profile_pick_preset-2`) and the appearance
+  toggle (dark/light, key `nav_theme`, kept from the earlier notes) live in
+  the top bar. When analytics is on, the caption "Anonymous usage analytics:
+  counts only, never what you type." is shown at the bottom of the page.
+  There are no scenario entries anywhere in the navigation, and no
+  "N of 4 ready" line anywhere in the UI.
+- The dark/light toggle is kept. Sketch 1's black hero panel stays black in
+  both themes; its headline and subline use colours the dark-mode transform
+  in `streamlit_app.py` (`DARK_COLORS`) does not remap, so the text can
+  never turn dark-on-dark (see the contrast note in "Design" below).
 
 **Avatars** (every chat message, through `st.chat_message(avatar=...)`):
 
 - coach: `/app/static/avatars/coach.png`;
 - you: the selected built-in portrait (`avatar-man.webp` or
-  `avatar-woman.webp` in `/app/static/avatars/`), also shown in the sidebar;
+  `avatar-woman.webp` in `/app/static/avatars/`), also shown in the top bar;
 - the counterpart: a peach circle with the counterpart's initials (an `api.py`
   SVG): the first letter of the first two words, leaving out a leading "the",
   "my", "a", "an", "our" or "your" ("the client" → "C", "Dana Levi" → "DL").
 
-**1) Overview** (no params) — the sidebar's data: the scenarios and their
-summaries (the argument and try counts come from the summary).
+**1) Overview** (no params) — the scenarios and their summaries (the argument
+and try counts come from the summary). No header card, no "Next up" card, no
+"Your progress" card, no "next conversation" card: the Overview is the hero,
+the practice choices, and the user's own negotiations.
 
-- Header card (key `overview-header`): today's date; "Good morning." (before
-  12:00), "Good afternoon." (12:00–17:59) or "Good evening."; then:
-  - if the next-up scenario has a future `meeting_at`: "Your <title> is in <N>
-    days." ("is today" / "is tomorrow" for 0 / 1 days), followed by "<k> steps
-    left to be ready." where k = 4 − `ready_steps` ("1 step left to be ready.";
-    k = 0: "You're ready.");
-  - otherwise: "Pick up where you left off."
-  - button "New negotiation" (primary, key `overview_new`, sets `new=1`).
-- "Next up" card (key `next-up`): among the user's own scenarios
-  (`is_example` false), or among the examples only when there are no others,
-  the one with the nearest `meeting_at` that is still in the future; if none
-  has one, the newest (highest id). This picks what to show by date only; it
-  never ranks tries.
-  - pill "Next up" (and "Example" for an example); `<title>`; "with <counterpart> · <date or 'no date'>";
-  - the first item as big serif numbers "<start> → <target>" (target in
-    purple), its name above them; the other items as one muted line
-    "<name> <start> → <target>" joined by " · ";
-  - a lavender panel (key `next-up-steps`): the ring "<ready_steps>/4 ready"
-    (HTML, `aria-label="<ready_steps> of 4 steps ready"`) and the 4 steps with
-    their marks, words and why lines;
-  - when `summary.best[0].value` is not null: "Your best result so far ·
-    <first item name>", a pill "<value> · above your floor" / "<value> · below
-    your floor" (from `best[0].above_floor`), and a bar with ticks for now,
-    floor and target and the best value as the dot (HTML, `aria-label="Now
-    <start>, your floor <floor>, target <target>, best <value>"`), with its
-    legend row under it ("▏Now … · ┆ Your floor … · ▏Target … · ● Best …");
-  - button "Practise now" (primary, key `practise_now_<id>`: `POST
-    /scenarios/{id}/attempts`, notice "New try started. Your first message
-    opens the conversation.", then opens it), drawn above the card's own
-    button.
-- Below, a 2-column grid of the other scenarios, newest first, one card each (key
-  `card-<id>`): kind pill (`kind_label` for `OTHER`) and, for an example, a
-  pill "Example" (`:material/school:`, gray); `<title>`; the first
-  item "<start> → <target>"; the date if it has one, otherwise "<ready_steps>
-  of 4 ready".
-- Every negotiation card (Next up and the grid) is clickable as a whole: one
-  button per card (key `open_room_<id>`, label "Open <title>", so that is its
-  accessible name) stretched over the card by CSS, keyboard-focusable with a
-  visible purple focus outline, its label visually hidden; it sets
-  `scenario=<id>`. There is no separate "Open the room" button. (The room has
-  no negotiation cards; its tries are already buttons.)
+- Sketch 1 hero (Dec 2026): a black panel (`#141210`, black in both themes)
+  with the headline "WHAT WOULD YOU TRADE FOR MORE?" in serif caps, the
+  subline "Rehearse the hard conversation here, before you have it for
+  real.", a gold "Start practising" button (key `overview_practise`, opens
+  the set-up) and a "See how it works" link (key `home_demo`, opens the
+  How-it-works screen). Athena (Pallas Athena, Vienna Parliament) stands on
+  the right: bundled at `frontend/static/images/athena-vienna.webp`, credited
+  in `frontend/CREDITS.md` (Jorge Royan, CC BY-SA 3.0). On mobile the columns
+  disappear and the hero stacks (Athena below the headline, cards full
+  width). There is no search box and no microphone anywhere in the UI.
+- If a draft set-up exists, a slim "Continue setup · <title>" button
+  (key `overview_draft`) sits under the hero.
+- "What do you want to practise?": the three example negotiations as marble
+  cards (key `practice-<example id>`, title in serif caps, one-line
+  description, a "Practise this" button — keys `practice_1/2/3`) plus a "+"
+  card (key `practice-custom`, button key `practice_custom`, caption
+  "Something else"). Picking an example pre-fills the set-up and shows its
+  review card; "+" opens the custom set-up chat.
+- "Your negotiations": the user's own scenarios only (`is_example` false),
+  3 per row, one card each (key `card-<id>`): kind pill (`kind_label` for
+  `OTHER`), `<title>`, the first item "<start> → <target>", the date if it
+  has one. The section is hidden when there are no own scenarios.
+- Every negotiation card is clickable as a whole: one button per card (key
+  `open_room_<id>`, label "Open <title>", so that is its accessible name)
+  stretched over the card by CSS, keyboard-focusable with a visible purple
+  focus outline, its label visually hidden; it sets `scenario=<id>`. There is
+  no separate "Open the room" button. (The room has no negotiation cards; its
+  tries are already buttons.)
 - Empty state (no scenarios): "No negotiations yet. Start with New
   negotiation." and the "New negotiation" button.
+
+**1b) My negotiations** (`negotiations=1`) — the list of all scenarios, from
+the overview payload plus each scenario's tries (`GET /attempts?scenario_id=`);
+no new backend endpoint. Title "My negotiations" and a "New negotiation"
+button (key `negotiations_new`, sets `new=1`). Tabs (pills, key
+`negotiations_tab`) with counts: "All N", "In progress N", "Not started N",
+"Finished N". One row per scenario (container key `neg-row-<id>`): the title,
+the counterpart (plus role when there is one) and an "Example" badge for an
+example; a status line — in progress: "Round R of N · Offer <first item's
+latest offer>, goal <first item's target>" (N is the scenario's difficulty
+limit: 3, 5 or 10); not started: "Not started ·
+Meeting on <day> <month>" or "Not started · No date yet"; finished:
+"Finished: deal · Agreed on <day> <month>" or "Finished: no deal · Closed on
+<day> <month>" — and one action button (key `neg_action_<id>`): "Continue"
+(opens the active try), "Start" (opens the room) or "See review" (opens the
+closed try's outcome). No search box.
+
+**1c) How it works** (`how=1`) — reachable from every screen through the
+top bar. Title "How it works", the intro "Three steps: pick what to
+practise, have the conversation, then see how it went.", then the video of
+real usage: `st.video` of `frontend/static/how-it-works.mp4` (a 34-second
+screen recording of a real practice session: pick the salary example,
+review it, create it, send two messages, accept the offer, see the
+outcome), recorded with Playwright + ffmpeg (see
+`verification/record_video.py`). When the video file is missing, an
+animated slideshow of real screenshots from
+`frontend/static/how-it-works/` (`how-pick.png`, `how-chat.png`,
+`how-review.png`) plays instead, with the caption "A video of the real app
+is coming soon — these are real screenshots of it in use". Below it, three
+step subsections ("Pick what to practise", "Practise the conversation",
+"See how it went" — the middle one states "Easy lasts 3 rounds, Medium 5,
+Hard 10") and a "Start practising" button (key `how_start`, sets `new=1`).
 
 **2) New negotiation** (`new=1`) — a set-up chat: `st.chat_message("assistant")`
 for the coach, `st.chat_message("user")` for the answers, `st.chat_input`
@@ -957,9 +1014,9 @@ the backend as the draft:
   `setup_resume`; the chat input is disabled). "Continue" goes on where it
   was, with its Undo history. "Start over" opens the discard confirmation.
   Confirming sends `DELETE /draft`, shows "Your draft was deleted.", and returns to Q1. A draft that isn't a set-up (no
-  `answers` or `log`) is treated as none. The sidebar's "Draft: …" entry
-  continues without asking. "Overview" drops the session's copy; the draft
-  stays.
+  `answers` or `log`) is treated as none. The Overview's "Continue setup ·
+  <title>" button continues without asking. "Overview" drops the session's
+  copy; the draft stays.
 - Creating deletes it (`DELETE /draft`, a 404 is fine).
 
 Every message has its avatar (see Avatars). Choice questions show `st.pills` (key
@@ -969,11 +1026,12 @@ the placeholder "Type your answer…". `GET /labels` is read once per run.
 
 | Step | Coach says | Answer |
 |---|---|---|
-| Q1 | "Let's set this up together. What are you negotiating? Give it a short name, like 'Raise talk' or 'Tutoring price'." | text → `title`. Over 40 characters: the coach asks "That's a bit long for a name. Keep it, or shorten it?" with pills "Keep it" / "Shorten it" (key `setup_confirm_title_1`). "Keep it" accepts it; "Shorten it" asks Q1 again. (The backend allows up to 120.) Under Q1 only: pills "Or practise one of these:" with the seed scenarios (see "Needs the backend" below). |
+| Q1 | "Let's set this up together. What are you negotiating? Give it a short name, like 'Raise talk' or 'Tutoring price'." | text → `title`. Over 40 characters: the coach asks "That's a bit long for a name. Keep it, or shorten it?" with pills "Keep it" / "Shorten it" (key `setup_confirm_title_1`). "Keep it" accepts it; "Shorten it" asks Q1 again. (The backend allows up to 120.) Under Q1, before any answer: the three example negotiations as buttons — "Ask for a raise", "Buy for a better price", "Quote a client" (keys `setup_example_<id>`, in kind order JOB_TERMS, PURCHASE, FREELANCE) — plus "+" (key `setup_example_other`, caption "Something else" under it,
+keeps the guided chat). Picking an example pre-fills the whole set-up with that example's values (title, kind, counterpart, context, items with numbers, difficulty, meeting date, and its arguments) and jumps to the review card (step "draft"): the user sees the format, changes what they want, then creates it. Creating from an example sends the example's `difficulty` and `context` with the create body and adds its arguments afterwards (`POST /scenarios/{id}/arguments` each, best effort). |
 | Q2 | "Who's on the other side?" | text → `counterpart` |
 | Q3 | "What kind of negotiation is it?" | pills Job terms / Purchase / Freelance, then each `kind_label` from `GET /labels`, then "Other…" → `kind` (an earlier label → `OTHER` with that `kind_label`) |
 | Q3b | "What would you call it?" (only after "Other…") | text → `kind_label`, with `kind` `OTHER` |
-| Q4 | "What exactly are you trying to agree on? For example a price, a salary, an hourly rate, days off." (item 2, 3: "What's the next thing you want to agree on?") | text → item `name`, or a suggestion pill (key `setup_item_name_<item n>`, the chat input stays open): Job terms "Salary", "Days off", "Remote days", "Bonus"; Purchase "Price", "Warranty months", "Delivery days"; Freelance "Hourly rate", "Project price", "Deadline days"; Other none. A name an earlier item already has (ignoring case) is left out. |
+| Q4 | "What exactly are you trying to agree on? For example a price, a salary, an hourly rate, days off." (item 2, 3: "What's the next thing you want to agree on?") | text → item `name`, or a suggestion pill (key `setup_item_name_<item n>`, the chat input stays open): Job terms "Salary", "Days off", "Remote days", "Bonus"; Purchase "Price", "Delivery days"; Freelance "Hourly rate", "Project price", "Deadline days"; Other none. A name an earlier item already has (ignoring case) is left out. |
 | Q5 | "What kind of number is it?" | pills "Money (a price, a salary)" / "Days" / "Hours" / "Percent" / "A count", then each `unit_label` from `GET /labels`, then "Other…" → `unit` (`CURRENCY`, `DAYS`, `HOURS`, `PERCENT`, `COUNT`; an earlier label → `CUSTOM` with that `unit_label`) |
 | Q5b | "What do you measure it in?" (only after "Other…") | text → item `unit_label`, with `unit` `CUSTOM` |
 | Q6 | "Is a higher number better for you?" | pills "Higher is better (like a salary)" → `MORE` / "Lower is better (like a price you pay)" → `LESS` |
@@ -1096,36 +1154,28 @@ closed try only.
     (`edit_kind_label_<id>`, sent only when changed), "Difficulty"
     (`edit_difficulty_<id>`) and the items, one row per item
     (`edit_item_<n>_<field>_<id>`: Name, Unit (with "Other" for `CUSTOM`),
-    Unit name (`unit_label`), More or less, Now, Your floor, Target). When `summary.tries` > 0 they are disabled
-    and captioned "Locked once you've practised".
+    Unit name (`unit_label`), More or less, Now, Your floor, Target).
   - Button "Save changes": `PATCH /scenarios/{id}` with only the fields that
     changed (`items` as the whole list if any item changed). Nothing changed:
     "Nothing to change yet." without a call. Success: notice "Saved
     “<title>”." 422: the field sentences, then "Fix the fields above and press
     Save changes again." 409: "This negotiation already has tries, so its kind,
     difficulty and items can't change. Start a new one instead."
-- "Practice level" (key `level-<id>`): pills Easy / Medium / Hard (key
-  `level_<id>`, the scenario's `difficulty` selected), and under them one line
-  each, in three columns: "Easy: they can give a lot, and give it fast." /
-  "Medium: they can give some, step by step." / "Hard: they can give little,
-  and make you work for it." Choosing one sends `PATCH /scenarios/{id}` with
-  exactly `{"difficulty": …}`; notice "Saved “<title>”." While
-  `summary.tries` is 0 only; afterwards the pills are replaced by the text
-  "<Level>: <its line>", the caption "Locked so your tries stay comparable.",
-  and a button "Practise at another level" (key `other_level_<id>`). It opens
-  the dialog `st.dialog("Practise at another level")` (open through a session
-  flag, closed by × through `on_dismiss`): pills "Level" with the two other
-  levels' names (key `copy_level_<id>`, nothing chosen), each level's
-  "<Level>: <its line>" as a caption under them, the caption "A copy with the
-  same numbers and arguments, and no tries yet.", and the button "Make the
-  copy" (primary, key `copy_submit_<id>`; with no level chosen it says "Pick a
-  level first." without a call): `POST /scenarios/{id}/copy` with exactly
-  `{"difficulty": …}`; notice "Created “<new title>”.", then the new
-  negotiation's room. A 409 on the pills says the locked-edit sentence from
-  `api.py`.
-- Steps card (key `room-steps`): the 4 steps with their marks, words and why
-  lines; the first not-done step carries a purple pill "Now"; then `st.progress` at
-  `ready_steps / 4` with the text "<ready_steps> of 4 ready".
+- Edit on a negotiation that already has tries never opens the Edit dialog:
+  the Edit button opens `st.dialog("Start a new negotiation from this one")`
+  instead (open through a session flag, closed by × through `on_dismiss`).
+  It explains that the original and its tries stay exactly as they are, and
+  its button "Start a new negotiation from this one" (key `edit_copy_<id>`,
+  primary) sends `POST /scenarios/{id}/copy` with exactly `{"difficulty":
+  <the scenario's own difficulty>}`; notice "Created “<new title>”.", then
+  the new negotiation's room with its Edit dialog open. The copy has the same
+  settings and talking points and no tries. Editing never mutates a scenario
+  with tries.
+- There is no "Practice level" card and no "Your preparation checklist" card
+  in the room, and no "The other side" panel: those were removed in Dec 2026
+  (the backend still computes `summary.steps` / `ready_steps`; only the UI
+  went). Difficulty stays a scenario property set at creation; it is not
+  presented as a changeable "practice level" in the room.
 - Two columns.
   - Left, "Your arguments" with the caption "They show up as quick replies while
     you practise." and a button "Add argument" (key `add_argument_<id>`) that
@@ -1152,9 +1202,6 @@ closed try only.
     <floor>, target <target>"`) on a soft gradient rail, with ticks for now,
     floor and target, no dot and no labels or legend (the numbers above it
     say it).
-    Then "The other side": a peach monogram (key `monogram-<id>`), the
-    counterpart, the role (if any) and one badge per trait, and the caption "The
-    AI counterpart plays them this way when it's online."
 - "Your tries": one chip-like button per try in creation order (key
   `try_chip_<attempt id>`, opens the try): "Try N · <first item agreed> · above
   your floor" / "… · below your floor" for a DEAL (from `/outcome`), "Try N ·
@@ -1218,9 +1265,7 @@ bottom. From top to bottom:
     "<item> <value>"; later rounds "<item> +<change>" / "<item> −<change>" or
     "<item>, no move". When `reply_source` is `"scripted"`, a muted caption
     under it: "The AI counterpart is offline, so this reply is scripted." A
-    round without `reply_source` shows no caption. (`"scripted"` now appears
-    only when `AI_SERVICE_URL` is empty, and on older rounds; the caption
-    stays for those.)
+    round without `reply_source` shows no caption. (`"scripted"` now appears only on older rounds; the caption stays for those.)
 - Under the conversation, one row of quick replies (container key
   `quick-replies`) that scrolls sideways and never wraps:
   - `st.pills("Your arguments:", …)` with the argument texts in the backend's
@@ -1237,16 +1282,17 @@ bottom. From top to bottom:
   | "Ask what would make it possible" | "What would need to happen for you to say yes to my number?" |
 
 - Right above the input, one slim bar (container key `on-the-table`, no
-  card): "Done talking?", buttons "Walk away" (key `walk_<attempt id>`,
-  `{"outcome": "NO_DEAL"}`, notice "You walked away.") and "Accept this
-  offer" (primary, key `accept_<attempt id>`, `{"outcome": "DEAL"}`, notice
-  "You accepted the offer."); then the Outcome opens. Before the first round
-  it says "Nothing on the table yet." and shows only "Walk away". A 409 shows
-  the backend's sentence plus its next step (from `api.py`).
+  card): "Done talking?", buttons "Accept this offer" (primary, key
+  `accept_<attempt id>`, `{"outcome": "DEAL"}`, notice "You accepted the
+  offer.") and — only once at least one round exists (`rounds_used >= 1`) —
+  "Walk away" (key `walk_<attempt id>`, `{"outcome": "NO_DEAL"}`, notice
+  "You walked away."); then the Outcome opens. Before the first round it
+  says "Nothing on the table yet." and shows no Walk away button. A 409
+  shows the backend's sentence plus its next step (from `api.py`).
 - `st.chat_input` "Your reply to <counterpart>…" (key `reply_<attempt id>`):
   `POST /attempts/{id}/rounds` with exactly `{"user_message": …}`.
 - When `rounds_used` equals `max_rounds`, the input and the quick replies are
-  replaced by "That's 10 rounds. Accept the offer or walk away."
+  replaced by "That's <max_rounds> rounds. Accept the offer or walk away."
 - Before the first message of a try made by "Create and start practising",
   the coach's tip (see the set-up) is the first message.
 
@@ -1356,7 +1402,7 @@ closed try in the tree, and `GET /attempts/{id}/feedback` (404: none yet).
   be used, so the new try was not created. Send it again." A read timeout on
   a round or a fork keeps the "may have been saved" sentence above.
 - 404 on the open scenario or try: "That negotiation no longer exists. Pick
-  another one from the sidebar." or "That try no longer exists. Open the
+  another one from My negotiations." or "That try no longer exists. Open the
   negotiation to see the others.", and the params are cleared.
 - Any other unexpected status: "Something went wrong (HTTP <status>). Reload
   the page and try again."
