@@ -668,9 +668,8 @@ def char_counter(limit: int, key: str, message: str) -> None:
     st.html(script, unsafe_allow_javascript=True)
 
 
-def open_screen(notice: str | None = None, **params: object) -> None:
-    """Show another screen (kept in the URL while this session runs; a fresh
-    launch always opens on the Overview)."""
+def set_screen_params(notice: str | None = None, **params: object) -> None:
+    """Update navigation before rendering, including from widget callbacks."""
     if not api.DEMO_MODE and "theme" in st.query_params:
         params["theme"] = st.query_params["theme"]
     st.session_state.pop("practice_entered", None)
@@ -678,6 +677,11 @@ def open_screen(notice: str | None = None, **params: object) -> None:
     st.query_params.from_dict(params)
     if notice:
         st.session_state["notice"] = notice
+
+
+def open_screen(notice: str | None = None, **params: object) -> None:
+    """Show another screen from the page body; callbacks already trigger a run."""
+    set_screen_params(notice, **params)
     st.rerun()
 
 
@@ -825,6 +829,11 @@ def close_mobile_navigation() -> None:
     )
 
 
+def navigate_mobile(params: dict) -> None:
+    close_mobile_navigation()
+    leave_or_go(params, rerun=False)
+
+
 def top_nav(screen: str, profile=None) -> None:
     """Sketch 1's top navigation on every screen: the wordmark (plain text,
     never a button) and Home / My negotiations / How it works. The tab
@@ -836,7 +845,7 @@ def top_nav(screen: str, profile=None) -> None:
         with st.container(horizontal=True, vertical_alignment="center"):
             brand_logo()
             with st.container(horizontal=True, key="top-nav-links"):
-                if st.button(
+                st.button(
                     "Home",
                     key="nav_home",
                     type=(
@@ -845,22 +854,28 @@ def top_nav(screen: str, profile=None) -> None:
                         else "tertiary"
                     ),
                     disabled=screen == "overview",
-                ):
-                    leave_or_go({})
-                if st.button(
+                    on_click=leave_or_go,
+                    args=({},),
+                    kwargs={"rerun": False},
+                )
+                st.button(
                     "My negotiations",
                     key="nav_negotiations",
                     type="primary" if screen == "negotiations" else "tertiary",
                     disabled=screen == "negotiations",
-                ):
-                    leave_or_go({"negotiations": 1})
-                if st.button(
+                    on_click=leave_or_go,
+                    args=({"negotiations": 1},),
+                    kwargs={"rerun": False},
+                )
+                st.button(
                     "How it works",
                     key="nav_how",
                     type="primary" if screen == "how" else "tertiary",
                     disabled=screen == "how",
-                ):
-                    leave_or_go({"how": 1})
+                    on_click=leave_or_go,
+                    args=({"how": 1},),
+                    kwargs={"rerun": False},
+                )
             with st.container(key="mobile_navigation", width="content"):
                 with st.popover(
                     "Navigation",
@@ -871,14 +886,14 @@ def top_nav(screen: str, profile=None) -> None:
                         ("My negotiations", {"negotiations": 1}, "negotiations"),
                         ("How it works", {"how": 1}, "how"),
                     ):
-                        if st.button(
+                        st.button(
                             label,
                             key=f"mobile_nav_{current}",
                             disabled=screen == current,
                             width="stretch",
-                            on_click=close_mobile_navigation,
-                        ):
-                            leave_or_go(destination)
+                            on_click=navigate_mobile,
+                            args=(destination,),
+                        )
 
 
 # --- 1) Overview ---
@@ -1038,10 +1053,15 @@ def negotiations_screen(scenarios: list[api.Scenario], summaries: dict) -> None:
             st.title("My negotiations")
         if st.button("New negotiation", key="negotiations_new", type="primary"):
             open_new()
+    # One paged read for the whole list, instead of one request per scenario.
+    # Group only for display; the backend still owns statuses and offers.
+    attempts_by_scenario = {}
+    for attempt in load("Loading your negotiations…", api.list_attempts):
+        attempts_by_scenario.setdefault(attempt["scenario_id"], []).append(attempt)
     rows = []
     for scenario in scenarios:  # the backend's order: newest first
         sid = scenario["id"]
-        attempts = load("Loading your negotiations…", api.list_attempts, sid)
+        attempts = attempts_by_scenario.get(sid, [])
         active = [a for a in attempts if a["status"] == "ACTIVE"]
         closed = [a for a in attempts if a["status"] != "ACTIVE"]
         if active:
@@ -2317,7 +2337,7 @@ def setup_in_progress() -> bool:
     )
 
 
-def leave_or_go(params: dict) -> None:
+def leave_or_go(params: dict, *, rerun: bool = True) -> None:
     """A top-nav tab pressed: go there, unless a set-up is open — then
     ask first and remember where to go (see confirm_leave_home)."""
     if setup_in_progress():
@@ -2325,7 +2345,10 @@ def leave_or_go(params: dict) -> None:
         st.session_state["leave_home_target"] = params
     else:
         st.session_state.pop("setup", None)
-        open_screen(**params)
+        if rerun:
+            open_screen(**params)
+        else:
+            set_screen_params(**params)
 
 
 def close_leave_home() -> None:

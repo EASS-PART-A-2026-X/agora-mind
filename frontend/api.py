@@ -93,6 +93,14 @@ if os.getenv("AI_LOCAL_INFERENCE") == "1":
     FEEDBACK_TIMEOUT = httpx.Timeout(140.0, connect=2.0)
 PAGE_SIZE = 100  # the backend's largest `limit`
 
+# Streamlit reruns the page on every interaction, but keeps imported modules.
+# Reuse one thread-safe client across sessions: httpx.request() builds a new
+# connection pool and TLS context on every call, even for a loopback HTTP URL.
+# Keep per-session headers and per-operation timeouts on individual requests.
+# Backend calls must never inherit the host's proxy environment.
+_backend_client = httpx.Client(trust_env=False, timeout=TIMEOUT)
+atexit.register(_backend_client.close)
+
 # --- anonymous analytics (PostHog), off unless POSTHOG_API_KEY is set ---
 # Only screen names and the per-session id: never what the user typed. The
 # session's id also goes to the backend as X-Analytics-Id on every call.
@@ -622,14 +630,10 @@ def _request(
     if DEMO_MODE and method in ("POST", "PATCH", "PUT", "DELETE"):
         _demo_writes.admit(path)
     kwargs.setdefault("timeout", TIMEOUT)
-    # The backend is local: never route it through an egress proxy, and
-    # never let proxy env vars break the call (httpx chokes on bracketed
-    # IPv6 NO_PROXY entries when it builds the client).
-    kwargs.setdefault("trust_env", False)
     if session := _analytics_id.get():
         kwargs["headers"] = {**kwargs.get("headers", {}), ANALYTICS_HEADER: session}
     try:
-        response = httpx.request(method, f"{BACKEND_URL}{path}", **kwargs)
+        response = _backend_client.request(method, f"{BACKEND_URL}{path}", **kwargs)
     except NOT_SENT as exc:  # must come first: these are TransportErrors too
         raise BackendUnavailable(BACKEND_DOWN) from exc
     except httpx.TransportError as exc:  # sent, but no full reply

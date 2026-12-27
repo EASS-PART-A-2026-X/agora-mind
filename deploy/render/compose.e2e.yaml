@@ -20,6 +20,7 @@ services:
         tmpfs:
           mode: 01777
     mem_limit: 512m
+    cpus: 0.1
     pids_limit: 160
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
