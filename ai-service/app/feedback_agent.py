@@ -21,6 +21,7 @@ from app.reply_agent import (
     LOCAL_SCHEMA_TEMPLATE,
     QUANTITY,
     build_model,
+    generation_settings,
     local_ollama,
     structured_output,
     third_parties,
@@ -290,7 +291,9 @@ feedback_agent = Agent(
     # app (and the grammar already bounds the note quotes); without a cap
     # a small local model can pad the run. The non-local path keeps its
     # token limit instead.
-    model_settings={"temperature": 0.1, "max_tokens": 1200} if local_ollama() else None,
+    model_settings=generation_settings(
+        {"temperature": 0.1, "max_tokens": 1200} if local_ollama() else None
+    ),
     defer_model_check=True,  # no provider key needed at import (tests, CI)
     retries=2,
 )

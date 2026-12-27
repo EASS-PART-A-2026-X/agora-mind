@@ -619,6 +619,10 @@ On 18 December 2026, `uv audit` reported no known vulnerabilities in the locked 
 
 ## Deployment
 
+For a free public demo with Groq and disposable shared data, use the
+[Render deployment runbook](docs/render-demo.md). It packages all three
+services in one container and keeps the local Gemma setup unchanged.
+
 The [protected demo](docs/deployment-proposal.md) runs on the host's Docker
 installation with a separate SQLite volume and Caddy login. Without
 `DEMO_LOCAL_MODEL=1` it is read-only (no model configured). Only the gateway

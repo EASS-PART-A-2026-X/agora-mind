@@ -33,6 +33,15 @@ Other providers follow the same pattern (`ollama:<tag>` with
 `OPENAI_API_KEY`, `anthropic:<model-id>` with `ANTHROPIC_API_KEY`).
 `AI_DAILY_REQUEST_LIMIT` (optional) caps the agent runs per UTC day.
 
+For Groq use `AI_MODEL=groq:<model-id>` and `GROQ_API_KEY`. All three agents
+(reply, assessment and feedback) use that provider. Settings are read at
+process startup: restart the service after changing them. The model ID must
+be available to your Groq account; free-tier quotas depend on the model.
+
+The local command with `compose.model.yaml` still selects Gemma. The separate
+`deploy/compose.groq.yaml` overlay selects Groq for a demo without editing
+the local model configuration. See [the Groq demo guide](../docs/groq-demo.md).
+
 ## Test
 
 ```bash

@@ -28,6 +28,7 @@ from pydantic_ai import (
 from pydantic_ai.models import Model
 from pydantic_ai.models.ollama import OllamaModel
 from pydantic_ai.profiles.openai import OpenAIModelProfile
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from app.rules import (
@@ -176,6 +177,22 @@ def model_configured() -> bool:
     return bool(model_name())
 
 
+def generation_settings(settings: ModelSettings | None = None) -> ModelSettings | None:
+    """Leave room for GPT-OSS reasoning before its short structured answer.
+
+    The local model's 64-token assessment cap would also cap GPT-OSS's
+    reasoning and can truncate the answer before it calls the output tool.
+    Other models keep their existing settings.
+    """
+    if not model_name().startswith("groq:openai/gpt-oss-"):
+        return settings
+    from pydantic_ai.models.groq import GroqModelSettings
+
+    return GroqModelSettings(
+        **{**(settings or {}), "max_tokens": 2048, "groq_reasoning_effort": "low"}
+    )
+
+
 def build_model() -> Model | str | None:
     """The configured model, or None when none is configured.
 
@@ -272,7 +289,7 @@ reply_agent = Agent(
     # Round 5: the reply is 1-2 sentences, at most 400 characters — about
     # 100 tokens. Capping generation keeps a small local model from
     # padding the run up to the token limit.
-    model_settings={"max_tokens": 256},
+    model_settings=generation_settings({"max_tokens": 256}),
 )
 
 

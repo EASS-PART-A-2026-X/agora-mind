@@ -1,0 +1,21 @@
+# Use instead of compose.model.yaml / compose.native-ollama.yaml.
+# Add LAST, after compose.prod.yaml when using the protected demo.
+# No provider key is inherited from the developer's .env file.
+services:
+  ai-service:
+    env_file: !reset []
+    environment:
+      AI_MODEL: groq:${GROQ_MODEL:?Set GROQ_MODEL to a model available on your Groq plan}
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY as a private environment variable}
+      AI_LOCAL_INFERENCE: "0"
+      AI_DAILY_REQUEST_LIMIT: ${GROQ_DAILY_REQUEST_LIMIT:-200}
+    networks: [groq-egress]
+  backend:
+    environment:
+      AI_LOCAL_INFERENCE: "0"
+  frontend:
+    environment:
+      AI_LOCAL_INFERENCE: "0"
+
+networks:
+  groq-egress: {}

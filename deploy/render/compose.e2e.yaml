@@ -1,0 +1,28 @@
+# Add last to the standard agora-e2e command to test the Render image.
+# The original e2e services and database remain isolated and disposable.
+services:
+  render-demo:
+    build:
+      context: .
+      dockerfile: deploy/render/Dockerfile
+    environment:
+      # Verify packaging against the existing local model without any API key.
+      AI_MODEL: ollama:ai/gemma3-qat:4B
+      OLLAMA_BASE_URL: http://model-bridge:8080/v1
+      AI_LOCAL_INFERENCE: "1"
+      PORT: "10000"
+    networks: [default, inference]
+    ports:
+      - "127.0.0.1:8602:10000"
+    volumes:
+      - type: tmpfs
+        target: /app/data
+        tmpfs:
+          mode: 01777
+    mem_limit: 512m
+    pids_limit: 160
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      model-bridge:
+        condition: service_started

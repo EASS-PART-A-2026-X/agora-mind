@@ -12,7 +12,12 @@ import json
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.usage import UsageLimits
 
-from app.reply_agent import LOCAL_INFERENCE, build_model, structured_output
+from app.reply_agent import (
+    LOCAL_INFERENCE,
+    build_model,
+    generation_settings,
+    structured_output,
+)
 from app.rules import assess_problems
 from app.schemas import AssessOutput, AssessRequest
 
@@ -87,7 +92,7 @@ assess_agent = Agent(
     retries=2,
     # Round 5: the answer is two enum values — a dozen tokens at most.
     # Capping generation keeps a small local model from padding the run.
-    model_settings={"max_tokens": 64},
+    model_settings=generation_settings({"max_tokens": 64}),
 )
 
 
