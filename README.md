@@ -72,35 +72,55 @@ yet by a live Ollama run).
 
 ### Design — Sketch 1: "What would you trade for more?"
 
-The UI is a negotiation across a table, dressed in the classical language
-of Sketch 1 and Roni's six reference images (Dec 2026): a black hero panel
-with Athena — gold helmet and spear, the statue by the Vienna Parliament —
-under the serif-caps question "WHAT WOULD YOU TRADE FOR MORE?", gold
-accents (`#C9A227`), photographic Corinthian columns flanking the page on
-desktop (Library of Hadrian, Athens — CC BY-SA 4.0, see
-`frontend/CREDITS.md`), and a cream lower section with marble cards (Ask
-for a raise / Buy for a better price / Quote a client, in seed order). The
-top navigation is Practise / My negotiations / How it works; the wordmark
-is plain text, not a button, and there is no username, avatar icon or
-theme toggle. In the practice room the counterpart sits in a black panel
-on the left — Franklin's bust for job-terms negotiations, initials for
-anyone else — and Aristotle's bust stands above the offer panel on the
-right. Warm plaster cream `#F4EEE1`, walnut `#7A4A21`, terracotta
-`#AD3B0D`, petrol `#064756` and gold `#E8C18B`; Source Serif 4 for
-headings, Inter for everything else, both bundled so the app works
-offline. In the practice room your bubbles are black with a gold ring,
-the counterpart's are white — told apart by colour, shape, side and
-words, never colour alone. All text pairs pass WCAG AA in both light and
-dark mode (checked by `frontend/tests/test_contrast.py`). The same
-palette, type and card language run across every screen, on desktop and
-on phones.
+The interface follows the supplied classical references: limestone cream
+`#EEEAE2`, black `#0D0C09`, antique gold, locally bundled Cinzel headings
+and Source Sans 3 body text. The home page pairs Athena with the headline
+“What would you trade for more?” and three marble practice cards. The
+navigation is **Home / My negotiations / How it works**.
 
-Images are bundled in `frontend/static/images/` and credited in
-`frontend/CREDITS.md`. This is a non-commercial educational course
-project: the Athena photograph is reused under its CC BY-SA 3.0 licence
-with credit; the Aristotle bust (Palazzo Altemps, Rome) is a public-domain
-photograph used in that non-commercial educational context — see
-`CREDITS.md` for the Italian-law note — and the Franklin bust is CC0.
+Explicit Corinthian column images frame a compact desktop composition:
+840 px of main content, a hero up to 1000 px and an architectural frame
+up to 1180 px. The upper-body Athena asset uses contain sizing. Preparation and outcome
+headers carry the same black,
+gold and statue treatment. The conversation places the counterpart on
+the left, messages in the middle, and offers and Aristotle on the right;
+phone conversations hide the characters and keep **On the table**, the
+current terms, goal, minimum and available decisions fixed below navigation.
+The desktop reply field sits inside the room; the phone reply field stays
+at the bottom. The generic “My manager” portrait label is hidden. There is no microphone
+control or
+heading permalink icon. Asset URLs include a content version so browsers
+reload changed images.
+
+Only an open **New negotiation** screen asks before leaving. Its review
+table offers **Remove a term**, keeps at least one term and supports Undo.
+Creating commits pending field edits before saving; the Create action survives
+the form reruns caused by those edits.
+An unchanged starting offer has an unavailable accept action with an
+explanation; enabled actions retain readable hover and keyboard focus
+states.
+
+Images are bundled in `frontend/static/images/`. The current Athena and
+Aristotle cutouts adapt photographs released into the public domain;
+Franklin adapts a Met CC0 image. The current columns are generated
+illustrations. AI-assisted alterations, source links, other image
+licences and font notices are recorded in
+[frontend/CREDITS.md](frontend/CREDITS.md) and the asset table below.
+
+The focused browser checks cover desktop and phone navigation, image
+bounds, wide monitors, hover/focus, draft removal and Undo, real
+conversations and outcome screens. Run them only on the disposable stack:
+
+```sh
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait
+uv run --directory frontend pytest e2e/test_responsive_design.py e2e/test_reference_regressions.py e2e/test_compact_layout.py --base-url http://localhost:8601
+# Always clean up the test stack afterwards.
+docker compose -p agora-e2e down -v
+```
+
+The additional WebKit column checks run when WebKit is installed
+(`uv run --directory frontend playwright install webkit`); the required
+Chromium checks run on the standard browser-test setup.
 
 Each service has its own Dockerfile and runs as a non-root user. Compose starts ai-service, then the backend once ai-service is healthy, then the frontend once the backend is healthy.
 
@@ -705,6 +725,20 @@ to re-record it.
 _To be written by Roni._
 
 ## Visual assets and credits
+
+The classical responsive interface uses locally bundled images and fonts.
+Full source links, author credits, licences and alterations are recorded in
+[frontend/CREDITS.md](frontend/CREDITS.md). The supplied design screenshots
+were used as visual direction and are not redistributed as app assets.
+
+| Current design asset | Attribution and changes |
+|---|---|
+| [Athena](frontend/static/images/athena-black.webp) | Adapted from [Vienna Pallas closeup.jpg](https://commons.wikimedia.org/wiki/File:Vienna_Pallas_closeup.jpg), photograph by TheBernFiles, released by its author into the public domain. OpenAI ImageGen assisted with background removal and colour adjustment; transparent WebP. The previous Jorge Royan version has been replaced. |
+| [Aristotle](frontend/static/images/aristotle-bust.webp) | Adapted from [Aristotle Altemps Inv8575.jpg](https://commons.wikimedia.org/wiki/File:Aristotle_Altemps_Inv8575.jpg), Jastrow (2006), public-domain release. AI-assisted background removal and colour adjustment; transparent WebP. |
+| [Corinthian column](frontend/static/images/corinthian-column.webp) | Original decoration generated with OpenAI ImageGen for this project; transparent WebP. CSS mirrors the right column and extends the shaft. |
+| [Franklin](frontend/static/images/franklin-bust.webp) | Jean-Antoine Houdon, Benjamin Franklin (1778), Metropolitan Museum of Art, CC0, via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Benjamin_Franklin_(1706%E2%80%931790)_MET_558.jpg). AI-assisted background removal; transparent WebP. |
+| Other classical busts and legacy column photos | Photographs and their individual public-domain/Creative Commons credits are listed in [CREDITS.md](frontend/CREDITS.md). Their original licences continue to apply. |
+| [Cinzel](frontend/static/fonts/Cinzel-OFL.txt), [Source Sans 3](frontend/static/fonts/SourceSans3-OFL.txt) | Cinzel Project Authors and Adobe respectively; SIL Open Font License 1.1. Original font files and full notices are bundled. |
 
 | Files | Source and changes |
 |---|---|

@@ -11,11 +11,13 @@ import base64
 import difflib
 import json
 import os
+import re
 import uuid
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, time
+from hashlib import sha256
 from html import escape
 from io import BytesIO
 from pathlib import Path
@@ -29,6 +31,48 @@ from PIL import Image, UnidentifiedImageError
 from posthog import Posthog
 
 STYLESHEET = Path(__file__).parent / "static" / "agora.css"
+
+
+def asset_url(url: str) -> str:
+    """Invalidate browser caches when a bundled visual changes."""
+    relative = url.removeprefix("/app/static/")
+    path = STYLESHEET.parent / relative
+    version = sha256(path.read_bytes()).hexdigest()[:12]
+    return f"{url}?v={version}"
+
+
+def stylesheet_text() -> str:
+    """Version all local visuals referenced by the shared stylesheet."""
+    return re.sub(
+        r"/app/static/[A-Za-z0-9_./-]+\.(?:webp|ttf)",
+        lambda match: asset_url(match.group()),
+        STYLESHEET.read_text(encoding="utf-8"),
+    )
+
+
+def architectural_frame() -> str:
+    """Explicit decorative images, independent of body pseudo-elements."""
+    source = asset_url("/app/static/images/corinthian-column.webp")
+    columns = "".join(
+        f'<div class="classical-column column-{side}">'
+        f'<div class="column-cap"><img src="{source}" alt=""></div>'
+        f'<div class="column-shaft" style="background-image:url({source})"></div>'
+        "</div>"
+        for side in ("left", "right")
+    )
+    return f'<div id="agora-architecture" aria-hidden="true">{columns}</div>'
+
+
+def mobile_goals_html(goal: str, floor: str) -> str:
+    """Aligned phone summary rows, escaping formatted custom unit labels."""
+    return (
+        '<div class="mobile-goal-line"><span>Your goal</span>'
+        f"<strong>{escape(goal)}</strong></div>"
+        '<div class="mobile-goal-line"><span>Your minimum</span>'
+        f"<strong>{escape(floor)}</strong></div>"
+    )
+
+
 # "How it works" plays a short recording of the real app
 # (frontend/static/how-it-works.mp4, recorded from a real practice
 # session). If that recording is missing, the screen shows an animated
