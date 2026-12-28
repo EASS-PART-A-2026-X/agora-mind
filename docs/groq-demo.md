@@ -1,5 +1,9 @@
 # Gemma locally, Groq in the demo
 
+For the new React interface, use the [React web deployment guide](react-web.md).
+It serves static files on Vercel and runs only the backend, AI service and API
+gateway on Render. This runbook still describes the retained Streamlit option.
+
 For the single-container free Render deployment, use the
 [Render demo runbook](render-demo.md). The Compose overlay below is a
 separate option for an existing Docker host.

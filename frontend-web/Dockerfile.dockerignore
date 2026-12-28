@@ -1,0 +1,15 @@
+**
+!frontend-web/
+!frontend-web/**
+!backend/
+!backend/pyproject.toml
+!backend/uv.lock
+!deploy/
+!deploy/web/
+!deploy/web/gateway.py
+**/node_modules/**
+**/dist/**
+**/.env*
+**/test-results/**
+**/playwright-report/**
+**/*.tsbuildinfo

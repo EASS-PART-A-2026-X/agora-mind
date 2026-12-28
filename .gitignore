@@ -37,3 +37,9 @@ test-results/
 
 # Database backups (scripts/backup-db.sh): real data, never committed
 backups/
+
+# React / Vite
+node_modules/
+playwright-report/
+.vercel/
+*.tsbuildinfo

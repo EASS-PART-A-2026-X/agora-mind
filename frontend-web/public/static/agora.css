@@ -1,0 +1,1822 @@
+
+[data-testid="stMainBlockContainer"] {
+  /* Content paints above the fixed decorative columns at the page edges
+     (they are z-index 0): without this, a full-width row's right end —
+     e.g. the bottom Accept button — slides under the right column. */
+  position: relative; z-index: 1;
+  max-width: 1420px; padding: 2.65rem clamp(1rem, 3vw, 3rem) 3rem;
+}
+
+[data-testid="stExpandSidebarButton"] {
+  position: fixed; left: 0.5rem; top: 0.25rem; width: 44px; min-height: 44px;
+  border-radius: 10px; border: 1px solid #B89A7D; background: #F7DFC7;
+}
+[data-testid="stExpandSidebarButton"]:hover { background: #FAF0E1; }
+[data-testid="stSidebar"] { border-right: 1px solid #DDCAB4; }
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"],
+[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
+  justify-content: flex-start; border-radius: 12px; padding: 0.45rem 0.8rem;
+  border: none; color: #211C17;
+}
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] *,
+[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] * {
+  justify-content: flex-start; text-align: left;
+}
+[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
+  background: #F7DFC7;
+}
+[class*="st-key-nav-entry-"], .st-key-nav-draft { gap: 2px; }
+[class*="st-key-nav-entry-"] [data-testid="stBaseButton-tertiary"],
+[class*="st-key-nav-entry-"] [data-testid="stBaseButton-primary"] {
+  padding-top: 0.3rem; padding-bottom: 0.3rem;
+}
+[class*="st-key-nav-entry-"] [data-testid="stCaptionContainer"] {
+  padding-left: 0.8rem;
+}
+.st-key-nav-heading [data-testid="stCaptionContainer"],
+[class*="st-key-label-"] p {
+  text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600;
+  font-size: 0.8rem; color: #645244;
+}
+.st-key-nav-heading [data-testid="stCaptionContainer"] { margin: 1rem 0 0.2rem; }
+/* The entire profile row, including its chevron, is one click target. */
+.st-key-profile_menu [data-testid="stPopoverButton"] {
+  min-height: 48px; border: 1px solid #B89A7D; border-radius: 12px;
+  padding: 0.4rem 0.75rem; background: #FAF0E1;
+}
+.st-key-profile_menu [data-testid="stPopoverButton"]:hover,
+.st-key-profile_menu [data-testid="stPopoverButton"][aria-expanded="true"] {
+  background: #F7DFC7; border-color: #AD3B0D;
+}
+.st-key-profile_menu [data-testid="stPopoverButton"] * { pointer-events: none; }
+.st-key-profile_menu [data-testid="stPopoverButton"] > div {
+  width: 100%; justify-content: space-between;
+}
+.st-key-profile_menu [data-testid="stPopoverButton"] p {
+  display: flex; align-items: center; gap: 0.6rem; text-align: left;
+}
+.st-key-profile_menu [data-testid="stPopoverButton"] img {
+  width: 32px !important; height: 32px !important; max-height: none !important;
+  border-radius: 50%;
+}
+[data-testid="stPopoverBody"]:has(.st-key-profile-tiles) {
+  border: 1px solid #B89A7D; box-shadow: 0 8px 24px #211C1735;
+}
+.st-key-profile-tiles {
+  border: 1px solid #B89A7D; border-radius: 12px;
+  padding: 0.6rem; background: #FAF0E1;
+}
+.st-key-profile-tiles { flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
+[class*="st-key-profile_pick_"] button {
+  width: 52px; height: 52px; min-height: 0; padding: 4px; border-radius: 999px;
+  border: 2px solid transparent; background: transparent;
+}
+[class*="st-key-profile_pick_"] button[kind="primary"],
+[class*="st-key-profile_pick_"] [data-testid="stBaseButton-primary"] {
+  border-color: #AD3B0D; background: #F7DFC7;
+}
+[class*="st-key-profile_pick_"] img {
+  height: 40px !important; width: 40px !important; max-height: none !important;
+  max-width: none !important; border-radius: 50%; object-fit: cover;
+}
+[class*="st-key-setup_change_"] button [data-testid="stMarkdownContainer"] {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+[class*="st-key-setup_change_"] button { min-height: 0; padding: 0 0.2rem; }
+h1 { font-size: clamp(1.85rem, 4vw, 2.9rem) !important; letter-spacing: -0.025em; }
+:where(h1, h2, h3, p, label) { overflow-wrap: anywhere; }
+[data-testid="stColumn"] { min-width: 0; }
+:is(.stApp, [data-testid="stDialog"]) button { min-height: 44px; }
+[class*="st-key-card-"],
+.st-key-room-steps, .st-key-track, .st-key-revealed,
+.st-key-draft-card, [class*="st-key-try-"], [class*="st-key-box-"] {
+  background: #FFFCF6;
+}
+[class*="st-key-num-"] p, [class*="st-key-numt-"] p {
+  font-family: SourceSans3, sans-serif;
+  font-size: clamp(1.05rem, 1.5vw, 1.55rem); font-weight: 600; margin: 0;
+  overflow-wrap: anywhere;
+}
+[class*="st-key-numt-"] p { color: #AD3B0D; }
+[class*="st-key-monogram-"], [class*="st-key-mono-"] {
+  background: #F6E3D6; width: 46px; height: 46px; min-width: 46px;
+  border-radius: 999px; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 2px var(--gold);  /* the counterpart's seat marker */
+}
+[class*="st-key-monogram-"] p, [class*="st-key-mono-"] p {
+  margin: 0; font-weight: 600; color: #211C17;
+}
+[class*="st-key-you-"] {
+  background: #F7DFC7; border-radius: 18px; padding: 0.8rem 1.15rem;
+  max-width: 75%; margin-left: auto;
+}
+[class*="st-key-branchrow-"] { margin-top: -0.6rem; }
+[class*="st-key-round-"]:not([class*="st-key-round-clock"]) p {
+  display: flex; align-items: center; gap: 1rem; text-transform: uppercase;
+  letter-spacing: 0.08em; color: #645244;
+}
+[class*="st-key-round-"]:not([class*="st-key-round-clock"]) p::before, [class*="st-key-round-"]:not([class*="st-key-round-clock"]) p::after {
+  content: ""; flex: 1; border-top: 1px solid #DDCAB4;
+}
+[class*="st-key-arg-"] {
+  background: #FAF0E1; border-radius: 16px; padding: 0.85rem 1.1rem;
+}
+[class*="st-key-quote-"] {
+  background: #F8F5EF; border-radius: 12px; padding: 0.6rem 0.9rem;
+}
+[class*="st-key-connector-"] {
+  border-left: 2px solid #DDCAB4; border-bottom: 2px solid #DDCAB4;
+  border-bottom-left-radius: 12px; height: 2.4rem; width: 40%; margin-left: 45%;
+}
+[class*="st-key-here-"] { border: 1.5px solid #AD3B0D; border-radius: 18px; }
+[data-testid="stChatInput"] {
+  box-shadow: 0 6px 24px rgba(66, 41, 16, 0.10); border-radius: 18px;
+}
+[data-testid="stChatMessage"] {
+  background: transparent; padding-top: 0.25rem; padding-bottom: 0.25rem;
+}
+[data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"],
+[data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"] img {
+  width: 40px; height: 40px; min-width: 40px; border-radius: 50%;
+  background: none; object-fit: cover; -webkit-user-drag: none;
+}
+[data-testid="stChatMessage"]:has([class*="st-key-you-"]) {
+  flex-direction: row-reverse;
+}
+.st-key-quick-replies [role="radiogroup"] { flex-wrap: wrap; }
+.st-key-quick-replies [role="radio"] { white-space: normal; overflow-wrap: anywhere; }
+.st-key-on-the-table {
+  border-top: 1px solid #DDCAB4; padding-top: 0.5rem; gap: 0.6rem;
+}
+.st-key-track [data-testid="stExpander"] details { border: none; }
+[data-testid="stProgressBarTrack"] { background: #ECDFCF; }
+[data-testid="stBottomBlockContainer"] {
+  max-width: 1420px; margin-left: auto; margin-right: auto;
+  padding-inline: clamp(1rem, 3vw, 3rem);
+}
+@media (max-width: 640px) {
+  [data-testid="stBottomBlockContainer"] { padding-left: 1rem; padding-right: 1rem; }
+}
+[data-testid="stCaptionContainer"] { opacity: 1; color: #645244; }
+.brand-lockup { display: flex; align-items: center; gap: 0.65rem; }
+.brand-lockup img { width: 40px; height: 40px; flex: none; }
+.brand-lockup span { display: block; }
+.brand-wordmark {
+  font: 600 1.45rem/1.1 "Cinzel", Georgia, serif; letter-spacing: -0.02em;
+  color: var(--brand-ink, #211C17);
+}
+/* Display type is serif everywhere a heading speaks; Inter does the talking. */
+:is(.stApp, [role="dialog"]) :is(h1, h2, h3) {
+  font-family: "Cinzel", Georgia, serif;
+}
+.brand-tagline {
+  margin-top: 0.25rem; font-size: 0.75rem; color: var(--brand-ink, #211C17);
+}
+.st-key-mobile-brand { display: none; }
+@media (max-width: 768px) {
+  .st-key-mobile-brand { display: flex; }
+  .stApp:has([data-testid="stSidebar"][aria-expanded="true"]) .st-key-mobile-brand { display:none; }
+  .st-key-mobile-brand .brand-lockup img { width: 36px; height: 36px; }
+}
+.st-key-home-actions { gap: 0.5rem; }
+.st-key-home-actions button [data-testid="stMarkdownContainer"],
+.st-key-home-actions button p,
+[class*="st-key-nav_scenario_"] button p {
+  white-space: normal; overflow: visible; overflow-wrap: anywhere;
+  text-overflow: clip; -webkit-line-clamp: unset; line-clamp: unset;
+}
+.st-key-home-actions button p { text-align: left; }
+[class*="st-key-delete_nav_"] button { min-height: 44px; }
+[class*="st-key-card-"] {
+  position: relative; isolation: isolate;
+  border-top: 3px solid #E8C18B;
+  box-shadow: 0 4px 14px #69413510;
+}
+/* Extend the existing Open button's hit area to the card. */
+[class*="st-key-card-"] [class*="st-key-open_room_"] { position: static; }
+[class*="st-key-card-"] [class*="st-key-open_room_"] button::after {
+  content: ""; position: absolute; inset: 0; z-index: 1;
+  border-radius: inherit; cursor: pointer;
+}
+[class*="st-key-card-"]:has([class*="st-key-open_room_"] button:hover) {
+  border-color: #AD3B0D;
+}
+[class*="st-key-card-"]:has([class*="st-key-open_room_"] button:focus-visible) {
+  outline: 3px solid #AD3B0D; outline-offset: 2px;
+}
+/* The same for the practice cards on the home screen and the set-up: the
+   "Practise this" / "Show all examples" / "Create your own scenario"
+   button's hit area covers the whole card, so the card itself is the
+   button. */
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) { position: relative; isolation: isolate; }
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) [class*="st-key-practice_"] { position: static; }
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) [class*="st-key-practice_"] button::after {
+  content: ""; position: absolute; inset: 0; z-index: 1;
+  border-radius: inherit; cursor: pointer;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass):has([class*="st-key-practice_"] button:hover) {
+  border-color: #AD3B0D;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass):has([class*="st-key-practice_"] button:focus-visible) {
+  outline: 3px solid #AD3B0D; outline-offset: 2px;
+}
+[class*="st-key-card-"] [class*="st-key-delete_card_"] button {
+  position: relative; z-index: 2;
+}
+.scenario-mark {
+  display: grid; place-items: center; width: 48px; height: 48px;
+  border-radius: 10px; background: #F7DFC7; color: #AD3B0D;
+  font-family: "Material Symbols Rounded"; font-size: 26px;
+}
+.scenario-mark-purchase { background: #D9EBDD; color: #234C37; }
+.scenario-mark-freelance { background: #F6E3D6; color: #943D1B; }
+.st-key-home-progress { background: #FFFCF6; }
+.st-key-home-progress [data-testid="stProgressBar"] > div > div {
+  background-color: #12605A;
+}
+.st-key-home-dashboard .scenario-art {
+  display: block; width: 100%; height: 100%; min-height: 10rem;
+  aspect-ratio: 4 / 5; object-fit: cover; border-radius: 12px;
+}
+.st-key-home-dashboard [class*="st-key-card-"] { border-color: #D99E5E; }
+@media (max-width: 800px) {
+  .st-key-home-dashboard [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  .st-key-home-dashboard [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 100%; width: 100%;
+  }
+  .st-key-home-dashboard .scenario-art { display: none; }
+}
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] { padding: 3.5rem 1rem 1.5rem; }
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 100%; width: 100%;
+  }
+}
+.st-key-round-clock { border-left: 2px solid #C89D70; padding-left: 1rem; }
+.st-key-round-clock-late { border-left-color: #943D1B; }
+.round-meter { display: flex; gap: 4px; }
+.round-meter span { flex: 1; height: 6px; border-radius: 3px; background: #E4D4C1; }
+.round-meter .played { background: #AD3B0D; }
+.st-key-round-clock-late .round-meter .played { background: #943D1B; }
+/* The terms — and the revealed line — sit on the table: the card's top
+   edge is walnut. The edge lives on the bordered wrapper, which is the
+   visible border; the inner div carries no border of its own. */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> .st-key-track),
+[data-testid="stVerticalBlockBorderWrapper"]:has(> .st-key-revealed) {
+  border-top: 4px solid var(--walnut);
+}
+[class*="st-key-offer-term-"] {
+  background: #FAF2E8; border-radius: 10px; padding: 0.75rem 0.85rem;
+  font-variant-numeric: tabular-nums;
+  border-top: 2px solid var(--gold);  /* a term card on the table */
+}
+[class*="st-key-them-"] {
+  background: #FFFCF6; border: 1px solid #DDCAB4;
+  border-radius: 4px 14px 14px 14px; padding: 0.8rem 1.15rem;
+}
+/* Two seats at the table: your avatar wears a petrol ring, theirs a
+   terracotta one. The ring is an extra cue only — the bubbles already
+   differ in colour, shape and side, and every message says who spoke. */
+[data-testid="stChatMessage"]:has([class*="st-key-you-"])
+  [data-testid^="stChatMessageAvatar"] img { box-shadow: 0 0 0 2px #C9A227; }
+[data-testid="stChatMessage"]:has([class*="st-key-them-"])
+  [data-testid^="stChatMessageAvatar"] img { box-shadow: 0 0 0 2px #AD3B0D; }
+[class*="st-key-you-"] { border-radius: 14px 4px 14px 14px; }
+@keyframes reply-arrives {
+  from { opacity: 0.55; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [class*="st-key-them-arriving-"] { animation: reply-arrives 260ms ease-out both; }
+}
+@media (max-width: 640px) {
+  [class*="st-key-you-"] { max-width: 94%; }
+}
+/* Centre the primary action without stretching it across a wide room. */
+.st-key-room-practice { padding: 0.65rem 0 1.15rem; }
+.st-key-room-practice [class*="st-key-start_"] {
+  max-width: 30rem; align-self: center;
+}
+.st-key-room-practice button { min-height: 3.5rem; }
+.st-key-room-practice button p { font-size: 1.12rem; font-weight: 600; }
+.st-key-box-practice-intro { padding: clamp(1.1rem, 3.5vw, 3rem); }
+.practice-art {
+  display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover;
+  border-radius: 14px; background: #DFA27C;
+}
+.practice-transition { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .practice-transition {
+    display: block; position: fixed; inset: 0; z-index: 20;
+    background: #FFFCF6; pointer-events: none;
+    animation: practice-cover-away 280ms ease-out both;
+  }
+}
+@keyframes practice-cover-away {
+  from { opacity: 1; }
+  to { opacity: 0; visibility: hidden; }
+}
+/* Key actions and completion stay identifiable by label and shape. */
+[class*="st-key-step-done-"], [class*="st-key-step-pending-"] {
+  padding: 0.55rem 0.75rem; border-radius: 10px; gap: 0.25rem;
+}
+[class*="st-key-step-done-"] {
+  background: #D9EBDD; border-left: 4px solid #367352;
+}
+[class*="st-key-step-pending-"] { border-left: 4px solid #B89A7D; }
+[class*="st-key-step-done-"] p { color: #234C37; }
+[class*="st-key-step-done-"] strong { color: inherit; }
+.st-key-box-chat-help { border-left: 4px solid #AD3B0D; }
+.st-key-box-chat-help h3 { font-size: 1.28rem; }
+[data-testid="stDialog"]:has(.st-key-edit-actions) {
+  background-color: rgb(43 39 49 / 24%);
+  scroll-padding-bottom: 5rem;
+}
+[data-testid="stDialog"] > div:has(.st-key-edit-actions) { overflow: visible; }
+[data-testid="stDialog"] [role="dialog"]:has(.st-key-edit-actions) {
+  background-color: #FFFCF6;
+  border-radius: 24px;
+}
+.st-key-edit-lock { background: #FAF0E1; border-left: 4px solid #AD3B0D; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-edit-actions) {
+  position: sticky; bottom: 0; z-index: 2;
+}
+.st-key-edit-actions {
+  background: #FFFCF6; padding: 0.55rem 0;
+}
+.st-key-quick-replies [role="radio"] { min-height: 44px; }
+[data-testid="stDialog"] [class*="st-key-confirm_delete_"] button[kind="primary"] {
+  background: #A3333D; border-color: #A3333D; color: #FFFFFF;
+}
+[data-testid="stDialog"] [class*="st-key-confirm_delete_"] button:hover {
+  background: #852731; border-color: #852731;
+}
+[data-testid="stMainBlockContainer"] button:focus-visible,
+[data-testid="stDialog"] button:focus-visible {
+  outline: 3px solid #AD3B0D; outline-offset: 3px;
+}
+/* Agora: warm limestone, terracotta, bronze and ink.
+   "Across the table": plaster walls, a walnut table edge where the terms
+   sit, two seats — you in deep petrol, the counterpart in terracotta.
+   Display type is Source Serif 4 (headings, big numbers); Inter does the
+   talking. One card language everywhere: 1px line, 20px radius, one soft
+   shadow. Meaning is never carried by colour alone: every state also has
+   words, and every text colour below passes WCAG AA on its background. */
+:root {
+  --ink: #211C17;
+  --clay: #AD3B0D;
+  --sea: #064756;
+  --paper: #FFFCF6;
+  --rule: #DDCAB4;
+  --walnut: #7A4A21;  /* the table edge: decoration only, never text */
+  --gold: #E8C18B;
+  --r-card: 20px;
+  --shadow: 0 12px 30px #58381910, 0 2px 6px #58381909;
+}
+/* Every bordered container speaks the same card language. The wrapper
+   carries the one shadow; the inner divs keep only their radius, so no
+   card gets a doubled shadow. (Dialog boxes sit outside the main block
+   and stay flat, which suits a modal.) */
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlockBorderWrapper"] {
+  border-radius: 22px; box-shadow: var(--shadow);
+}
+.stApp {
+  color: var(--ink); background-color: #F8F5EF;
+  background-image: radial-gradient(ellipse at 100% 0, #E6AB6940, transparent 58%),
+    radial-gradient(ellipse at 25% 70%, #EEC99429, transparent 55%);
+}
+[data-testid="stHeader"] { background: transparent; pointer-events: none; }
+[data-testid="stExpandSidebarButton"], [data-testid="stToolbar"] { pointer-events: auto; }
+[data-testid="stSidebarUserContent"] { padding-top: 0.4rem; }
+.st-key-logo { padding-bottom: 1rem; }
+.st-key-logo .brand-lockup { gap: .45rem; }
+.st-key-logo .brand-wordmark { font-size: 1.35rem; }
+.st-key-logo .brand-tagline { font-size: .73rem; color: #645244; }
+[data-testid="stSidebar"] { background: var(--paper); }
+[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
+  color: var(--clay); background: #FAF0E1;
+  box-shadow: inset 3px 0 0 #AD3B0D;  /* the open entry is marked, in words too */
+}
+:is(.stApp,[role=dialog]) h1, .stApp h2, .stApp h3 { letter-spacing: -.04em; }
+:is(.stApp,[role=dialog]) button p { font-weight: 500; }
+:is(.stApp,[role=dialog]) button { transition: box-shadow .18s, background-color .18s; }
+:is(.stApp,[role=dialog]) button[kind="primary"]:hover { box-shadow: var(--shadow); }
+.st-key-home-dashboard [class*="st-key-card-"],
+.st-key-home-progress, [class*="st-key-box-"], .st-key-revealed, .st-key-room-steps {
+  border-radius: 22px;
+}
+[class*="st-key-card-"] { border-radius: 20px; }
+[data-testid="stMainBlockContainer"] { container: workspace / inline-size; }
+.overline,.manager small {
+  display: block; font: 600 .76rem/1.45 SourceSans3, sans-serif;
+  letter-spacing: .145em; color: var(--clay); text-transform: uppercase;
+}
+/* Sketch 1 hero: a black panel, gold rules, Athena on the right. The panel
+   stays black in both themes; its text uses colours the dark-mode transform
+   does not remap (see DARK_COLORS in streamlit_app.py), so the headline can
+   never turn dark-on-dark. */
+.st-key-overview-header {
+  position: relative; isolation: isolate; overflow: hidden;
+  min-height: clamp(420px, 44cqw, 560px); justify-content: center;
+  background: #141210;
+  padding: clamp(28px,4.2cqw,68px); gap: clamp(22px,3cqw,44px);
+  border-radius: 28px; box-shadow: var(--shadow);
+  border-bottom: 4px solid #C9A227;
+}
+.hero-athena {
+  position: absolute; right: 0; top: 0; height: 100%; width: 46%;
+  object-fit: cover; object-position: center 18%;
+  mask-image: linear-gradient(90deg, transparent, black 18%);
+}
+/* Streamlit wraps every element in an element-container with
+   position: relative — that zero-height wrapper would become the
+   image's containing block and collapse it to height 0 (the hero
+   showed no Athena at all). Take it out of the positioning chain so
+   the image anchors to the header panel instead. */
+.st-key-overview-header > .stElementContainer:has(.hero-athena) {
+  position: static;
+}
+.st-key-home-copy { max-width: 50%; gap: 1rem; position: relative; z-index: 1; }
+.st-key-home-copy .hero-title {
+  font: 600 clamp(2rem,5.2cqw,4.4rem)/1.08 "Cinzel", Georgia, serif !important;
+  letter-spacing: .02em; text-transform: uppercase; margin: 0; padding: .9rem 0 0;
+  color: #FBF7EF;
+}
+.st-key-home-copy [data-testid="stMarkdownContainer"] p { color: #EDE6D6; }
+.st-key-home-copy [data-testid="stCaptionContainer"] { color: #E8C18B; }
+.st-key-home-actions { align-items: center; }
+.st-key-home-actions button { border-radius: 99px; padding: .7rem .9rem; }
+/* Gold "Start practising" on the black hero panel. */
+.st-key-overview_practise button[kind="primary"] {
+  background: #C9A227; border-color: #C9A227; color: #141210;
+}
+.st-key-overview_practise button[kind="primary"]:hover { background: #E8C18B; }
+.st-key-overview_practise button[kind="primary"] p { color: #141210; font-weight: 700; }
+.st-key-home_create button { border-color: #E8C18B; color: #FBF7EF; }
+.st-key-home_create button p { color: #FBF7EF; }
+.st-key-home_demo button { padding-inline: .25rem; color: #E8C18B; }
+.st-key-home_demo button p { color: #E8C18B; }
+.st-key-practice-pass {
+  width: min(46%,28rem); gap: 0; border-radius: 17px;
+  background: var(--paper); box-shadow: 0 8px 16px #64371022;
+  padding: .95rem 4.5rem .95rem 1.2rem; position: relative; isolation: isolate;
+}
+.st-key-practice-pass::after {
+  content: "→"; font: 400 1.75rem/1 SourceSans3,sans-serif; color: white;
+  background: var(--sea); border-radius: 0 17px 17px 0;
+  border-left: 2px dashed #FFF6E1A6; position: absolute; inset: 0 0 0 auto;
+  width: 3.6rem; display: grid; place-items: center; pointer-events: none;
+}
+.st-key-practice-pass button:is([kind="primary"], [kind="secondary"]) {
+  justify-content: start; padding: .25rem 0; background: transparent;
+  border: none; color: var(--ink); white-space: normal; text-align: left;
+}
+.st-key-practice-pass button p { overflow-wrap:anywhere; font-size: 1rem; font-weight: 600; text-align: left; }
+.st-key-practice-pass button:hover p { text-decoration: underline; }
+.st-key-practice-pass .overline { font-size: .68rem; }
+.st-key-practice-pass [data-testid="stIconMaterial"] { display: none; }
+.st-key-practice-pass [class*="st-key-overview_"] { position: static; }
+.st-key-practice-pass:not(:has(.st-key-overview_draft)) button::after {
+  content: ""; position: absolute; inset: 0; z-index: 1;
+}
+.st-key-practice-pass:has(.st-key-overview_draft) { padding-right: 1.2rem; }
+.st-key-practice-pass:has(.st-key-overview_draft)::after { display: none; }
+.st-key-home-dashboard { padding-top: .6rem; }
+
+/* Sketch 1 top navigation: the current screen is underlined in gold. */
+.st-key-top-nav { border-bottom: 1px solid #DDCAB4; padding: .2rem 0 .7rem; margin-bottom: 1.2rem; }
+.st-key-top-nav [data-testid="stBaseButton-primary"] {
+  background: transparent; border: none; box-shadow: inset 0 -3px 0 #C9A227;
+  border-radius: 0; color: #211C17;
+}
+.st-key-top-nav [data-testid="stBaseButton-primary"] p { font-weight: 700; }
+.st-key-top-nav [data-testid="stBaseButton-tertiary"] { background: transparent; border: none; }
+@media (min-width: 1100px) {
+  /* Round 3: photographic Corinthian columns flank the page on desktop
+     (Library of Hadrian, Athens — CC BY-SA 4.0, see CREDITS.md). They
+     disappear below this width. The strips run capital-to-base and are
+     stretched to the full viewport height so the capital and the base
+     stay visible; content clears them via the main-block padding below. */
+  .stApp::before, .stApp::after {
+    content: ""; position: fixed; top: 0; bottom: 0; width: 90px; z-index: 0;
+    pointer-events: none;
+    background-size: 100% 100%; background-repeat: no-repeat;
+  }
+  .stApp::before {
+    left: 0; background-image: url("/app/static/images/column-strip-b.webp");
+  }
+  .stApp::after {
+    right: 0; background-image: url("/app/static/images/column-strip.webp");
+  }
+}
+/* My negotiations rows: serif caps titles, like the sketch. */
+[class*="st-key-neg-row-"] strong {
+  font-family: "Cinzel", Georgia, serif; letter-spacing: .04em;
+  text-transform: uppercase;
+}
+/* Sketch 1 practice room: your bubbles are black, theirs are light. */
+[class*="st-key-you-"], [class*="st-key-you-"] p,
+[class*="st-key-you-"] [data-testid="stCaptionContainer"] { background: #141210; color: white; }
+[data-testid="stChatMessage"]:has([class*="st-key-you-"])
+  [data-testid^="stChatMessageAvatar"] img { box-shadow: 0 0 0 2px #C9A227; }
+/* The number on the table is gold-dark, readable on cream in both themes. */
+.st-key-track [class*="st-key-offer-term-"] strong { color: #8A6D1B; }
+
+/* The guided example. */
+.st-key-tour { gap: 1.4rem; }
+.st-key-tour-head { border-bottom: 1px solid var(--rule); padding-bottom: .9rem; }
+.tour-progress, .tour-progress span, .tour-progress b {
+  display: flex; justify-content: center; align-items: center;
+}
+.tour-progress { gap: 1rem; color: #645244; }
+.tour-progress span { gap: .45rem; font-size: .9rem; font-weight: 500; }
+.tour-progress b { width: 1.6rem; aspect-ratio: 1; border-radius: 50%; border: 1px solid; }
+.tour-progress span + span::before { content:""; width: 4vw; height:1px; background: var(--rule); margin-right:.55rem; }
+.tour-progress .active { color: var(--clay); font-weight: 600; }
+.tour-progress .active b, .tour-progress .done b { background: var(--clay); color: white; }
+.tour-progress .done b { background: var(--sea); }
+.agora-scene { position: relative; overflow: hidden; border-radius: 26px; box-shadow: var(--shadow); }
+.agora-scene img { width: 100%; display: block; aspect-ratio: 1; object-fit: cover; }
+.manager {
+  position: absolute; left: 5%; top: 6%; width: 84%; padding: 1.1rem;
+  background: #064756; color: white; font: 500 clamp(.95rem,1.7cqw,1.45rem)/1.42 SourceSans3,sans-serif;
+  border-radius: 19px; box-shadow: 0 8px 25px #33220B2A;
+}
+.manager::after {
+  content:""; position: absolute; left: 14%; bottom:-15px; border: 8px solid transparent;
+  border-top: 10px solid #064756; border-left-color: #064756;
+}
+.manager small { color: #D5EEEA; margin-bottom: .35rem; font-size: .68rem; }
+.priorities { display:flex; align-items:center; gap:1rem; font-size: .9rem; font-weight:600; }
+.priorities i {
+  position: relative; flex:1; height:3px; background: var(--clay);
+  transform: rotate(var(--tilt)); border-radius: 3px;
+}
+.priorities i::after {
+  content:""; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:12px; height:12px; border-radius:50%; background:var(--sea);
+}
+.st-key-tour-copy h1 { padding: 0 0 .55rem; font-size:clamp(1.8rem,3.6cqw,3.3rem) !important; }
+.st-key-tour-copy [class*="st-key-guide_"] button {
+  justify-content: start; background: var(--paper); color: var(--ink);
+  text-align:left; padding: .9rem 1.1rem; min-height: 56px;
+}
+.st-key-tour-copy [class*="st-key-guide_"] button p { text-align:left; }
+.st-key-tour-copy [class*="st-key-guide_"] button[kind=primary] {
+  background: #DCEDE9; color: #064756; border: 2px solid #064756;
+}
+.st-key-tour-note { border-left: 3px solid var(--clay); padding-left: 1rem; gap:.35rem; }
+
+/* Live conversation. Keep the original reading order on narrow screens. */
+.st-key-dialogue { padding: 1rem; border-radius: 22px; background: var(--paper); box-shadow:var(--shadow); }
+.st-key-dialogue [class*="st-key-them-"] { background: #FAF0E1; border: 1px solid #E8C18B; }
+/* The decision sits on the table too: its own card under the offers. */
+.st-key-decision {
+  background: var(--paper); border: 1px solid var(--rule);
+  border-radius: var(--r-card); box-shadow: var(--shadow);
+  padding: 0.9rem 1rem;
+}
+.st-key-decision .st-key-on-the-table { border-top: none; padding-top: 0; }
+[class*="st-key-you-"], [class*="st-key-you-"] p,
+[class*="st-key-you-"] [data-testid="stCaptionContainer"] { background: #141210; color: white; }
+.st-key-track { overflow:hidden; border-radius: 20px; border-top: none; }
+.offer-art { display:none; }
+:is(.st-key-offer-panel, .st-key-offer-statue) .offer-art {
+  /* Round 3: Aristotle's bust above the offer panel, as in the reference.
+     Round 4: object-position 40% — the face sits in the middle of the
+     crop (eyes/nose), not at 18%, which showed only the top of the head. */
+  display:block; width:calc(100% + 2rem); max-width:none;
+  height:clamp(130px,15cqw,200px); margin:-1rem -1rem 0;
+  object-fit:cover; object-position:center 40%;
+  mask-image: linear-gradient(180deg, #000 80%, transparent 100%);
+}
+.st-key-track [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+.st-key-track [data-testid="stColumn"] { flex: 1 1 13rem; }
+@container workspace (min-width: 840px) {
+  .st-key-practice-workspace {
+    /* Round 3: three columns — the counterpart's black panel, the chat,
+       and the offer panel — as in the practice-room reference. */
+    display:grid; grid-template-columns:minmax(190px,.8fr) minmax(0,1.65fr) minmax(300px,1fr);
+    grid-template-rows:auto 1fr; align-items:start; gap:1rem 1.3rem;
+  }
+  .st-key-practice-workspace > * { min-width:0; }
+  .st-key-practice-workspace > :is(.st-key-counterpart-panel,:has(> .st-key-counterpart-panel)) {
+    grid-column:1; grid-row:1/3;
+  }
+  .st-key-practice-workspace > :is(.st-key-dialogue,:has(> .st-key-dialogue)) {
+    grid-column:2; grid-row:1/3;
+  }
+  .st-key-practice-workspace > :is(.st-key-offer-panel,:has(> .st-key-offer-panel)) {
+    grid-column:3; grid-row:1;
+  }
+  .st-key-practice-workspace > :is(.st-key-decision,:has(> .st-key-decision)) {
+    grid-column:3; grid-row:2;
+  }
+}
+@container workspace (max-width: 839px) {
+  :is(.st-key-offer-panel, .st-key-offer-statue) .offer-art { display:none; }
+  .st-key-tour [data-testid="stHorizontalBlock"] { flex-wrap:wrap; }
+  .st-key-tour [data-testid="stColumn"] { flex:1 1 100%; width:100%; }
+  .agora-scene img { height: min(49cqw,280px); object-position: center 72%; }
+  .manager { padding:.75rem; top: 7%; }
+  .manager small { font-size:.6rem; margin-bottom:.12rem; }
+  .st-key-tour { gap:.9rem; }
+  .st-key-tour [data-testid="stHorizontalBlock"] { gap:1rem; }
+  .st-key-tour-copy { gap:.7rem; }
+  .st-key-tour-copy [class*="st-key-guide_"] button { padding:.65rem .75rem; }
+  .st-key-home-copy { max-width: 47%; }
+  .st-key-home-actions { align-items:flex-start; }
+  .st-key-home-actions button { padding:.48rem .8rem; width:auto; }
+}
+@container workspace (max-width: 630px) {
+  .st-key-overview-header {
+    border-radius: 21px; padding: 1.15rem; gap: .9rem; min-height: 0;
+    background: #141210;
+  }
+  .hero-athena {
+    position: static; width: 100%; height: auto; max-height: 300px;
+    mask-image: none; border-radius: 14px; object-position: center 15%;
+  }
+  .st-key-home-copy { max-width:100%; gap: .9rem; }
+  .st-key-home-copy .hero-title {
+    font-size: clamp(1.5rem,7.95cqw,2.65rem) !important; padding-top: .75rem;
+  }
+  .st-key-home-copy .overline { font-size: .61rem; }
+  .st-key-home-copy [data-testid="stMarkdownContainer"]:not(button *) { max-width:100%; }
+  .st-key-home-copy [data-testid="stMarkdownContainer"] p { font-size:.89rem; }
+  .st-key-home-actions { width:100%; flex-direction:row; align-items:center; flex-wrap:wrap; gap:.4rem; }
+  .st-key-home-actions > div, .st-key-home-actions button { width:auto; }
+  .st-key-home-actions button { padding-inline: .45rem; }
+  .st-key-practice-pass { width: 100%; padding-block:.6rem; padding-right:1.2rem; }
+  .st-key-practice-pass button p { font-size:.9rem; }
+  .st-key-practice-pass button { min-height: 44px; }
+  .st-key-dialogue { padding:.7rem; }
+  .st-key-dialogue [data-testid="stChatMessage"] { gap:.45rem; padding-inline:0; }
+  .st-key-dialogue [data-testid="stChatMessage"] img { max-width:32px; }
+  .st-key-dialogue [data-testid="stChatMessage"] [class*="st-key-you-"],
+  .st-key-dialogue [data-testid="stChatMessage"] [class*="st-key-them-"] { padding:.75rem; }
+  .st-key-tour-head .brand-lockup img { width:30px; }
+  .st-key-tour-head .brand-wordmark { font-size:1.05rem; }
+  .tour-progress { gap:.65rem; justify-content:space-between; }
+  .tour-progress span { font-size:.78rem; gap:.25rem; }
+  .tour-progress span + span::before { display:none; }
+  .tour-progress b { width:1.3rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [class*="st-key-card-"], .st-key-practice-pass { transition: transform .2s, box-shadow .2s; }
+  [class*="st-key-card-"]:hover, .st-key-practice-pass:hover { transform:translateY(-3px); box-shadow:var(--shadow); }
+  .st-key-tour-note,.manager { animation:reply-arrives .28s ease-out both; }
+  .priorities i { transition: transform .4s ease-out; }
+}
+
+/* Compact illustrated banners keep long names and actions off the art. */
+.st-key-room-heading, .st-key-setup-heading, .st-key-result-heading {
+  border-radius: 22px; padding: 1.5rem 42% 1.5rem 1.65rem;
+  background: linear-gradient(90deg,#FCE9CF 55%,transparent 72%),
+    url("/app/static/illustrations/agora.webp") right 66% / 45% auto no-repeat, #FCE9CF;
+  box-shadow: var(--shadow); gap: .7rem;
+  border-bottom: 3px solid var(--walnut);  /* the table edge, as on the hero */
+}
+.st-key-setup-heading {
+  background-image: linear-gradient(90deg,#FCE9CF 55%,transparent 72%),
+    url("/app/static/illustrations/practice-desk.webp");
+}
+.st-key-result-heading {
+  background-image: linear-gradient(90deg,#FCE9CF 55%,transparent 72%),
+    url("/app/static/backgrounds/balance.webp");
+}
+:is(.st-key-room-heading,.st-key-setup-heading,.st-key-result-heading,.st-key-dialogue-heading) h1 {
+  margin:0; padding:0 0 .45rem;
+}
+:is(.st-key-label-room,.st-key-label-outcome,.st-key-label-goal,.st-key-label-revealed) p { color:var(--clay); }
+[class*="st-key-feedback-"] { background:var(--paper); border-radius:22px; border-top:4px solid var(--sea); }
+.st-key-box-reflection { border-left:5px solid var(--sea); }
+.st-key-coach-next {
+  border-inline-start: 3px solid var(--sea);
+  background: color-mix(in srgb, var(--sea) 8%, transparent);
+  border-radius: 0 12px 12px 0;
+  padding: .85rem 1rem;
+  gap: .25rem;
+}
+[class*="st-key-coach-round-"] {
+  border-block-end: 1px solid var(--rule);
+  padding-block: .5rem .85rem;
+  gap: .3rem;
+}
+/* The coach's observations sit beside "Next time": same card language,
+   green edge for what worked. */
+.st-key-coach-observations {
+  border-inline-start: 3px solid #12605A;
+  background: color-mix(in srgb, #12605A 8%, transparent);
+  border-radius: 0 12px 12px 0;
+  padding: .85rem 1rem;
+  gap: .25rem;
+}
+/* The set-up's coach tip and pencil editor are sand cards, like the
+   counterpart's side of the table. */
+.st-key-setup-tip {
+  background: #FAF0E1; border-left: 4px solid var(--clay);
+  border-radius: 12px; padding: .8rem 1rem;
+}
+.st-key-setup-editor {
+  background: #FAF0E1; border: 1px solid var(--rule);
+  border-radius: 14px; padding: .8rem 1rem;
+}
+.st-key-quote-draft-suggestion {
+  background: #F8F5EF; border-left: 3px solid var(--gold);
+  border-radius: 12px; padding: .6rem .9rem;
+}
+.st-key-track-details { border-top: 1px dashed var(--rule); padding-top: .4rem; }
+[class*="st-key-result-terms-"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: .5rem;
+}
+[class*="st-key-term-value-"] {
+  border-top: 2px solid var(--rule);
+  padding-block: .5rem;
+  gap: .12rem;
+}
+[class*="st-key-term-value-"] [data-testid="stMarkdownContainer"] > p {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.st-key-dialogue-heading [data-testid="stColumn"] { gap: .2rem; }
+.st-key-round-clock, .st-key-round-clock-late { gap: .55rem; }
+.st-key-practice-workspace .st-key-track { gap:.55rem; }
+.st-key-track [class*="st-key-offer-term-"] { gap:.25rem; }
+.st-key-dialogue [data-testid="stChatMessage"] [class*="st-key-"] { gap:.35rem; }
+.st-key-tour-copy [class*="st-key-guide_"] button > div { width:100%; justify-content:flex-start; }
+@container workspace (min-width:631px) and (max-width:890px) {
+  .st-key-home-copy { max-width:46%; }
+  .st-key-home-actions button p { font-size:.88rem; }
+  .st-key-home-actions button { padding:.5rem; }
+  .st-key-practice-pass { width:70%; }
+}
+@container workspace (max-width: 630px) {
+  .st-key-room-heading,.st-key-setup-heading,.st-key-result-heading {
+    padding:1.05rem; gap:.5rem; border-radius:18px;
+    background-size:100% 100%, 68% auto;
+  }
+  .st-key-room-heading, .st-key-setup-heading,.st-key-result-heading {
+    background-image: linear-gradient(90deg,#FCE9CF 32%,#FCE9CFEE 58%,#FCE9CFAA),
+      url("/app/static/illustrations/agora.webp");
+  }
+  .st-key-dialogue-heading [data-testid="stHorizontalBlock"] { gap:.6rem; }
+  .st-key-dialogue-heading h1 { font-size:1.55rem!important; }
+  .st-key-dialogue-heading [class*="st-key-round-clock"] {
+    display:grid; grid-template-columns:auto 1fr; gap:.4rem; align-items:center;
+    padding-left:0; border:none;
+  }
+  .st-key-dialogue-heading [class*="st-key-round-clock"] > :last-child { grid-column:1/-1; }
+  .st-key-track [data-testid="stHorizontalBlock"] { gap:.5rem; }
+  .st-key-track [class*="st-key-offer-term-"] { padding:.45rem .65rem; }
+  /* The decision bar wraps instead of clipping: caption on its own line,
+     the two buttons share the row and shrink to fit. */
+  .st-key-decision { padding: .7rem .8rem; }
+  .st-key-on-the-table { flex-wrap: wrap; row-gap: .4rem; }
+  .st-key-on-the-table [data-testid="stCaptionContainer"] { flex: 1 1 100%; }
+  .st-key-on-the-table button { flex: 1 1 9rem; }
+  .st-key-home-copy .hero-title { padding-top:.5rem; }
+  .st-key-home-copy [data-testid="stCaptionContainer"] { max-width:45%; }
+  .st-key-home-actions button p { font-size:.82rem; }
+  .st-key-home_create button [data-testid="stIconMaterial"] { display:none; }
+}
+@media (max-width:768px) {
+  [data-testid="stMainBlockContainer"] { padding-top: .65rem; }
+  .st-key-mobile-brand .brand-lockup { margin-left: 3.35rem; }
+}
+
+/* --- Redo round (Dec 2026): no sidebar, neutral notices, logo button --- */
+
+/* There is no sidebar any more: navigation, the theme toggle and the
+   profile all live in the top bar. Hide the sidebar and its button. */
+[data-testid="stSidebar"],
+[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapseButton"] { display: none !important; }
+
+/* A notice is neutral text, never a green status bar. */
+.st-key-notice {
+  border-left: 3px solid #C9A227; background: #FFFCF6;
+  border-radius: 0 12px 12px 0; padding: .7rem 1rem;
+}
+.st-key-notice p { margin: 0; }
+
+/* The logo is a button home: the wordmark in serif, no button chrome. */
+.st-key-logo-home { gap: .45rem; }
+.st-key-logo-home .brand-lockup img { width: 40px; height: 40px; }
+.st-key-logo-home button {
+  background: transparent !important; border: none !important;
+  box-shadow: none !important; padding: .2rem 0 !important; min-height: 0 !important;
+}
+.st-key-logo-home button p {
+  font: 600 1.45rem/1.1 "Cinzel", Georgia, serif !important;
+  letter-spacing: -0.02em; color: var(--brand-ink, #211C17);
+}
+.st-key-logo-home button:hover p { text-decoration: underline; }
+
+/* The top bar wraps on narrow screens instead of clipping. */
+.st-key-top-nav [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+.st-key-top-nav-links { flex: 1 1 auto; }
+
+/* Sketch 1 practice cards: marble cards, serif caps titles, the
+   "Practise this" link underlined like the sketch. */
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) { border-top: 3px solid #E8C18B; }
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) strong {
+  font-family: "Cinzel", Georgia, serif; letter-spacing: .04em;
+  text-transform: uppercase; font-size: 1.05rem;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) button p { text-decoration: underline; }
+.st-key-practice-custom strong { font-size: 1.6rem; }
+
+/* "How it works" without a video yet: real screenshots cycle, one step
+   at a time, with the captions below. */
+.how-slideshow {
+  position: relative; aspect-ratio: 16 / 10; overflow: hidden;
+  border-radius: 20px; box-shadow: var(--shadow); background: #141210;
+}
+.how-slideshow img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: top center; opacity: 0;
+  animation: how-fade 15s infinite;
+}
+.how-slideshow img:nth-child(2) { animation-delay: 5s; }
+.how-slideshow img:nth-child(3) { animation-delay: 10s; }
+@keyframes how-fade {
+  0% { opacity: 0; }
+  4% { opacity: 1; }
+  33% { opacity: 1; }
+  38% { opacity: 0; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .how-slideshow img { animation: none; opacity: 1; position: static; }
+  .how-slideshow img + img { display: none; }
+  .how-slideshow { aspect-ratio: auto; }
+}
+
+/* Top bar on phones (kept last: it must beat the generic top-nav rules
+   above). The three tabs share one full row instead of stacking, with
+   the logo above and toggle + profile below. The links container holds
+   the buttons directly (no column wrappers); its element-container
+   wrapper is the flex item that takes the full row. */
+@container workspace (max-width: 630px) {
+  .st-key-top-nav [data-testid="stHorizontalBlock"]
+    > [data-testid="stLayoutWrapper"]:has(> .st-key-top-nav-links) {
+    flex: 1 1 100%; min-width: 0;
+  }
+  .st-key-top-nav .st-key-top-nav-links {
+    flex: 1 1 100%; flex-wrap: nowrap; gap: .1rem;
+  }
+  .st-key-top-nav-links button { flex: 1 1 0; min-width: 0; padding-inline: .3rem; }
+  .st-key-top-nav-links button p { font-size: .88rem; white-space: nowrap; }
+  .st-key-logo-home button p { font-size: 1.15rem !important; }
+}
+
+/* --- Round 3 (Dec 2026): the design as in Roni's references ---
+   Classical marble busts, black/cream split, serif display type, gold +
+   dark-red accents, photographic columns framing the page, marble cards.
+   Behaviour is unchanged from round 2 (clickable cards, 10 examples,
+   Home = the home tab, no search/mic/date/status bar, online-only). */
+
+/* Flat warm cream page, as in the references (no radial wash). */
+.stApp { background-color: #F4EEE1; background-image: none; }
+
+/* Buttons are rectangles in the references, never pills. */
+:is(.stApp, [role="dialog"]) button { border-radius: 6px; }
+
+/* Hero: a flat black panel, edge to edge between the columns on desktop
+   (the 90px flanks are the photographic columns' width); no rounded
+   corners, no gold rule under it. On phones it stays a rounded card.
+   Round 4: max-width: none is the fix — Streamlit caps every vertical
+   block at max-width: 100%, which clamped the calc() width to the main
+   column (1220px) on viewports wider than 1420px and left a wide empty
+   cream strip on the right (Roni's 1600px screenshot). */
+.st-key-overview-header { border-bottom: none; }
+@media (min-width: 1100px) {
+  .st-key-overview-header {
+    width: calc(100vw - 180px);
+    max-width: none;
+    margin-left: calc(50% - 50vw + 90px);
+    border-radius: 0; box-shadow: none;
+  }
+  /* The practice room breaks out the same way: title, round clock and
+     the three-column workspace span between the columns instead of
+     sitting as a narrow centred column with empty margins. */
+  .st-key-dialogue-heading,
+  .st-key-practice-workspace {
+    width: calc(100vw - 180px);
+    max-width: none;
+    margin-left: calc(50% - 50vw + 90px);
+  }
+}
+/* Athena is on black now, so no fade is needed at the image's edge. */
+.hero-athena { mask-image: none; }
+/* Gold "Start practising": a rectangular gold button with a dark border,
+   as in the reference — not a pill. */
+.st-key-home-actions button { border-radius: 4px; }
+.st-key-overview_practise button[kind="primary"] {
+  background: #C9A227; border: 1.5px solid #8A6D1B; color: #141210;
+  padding: .7rem 1.4rem;
+}
+.st-key-overview_practise button[kind="primary"]:hover { background: #D9A441; }
+.st-key-overview_practise button[kind="primary"] p { color: #141210; font-weight: 700; }
+/* "See how it works" is an underlined cream link on the black panel. */
+.st-key-home_demo button { padding-inline: .25rem; }
+.st-key-home_demo button p {
+  color: #FBF7EF; text-decoration: underline; text-underline-offset: 3px;
+}
+
+/* Practice cards: marble, thin border, small radius — as in the
+   references. The wrapper carries the radius, the inner div the marble. */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass)) {
+  border-radius: 6px; box-shadow: 0 2px 8px #58381910;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) {
+  background-image: url("/app/static/images/marble-card.webp");
+  background-size: cover; border-top: 1px solid #D8CBB6; border-radius: 6px;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) [data-testid="stCaptionContainer"] { color: #4A4238; }
+
+/* The counterpart's bubbles are white, as in the practice-room reference. */
+[class*="st-key-them-"] { background: #FFFFFF; }
+.st-key-dialogue [class*="st-key-them-"] {
+  background: #FFFFFF; border: 1px solid #DDCAB4;
+}
+/* The track is a plain white card: no walnut top edge. */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> .st-key-track) {
+  border-top: none;
+}
+
+/* My negotiations: the filter pills are text tabs with a gold underline
+   on the active one, as in the reference; the "Show" label is not shown. */
+.st-key-negotiations_tab label { display: none; }
+.st-key-negotiations_tab [role="radiogroup"] { gap: 0; }
+.st-key-negotiations_tab [role="radio"] {
+  background: transparent !important; border: none !important;
+  border-radius: 0 !important; box-shadow: none !important;
+  padding: .4rem .15rem !important; margin-right: 1.6rem;
+  font-weight: 500;
+}
+.st-key-negotiations_tab [role="radio"][aria-checked="true"] {
+  box-shadow: inset 0 -3px 0 #C9A227 !important; font-weight: 700;
+}
+/* "New negotiation" and "Continue" are black rectangles; the other row
+   actions are white rectangles with a dark border. */
+.st-key-negotiations_new button[kind="primary"],
+[class*="st-key-neg-row-"] button[kind="primary"] {
+  background: #141210; border-color: #141210; border-radius: 4px;
+}
+.st-key-negotiations_new button[kind="primary"] p,
+[class*="st-key-neg-row-"] button[kind="primary"] p { color: #FFFFFF; }
+[class*="st-key-neg-row-"] button[kind="secondary"] {
+  background: #FFFFFF; border: 1px solid #211C17; border-radius: 4px;
+}
+[class*="st-key-neg-row-"] button[kind="secondary"] p { color: #211C17; }
+
+/* --- Round 3, continued: practice room, photographic columns --- */
+
+/* The counterpart's black panel on the left of the practice room, as in
+   the reference: bust on black, name in serif caps, role and traits
+   below in muted cream. */
+.st-key-counterpart-panel {
+  background: #141210; border-radius: 12px; padding: 1rem .9rem 1.1rem;
+  color: #F4EEE1; text-align: center;
+}
+.st-key-counterpart-panel .counterpart-bust {
+  width: 100%; display: block; border-radius: 8px; margin-bottom: .7rem;
+}
+.st-key-counterpart-panel [data-testid="stMarkdownContainer"] p {
+  font-family: "Cinzel", Georgia, serif; font-weight: 700;
+  letter-spacing: .06em; color: #F4EEE1; margin-bottom: .15rem;
+}
+.st-key-counterpart-panel [data-testid="stCaptionContainer"] { color: #CFC4B2; }
+
+/* On narrow screens the room stacks: the counterpart panel becomes a slim
+   black strip (name, role, traits) so the chat stays reachable. Round 4:
+   the bust stays visible as a small round thumb — the panel is never
+   imageless, on any width. */
+@container workspace (max-width: 839px) {
+  .st-key-counterpart-panel { padding: .7rem .9rem; }
+  .st-key-counterpart-panel .counterpart-bust {
+    width: 72px; height: 72px; object-fit: cover; object-position: center 12%;
+    border-radius: 50%; margin: 0 auto .45rem;
+  }
+}
+
+/* Content clears the photographic columns: on desktop the main column and
+   the pinned chat input start 100px in from each edge (the columns are
+   90px wide), so no card or text paints over the photos. The hero's
+   full-bleed calc is independent of this padding, so it still spans
+   exactly between the columns. */
+@media (min-width: 1100px) {
+  [data-testid="stMainBlockContainer"] { padding-left: 100px; padding-right: 100px; }
+  [data-testid="stBottomBlockContainer"] { padding-left: 100px; padding-right: 100px; }
+}
+
+/* The intro screen's three difficulty pills must all fit on a phone —
+   at 390px the third one ran off the right edge. (Worded without the
+   screen's title: the test helper counts the injected stylesheet as page
+   text, so a literal title here would trip "the intro is skipped" tests.) */
+.st-key-intro_difficulty [role="radiogroup"] { flex-wrap: wrap; }
+
+/* Round 6: WhatsApp-style character counter. Invisible until the user is
+   near the limit — the script toggles display and the warn/limit classes,
+   so a normal message shows no count at all. */
+.char-counter {
+  display: none;
+  text-align: right;
+  font-size: 0.8rem;
+  color: #645244;
+  padding-top: 0.15rem;
+}
+.char-counter-warn,
+.char-counter-limit {
+  color: var(--clay);
+  font-weight: 600;
+}
+
+/* Round 6: Streamlit shows its own "N/500" count inside the chat input
+   whenever max_chars is set — even for a short message. The count must
+   appear only near the limit (WhatsApp-style), so hide the built-in one;
+   the counter below the input is the only count shown. */
+#stChatInputInstructions { display: none; }
+
+/* Reference layout: limestone canvas, complete classical silhouettes and
+   rectangular, inset-framed actions. These rules also cover Streamlit's
+   layout wrappers; no generated class names or fixed device heights. */
+:root {
+  --paper: #FFFFFF;
+  --rule: #C7C1B4;
+  --gold: #B08A43;
+  --r-card: 2px;
+  --shadow: none;
+}
+.stApp { background: #EEEAE2; }
+[data-testid="stMainBlockContainer"] {
+  max-width: 1164px;
+  padding: 1.4rem 2rem 3rem;
+}
+[data-testid="stBottomBlockContainer"] {
+  max-width: 1164px; padding-inline: 2rem;
+}
+:is(.stApp, [role="dialog"]) :is(h1, h2, h3) {
+  font-weight: 400; letter-spacing: -.025em;
+  font-variant-caps: small-caps;
+}
+.stApp h1 { font-size: clamp(2rem, 3.5vw, 3.25rem) !important; }
+.stApp h2 { font-size: 1.9rem; padding-block: .5rem .3rem; }
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlockBorderWrapper"] {
+  border-radius: 2px; box-shadow: none;
+}
+:is(.stApp, [role="dialog"]) button {
+  border-radius: 0; min-height: 44px;
+}
+:is(.stApp, [role="dialog"]) button[kind="primary"] {
+  background: #211C17; border: 1px solid #211C17;
+  box-shadow: inset 0 0 0 3px #211C17, inset 0 0 0 4px #C5B48D;
+  color: #FBF7EF;
+}
+:is(.stApp, [role="dialog"]) button[kind="primary"]:hover:not(:disabled) {
+  background: #383127; border-color: #383127;
+}
+:is(.stApp, [role="dialog"]) button:disabled { cursor: default; }
+:is(.stApp, [role="dialog"]) button:focus-visible {
+  outline: 2px solid #8A6D1B; outline-offset: 4px;
+}
+.st-key-top-nav { border: 0; padding: 0 0 .6rem; margin-bottom: .1rem; }
+.st-key-top-nav > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {
+  flex-wrap: nowrap; justify-content: space-between; align-items: center;
+}
+.st-key-top-nav > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > .stElementContainer {
+  flex: 1 1 auto; width: auto;
+}
+.st-key-top-nav [data-testid="stLayoutWrapper"]:has(> .st-key-top-nav-links) {
+  flex: 0 0 auto; width: auto;
+}
+.st-key-top-nav-links { gap: 1.5rem; flex-wrap: nowrap; }
+.st-key-top-nav .brand-wordmark {
+  font: 400 1.9rem/1.2 "Cinzel", Georgia, serif;
+  font-variant-caps: small-caps; letter-spacing: -.035em;
+}
+.st-key-top-nav button:is([kind="primary"], [kind="tertiary"]) {
+  background: transparent; border: 0; border-radius: 0;
+  box-shadow: none; color: #211C17; padding: .5rem .15rem .8rem;
+}
+.st-key-top-nav button[kind="primary"],
+.st-key-top-nav button[kind="primary"]:disabled {
+  background: transparent; color: #211C17; opacity: 1;
+  box-shadow: inset 0 -4px 0 #A5803E;
+}
+.st-key-top-nav button[kind="primary"]:hover { background: transparent; }
+.st-key-top-nav button p { font-size: 1.05rem; }
+.st-key-top-nav button[kind="primary"] p { color: #211C17; }
+.st-key-top-nav .st-key-mobile_navigation { display: none; }
+.st-key-overview-header {
+  background: #0D0C09; border: 0; border-radius: 0; box-shadow: none;
+  min-height: 562px; padding: 3.5rem clamp(2rem, 5.4vw, 5.5rem);
+  overflow: hidden; justify-content: center;
+}
+.st-key-home-copy { max-width: 49%; gap: 1.5rem; }
+.st-key-home-copy .hero-title {
+  font: 400 clamp(2.8rem, 4.1vw, 4rem)/1.14 "Cinzel", Georgia, serif !important;
+  font-variant-caps: small-caps !important;
+  letter-spacing: -.03em; text-transform: none;
+  padding: 0; color: #FBF7EF;
+}
+.hero-title span { display: block; }
+.st-key-home-copy > .stElementContainer:has([data-testid="stMarkdownContainer"]) {
+  max-width: 28rem;
+}
+.st-key-home-copy [data-testid="stMarkdownContainer"] p {
+  font-size: 1.15rem; font-weight: 400; line-height: 1.75; color: #EDE6D6;
+}
+.st-key-home-actions { gap: 1.5rem; flex-wrap: nowrap; }
+.st-key-home-actions button { border-radius: 0; }
+.st-key-overview_practise button[kind="primary"] {
+  padding: .9rem 1.5rem; background: #CDA963; border: 1px solid #CDA963;
+  box-shadow: inset 0 0 0 4px #CDA963, inset 0 0 0 5px #403522;
+}
+.st-key-overview_practise button[kind="primary"]:hover { background: #DBBC80; }
+.st-key-overview_practise button[kind="primary"] p { color: #141210; font-size: 1rem; }
+.st-key-home_demo button p { font-size: 1rem; color: #FBF7EF; }
+.hero-athena {
+  position: absolute; top: auto; bottom: 0; right: 2%;
+  width: 49%; height: 111%; max-height: none;
+  object-fit: contain; object-position: center bottom;
+  mask-image: none; border-radius: 0; pointer-events: none;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) {
+  border: 1px solid #B8AD96; border-bottom: 4px solid #948260;
+  border-radius: 0; background-color: #E7E0D0; background-size: cover;
+  padding: 1.1rem 1.4rem .7rem; gap: .3rem;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) > .stElementContainer > [data-testid="stMarkdownContainer"] p {
+  font: 400 1.45rem/1.25 "Cinzel", Georgia, serif;
+  font-variant-caps: small-caps;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) [data-testid="stCaptionContainer"] {
+  font-size: .95rem; color: #494238;
+}
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) button { padding: .35rem 0; }
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) button p { font-weight: 600; text-decoration: underline; text-underline-offset: 5px; }
+[class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass):has(button:focus-visible) { outline-color: #8A6D1B; }
+.st-key-negotiations-head { margin-top: 1.5rem; margin-bottom: 1.4rem; }
+.st-key-negotiations-head h1 { padding: 0; }
+.st-key-negotiations_new button { min-width: 190px; min-height: 54px; }
+.st-key-negotiations_tab { border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
+.st-key-negotiations_tab [role="radiogroup"] { display: flex; flex-wrap: wrap; }
+.st-key-negotiations_tab [role="radio"] { margin-right: 2rem; min-height: 44px; }
+.st-key-negotiations_tab [role="radio"][aria-checked="true"] {
+  box-shadow: inset 0 -4px 0 #A5803E !important;
+}
+[class*="st-key-neg-row-"] { padding-top: .6rem; gap: .8rem; }
+[class*="st-key-neg-row-"] [data-testid="stHorizontalBlock"] { gap: 1.5rem; }
+[class*="st-key-neg-row-"] strong {
+  font-weight: 400; font-size: 1.35rem; line-height: 1.3;
+  letter-spacing: -.025em; font-variant-caps: small-caps; text-transform: none;
+}
+[class*="st-key-neg-row-"] button { min-height: 50px; }
+[class*="st-key-neg-row-"] button[kind="secondary"] {
+  background: #F8F5EF; border: 1px solid #B8B0A1;
+}
+.st-key-negotiations_new button[kind="primary"],
+[class*="st-key-neg-row-"] button[kind="primary"] { border-radius: 0; }
+[class*="st-key-neg-row-"] [data-testid="stCaptionContainer"] { font-size: .95rem; }
+.st-key-room-heading, .st-key-setup-heading, .st-key-result-heading {
+  background: transparent; box-shadow: none; border: 0; border-radius: 0;
+  padding: 1.5rem 0 .8rem;
+}
+.st-key-dialogue-heading, .st-key-practice-workspace { margin-inline: 0; width: 100%; }
+.st-key-dialogue-heading { border-bottom: 1px solid var(--rule); padding-bottom: .7rem; }
+.st-key-dialogue-heading h1 { font-size: clamp(1.45rem, 2.3vw, 2.3rem) !important; }
+.st-key-practice-workspace { background: none; align-items: stretch; gap: 1.25rem; }
+.st-key-dialogue { background: transparent; padding: .75rem 0; border-radius: 0; box-shadow: none; }
+.st-key-dialogue [data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"] { display: none; }
+.st-key-dialogue [data-testid="stChatMessage"] { padding: 0; }
+.st-key-dialogue [data-testid="stChatMessageContent"] { min-width: 0; width: 100%; }
+.st-key-dialogue [class*="st-key-you-"], .st-key-dialogue [class*="st-key-them-"] {
+  border-radius: 0; padding: .8rem 1rem; max-width: 84%;
+}
+.st-key-dialogue [class*="st-key-them-"] { margin-right: auto; }
+.st-key-dialogue [class*="st-key-you-"] { background: #211C17; margin-left: auto; }
+.st-key-dialogue [class*="st-key-you-"] p { background: transparent; }
+.st-key-dialogue [class*="st-key-branchrow-"] button { min-height: 32px; }
+.st-key-counterpart-panel {
+  position: relative; background: #141210; border-radius: 0;
+  padding: 1.4rem 1.2rem 0; text-align: left; height: 540px !important;
+  max-height: 540px; min-height: 0; gap: .4rem;
+}
+.st-key-counterpart-panel > .stElementContainer:has(.counterpart-bust) {
+  position: absolute; bottom: 0; left: 0; width: 100%;
+}
+.st-key-counterpart-panel .counterpart-bust {
+  width: 100%; max-width: none; height: auto;
+  max-height: 340px; object-fit: contain; object-position: center bottom;
+  margin: 0; border-radius: 0; mix-blend-mode: lighten;
+}
+.st-key-counterpart-panel [data-testid="stMarkdownContainer"] p { font-weight: 400; font-size: 1.3rem; }
+:is(.st-key-offer-panel, .st-key-offer-statue) .offer-art {
+  width: 100%; height: auto; max-height: 260px; object-fit: contain;
+  object-position: center bottom; margin: 0; mask-image: none;
+}
+.st-key-offer-panel .st-key-track { overflow: visible; border-radius: 0; }
+.st-key-track [class*="st-key-offer-term-"] { background: transparent; border-radius: 0; }
+.st-key-decision { border-radius: 0; padding: .75rem; }
+.st-key-on-the-table { flex-wrap: wrap; }
+[data-testid="stChatInput"] { border: 1px solid #B8B0A1; border-radius: 0; box-shadow: none; background: #FFFFFF; }
+@media (min-width: 1100px) {
+  [data-testid="stMainBlockContainer"], [data-testid="stBottomBlockContainer"] {
+    width: 100%; max-width: none;
+    padding-inline: max(150px, calc((100vw - 1100px) / 2));
+  }
+  .stApp::before, .stApp::after {
+    width: min(12vw, 190px); top: 24px; bottom: 0;
+    background-image: url("/app/static/images/corinthian-column.webp");
+    background-size: 100% auto; background-position: top center;
+  }
+  .stApp::before { left: 1.1vw; }
+  .stApp::after { right: 1.1vw; transform: scaleX(-1); }
+  .st-key-overview-header {
+    width: 80vw; max-width: none; margin-left: calc((100% - 80vw) / 2);
+  }
+}
+@container workspace (min-width: 840px) {
+  .st-key-practice-workspace { grid-template-columns: minmax(155px,.75fr) minmax(0,1.8fr) minmax(220px,1fr); }
+}
+@media (max-width: 1099px) and (min-width: 701px) {
+  .st-key-overview-header { min-height: 480px; padding: 2.5rem; }
+  .st-key-home-copy .hero-title { font-size: clamp(2.5rem, 4.6vw, 3.5rem) !important; }
+  .st-key-home-copy { max-width: 51%; }
+  .hero-athena { width: 49%; height: 103%; right: 0; }
+  .st-key-home-actions { gap: .6rem; flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  [data-testid="stMainBlockContainer"] { width: 100%; padding: .8rem 1.1rem 2rem; }
+  [data-testid="stBottomBlockContainer"] { width: 100%; padding: .5rem 1.1rem max(.5rem, env(safe-area-inset-bottom)); }
+  .st-key-top-nav { margin: 0; padding: 0 0 .6rem; }
+  .st-key-top-nav .brand-wordmark { font-size: 1.45rem; }
+  .st-key-top-nav [data-testid="stLayoutWrapper"]:has(> .st-key-top-nav-links) { display: none; }
+  .st-key-top-nav .st-key-mobile_navigation { display: block; width: 44px; flex: 0 0 44px; }
+  .st-key-mobile_navigation [data-testid="stPopoverButton"] {
+    width: 44px; height: 44px; border: 0; padding: .5rem; background: transparent;
+  }
+  .st-key-mobile_navigation [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"],
+  .st-key-mobile_navigation [data-testid="stPopoverButton"] [data-testid="stIconMaterial"]:last-child { display: none; }
+  .st-key-overview-header {
+    width: calc(100% + 2.2rem); max-width: none; margin-left: -1.1rem;
+    min-height: 360px; padding: 1rem 1.1rem; overflow: hidden;
+    border-radius: 0; justify-content: flex-start;
+  }
+  .st-key-home-copy { position: static; width: 100%; max-width: 100%; gap: 0; }
+  .st-key-home-copy .hero-title {
+    position: relative; z-index: 2; max-width: 100%;
+    font-size: clamp(1.7rem, 7.3vw, 2.5rem) !important;
+    line-height: 1.12; padding: 0; letter-spacing: -.02em;
+  }
+  .hero-title span { display: inline; }
+  .st-key-home-copy > .stElementContainer:has([data-testid="stMarkdownContainer"]) { display: none; }
+  .st-key-home-actions { position: absolute; bottom: 1.25rem; left: 1.1rem; width: auto; z-index: 2; }
+  .st-key-overview_practise button[kind="primary"] { padding: .65rem .85rem; min-height: 46px; }
+  .st-key-home_demo { display: none; }
+  .hero-athena {
+    position: absolute; bottom: -1px; top: auto; right: -4%;
+    width: 76%; height: 290px; max-height: none; object-fit: contain;
+    object-position: right bottom; border-radius: 0;
+  }
+  .stApp h2 { font-size: 1.45rem; }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) { padding: .6rem .9rem .35rem; }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) > .stElementContainer > [data-testid="stMarkdownContainer"] p { font-size: 1.15rem; }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) [data-testid="stCaptionContainer"] { font-size: .85rem; }
+  .st-key-negotiations-head { flex-wrap: wrap; margin-top: .5rem; margin-bottom: .5rem; }
+  .st-key-negotiations-head h1 { font-size: 2rem !important; }
+  .st-key-negotiations-head:has(.st-key-negotiations_new) { gap: .5rem; }
+  .st-key-negotiations_new { width: 100%; }
+  .st-key-negotiations_new button { width: 100%; min-height: 46px; }
+  .st-key-negotiations_tab [role="radiogroup"] { gap: .3rem .85rem; }
+  .st-key-negotiations_tab [role="radio"] { margin: 0; font-size: .8rem; padding-inline: 0 !important; }
+  [class*="st-key-neg-row-"] [data-testid="stHorizontalBlock"] {
+    display: grid; grid-template-columns: minmax(0,1fr) 100px 30px; gap: .25rem .5rem;
+  }
+  [class*="st-key-neg-row-"] [data-testid="stColumn"] { width: 100%; }
+  [class*="st-key-neg-row-"] [data-testid="stColumn"]:first-child { grid-column: 1; grid-row: 1; }
+  [class*="st-key-neg-row-"] [data-testid="stColumn"]:nth-child(2) { grid-column: 1; grid-row: 2; }
+  [class*="st-key-neg-row-"] [data-testid="stColumn"]:nth-child(3) { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+  [class*="st-key-neg-row-"] [data-testid="stColumn"]:nth-child(4) { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+  [class*="st-key-neg-row-"] strong { font-size: 1.12rem; }
+  [class*="st-key-neg-row-"] [data-testid="stCaptionContainer"],
+  [class*="st-key-neg-row-"] [data-testid="stMarkdownContainer"] p { font-size: .85rem; }
+  [class*="st-key-neg-row-"] button { min-height: 44px; padding-inline: .35rem; }
+  .st-key-practice-workspace { display: flex; flex-direction: column; gap: .9rem; }
+  .st-key-counterpart-panel { height: auto !important; max-height: none; min-height: 108px; padding: .75rem 100px .75rem .8rem; }
+  .st-key-counterpart-panel > .stElementContainer:has(.counterpart-bust) {
+    position: absolute; left: auto; right: .5rem; bottom: 0; width: 85px; margin: 0;
+  }
+  .st-key-counterpart-panel .counterpart-bust { width: 85px; height: 105px; margin: 0; object-fit: contain; border-radius: 0; }
+  :is(.st-key-offer-panel, .st-key-offer-statue) .offer-art { display: none; }
+  .st-key-dialogue-heading { margin: 0; width: 100%; }
+  .st-key-dialogue-heading [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  .st-key-dialogue [class*="st-key-you-"], .st-key-dialogue [class*="st-key-them-"] { max-width: 92%; }
+  .st-key-on-the-table button { flex: 1 1 auto; }
+}
+/* Nine-slice the column: the capital keeps its proportions while only the
+   straight shaft extends with the viewport. Never stretch the ornament. */
+@media (min-width: 1100px) {
+  .stApp::before, .stApp::after {
+    --column-width: min(12vw, 190px);
+    background: none;
+    border-style: solid; border-color: transparent;
+    border-width: calc(var(--column-width) * .76) 0 0;
+    border-image-source: url("/app/static/images/corinthian-column.webp");
+    border-image-slice: 550 0 0 fill;
+    border-image-width: calc(var(--column-width) * .76) 0 0;
+    border-image-repeat: stretch;
+    box-sizing: border-box;
+  }
+}
+.hero-athena { height: 100%; bottom: 0; }
+@media (max-width: 700px) {
+  .st-key-mobile_navigation [data-testid="stPopoverButton"]::before { content: ""; display: block; width: 21px; height: 10px; border-block: 1.5px solid #211C17; flex: none; }
+  .st-key-mobile_navigation [data-testid="stPopoverButton"] > div > div[aria-hidden="true"] { display: none; }
+  .st-key-mobile_navigation [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] {
+    display: block; position: absolute; width: 1px; height: 1px; padding: 0;
+    clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+  }
+  .hero-athena { right: 1rem; bottom: -1px; height: 280px; width: 70%; }
+}
+@media (max-width: 700px) {
+  /* The card itself is the touch target; keep the action's accessible
+     name while using the compact title-and-description reference layout. */
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass)
+    > [class*="st-key-practice_"] { height: 0; min-height: 0; }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass)
+    > [class*="st-key-practice_"] button { min-height: 0; height: 0; padding: 0; border: 0; }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass)
+    > [class*="st-key-practice_"] button [data-testid="stMarkdownContainer"] {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+}
+@media (max-width: 700px) {
+  [data-testid="stHorizontalBlock"]:has([class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass)) { flex-wrap: wrap; }
+  [data-testid="stHorizontalBlock"]:has([class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass)) > [data-testid="stColumn"] {
+    flex: 1 1 100%; width: 100%;
+  }
+}
+/* Stable row containers prevent Streamlit's minimum column widths from
+   pushing the overflow menu onto another line. Reading order is unchanged. */
+.st-key-negotiations_tab { width: 100% !important; }
+[class*="st-key-neg-row-"] {
+  display: grid; grid-template-columns: 2.1fr 1.6fr 1.7fr 150px 32px;
+  align-items: center; gap: 1.25rem; padding: 1.35rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+[class*="st-key-neg-row-"] > * { min-width: 0; }
+[class*="st-key-neg-title-"], [class*="st-key-neg-person-"], [class*="st-key-neg-status-"] { gap: .2rem; }
+[class*="st-key-neg-row-"] [data-testid="stPopoverButton"] {
+  width: 32px; min-width: 32px; border: 0; padding: 0; background: transparent;
+}
+[class*="st-key-neg-row-"] [data-testid="stPopoverButton"] > div > div[aria-hidden="true"] { display: none; }
+@media (max-width: 1000px) and (min-width: 701px) {
+  [class*="st-key-neg-row-"] { grid-template-columns: 1.7fr 1.1fr 1.5fr 110px 30px; gap: .6rem; }
+}
+@media (max-width: 700px) {
+  .st-key-negotiations-head { display: block; }
+  .st-key-negotiations-head > * { width: 100%; min-width: 0; }
+  .st-key-negotiations-head h1 { font-size: 1.8rem !important; }
+  .st-key-negotiations_new {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
+    width: 100%; padding: .8rem 1.1rem; background: #EEEAE2;
+  }
+  .stApp:has(.st-key-negotiations-head) [data-testid="stMainBlockContainer"] { padding-bottom: 6rem; }
+  [class*="st-key-neg-row-"] {
+    grid-template-columns: minmax(0,1fr) 96px 24px;
+    gap: .15rem .5rem; padding: .9rem 0;
+  }
+  [class*="st-key-neg-row-"] > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  [class*="st-key-neg-row-"] > :nth-child(2) { grid-column: 1; grid-row: 2; }
+  [class*="st-key-neg-row-"] > :nth-child(3) { grid-column: 1; grid-row: 3; }
+  [class*="st-key-neg-row-"] > :nth-child(4) { grid-column: 2; grid-row: 1 / 4; }
+  [class*="st-key-neg-row-"] > :nth-child(5) { grid-column: 3; grid-row: 1 / 4; }
+  [class*="st-key-neg-row-"] [data-testid="stPopoverButton"] { width: 24px; min-width: 24px; }
+}
+
+/* Keep the visual offer/actions/advisor column together while preserving
+   the conversation's accessible reading order in the document. */
+.st-key-offer-panel { gap: .75rem; }
+.st-key-offer-panel .st-key-track { gap: .35rem; }
+.st-key-offer-panel [class*="st-key-offer-term-"] { padding: .45rem 0; border-top: 1px solid var(--rule); }
+.st-key-practice-workspace .st-key-decision { border: 0; background: transparent; padding: 0; }
+.st-key-practice-workspace .st-key-on-the-table { gap: .5rem; }
+.st-key-practice-workspace .st-key-on-the-table > .stElementContainer:has([data-testid="stCaptionContainer"]) { flex-basis: 100%; }
+.st-key-practice-workspace .st-key-on-the-table button { min-height: 44px; }
+.st-key-counterpart-panel [data-testid="stCaptionContainer"] { color: #D4CEC2; }
+.st-key-offer-statue { display: none; }
+@container workspace (min-width: 840px) {
+  .st-key-practice-workspace { grid-template-rows: auto auto 1fr; }
+  .st-key-practice-workspace > :is(.st-key-counterpart-panel,:has(> .st-key-counterpart-panel),.st-key-dialogue,:has(> .st-key-dialogue)) { grid-row: 1 / 4; }
+  .st-key-practice-workspace > :is(.st-key-offer-panel,:has(> .st-key-offer-panel)) { grid-row: 1; }
+  .st-key-practice-workspace > :is(.st-key-decision,:has(> .st-key-decision)) { grid-column: 3; grid-row: 2; }
+  .st-key-practice-workspace > :is(.st-key-offer-statue,:has(> .st-key-offer-statue)) { grid-column: 3; grid-row: 3; }
+  .st-key-offer-statue { display: flex; }
+}
+@media (min-width: 701px) and (max-width: 1099px) {
+  .hero-athena { height: 103%; bottom: -3%; }
+}
+/* Carry the reference's flat card shapes and antique gold into the
+   preparation and review screens, which share the same visual language. */
+:root { --clay: #6F5427; }
+[class*="st-key-box-"], [class*="st-key-feedback-"], .st-key-coach-next,
+.st-key-coach-observations, .st-key-draft-card, .st-key-setup-editor,
+[class*="st-key-arg-"], [class*="st-key-quote-"] { border-radius: 2px; }
+[class*="st-key-numt-"] p { color: #6F5427; }
+.stApp .bar-dot { background: #9A7635 !important; }
+.stApp .bar-fill { background: #CCAF77 !important; }
+.st-key-round-clock, .st-key-round-clock-late { border-left-color: #A5803E; }
+.round-meter .played, .st-key-round-clock-late .round-meter .played { background: #9A7635; }
+.st-key-dialogue-heading h1 { font-size: clamp(1.3rem, 1.7vw, 1.8rem) !important; }
+.st-key-offer-panel [data-testid="stColumn"]:first-child [class*="st-key-offer-term-"] strong {
+  display: block; font: 400 2rem/1.15 "SourceSerif4", Georgia, serif;
+}
+@media (min-width: 1250px) {
+  /* Match the pinned message input to the conversation column, leaving the
+     counterpart and offer columns clear, including on wide monitors. */
+  .stApp:has(.st-key-practice-workspace) [data-testid="stBottomBlockContainer"] {
+    --workspace-width: min(1100px, calc(100vw - 410px));
+    --page-inset: max(205px, calc((100vw - 1100px) / 2));
+    padding-left: calc(var(--page-inset) + (var(--workspace-width) - 2.5rem) * .211267606 + 1.25rem);
+    padding-right: calc(var(--page-inset) + (var(--workspace-width) - 2.5rem) * .281690141 + 1.25rem);
+  }
+  /* The fixed input paints only beneath the conversation. Its full-width
+     backdrop must not conceal the lower half of either statue. */
+  .stApp:has(.st-key-practice-workspace) [data-testid="stBottom"] {
+    --workspace-width: min(1100px, calc(100vw - 410px));
+    --page-inset: max(205px, calc((100vw - 1100px) / 2));
+    --input-left: calc(var(--page-inset) + (var(--workspace-width) - 2.5rem) * .211267606 + 1.25rem - 6px);
+    --input-right: calc(var(--page-inset) + (var(--workspace-width) - 2.5rem) * .281690141 + 1.25rem - 6px);
+    clip-path: inset(0 var(--input-right) 0 var(--input-left));
+  }
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) { min-height: 190px; }
+}
+@container workspace (min-width: 840px) {
+  /* The compact summary leaves room for the complete advisor portrait. */
+  .st-key-offer-panel .st-key-track { gap: .15rem; padding: .6rem; }
+  .st-key-offer-panel .st-key-track [data-testid="stHorizontalBlock"] { gap: .2rem; }
+  .st-key-offer-panel [class*="st-key-offer-term-"] { padding: .2rem 0; gap: .1rem; }
+  .st-key-offer-panel [data-testid="stCaptionContainer"] p { line-height: 1.25; font-size: .85rem; }
+  .st-key-offer-panel [data-testid="stColumn"]:not(:first-child) [data-testid="stHtml"] { display: none; }
+  .st-key-offer-panel [data-testid="stColumn"]:first-child [class*="st-key-offer-term-"] strong { font-size: 1.85rem; }
+  .st-key-offer-panel .st-key-track-details { padding-top: .1rem; }
+  .st-key-offer-panel [data-testid="stExpander"] summary { min-height: 32px; padding-block: .2rem; }
+  .st-key-offer-statue .offer-art { max-height: 210px; }
+}
+
+/* The architectural frame belongs to the viewport, outside Streamlit's
+   opaque app layers. Reserve space for the capitals on every desktop page. */
+.stApp::before, .stApp::after { content: none; }
+@media (min-width: 1100px) {
+  body::before, body::after {
+    --column-width: min(12vw, 185px);
+    content: ""; position: fixed; top: 24px; bottom: 0;
+    width: var(--column-width); z-index: 100; pointer-events: none;
+    border-style: solid; border-color: transparent;
+    border-width: calc(var(--column-width) * .76) 0 0;
+    border-image: url("/app/static/images/corinthian-column.webp") 550 0 0 fill / calc(var(--column-width) * .76) 0 0 stretch;
+    box-sizing: border-box;
+  }
+  body::before { left: max(16px, calc((100vw - 1540px) / 2)); }
+  body::after { right: max(16px, calc((100vw - 1540px) / 2)); transform: scaleX(-1); }
+  [data-testid="stMainBlockContainer"], [data-testid="stBottomBlockContainer"] {
+    padding-inline: max(205px, calc((100vw - 1100px) / 2));
+  }
+  .st-key-overview-header {
+    width: min(1280px, calc(100vw - 140px));
+    margin-left: calc((100% - min(1280px, 100vw - 140px)) / 2);
+    padding-inline: 5.5rem;
+  }
+}
+/* A whole silhouette at every width: image sizing never crops the artwork. */
+.hero-athena { height: 100%; bottom: 0; width: 49%; right: 1%; object-fit: contain; }
+@media (min-width: 701px) and (max-width: 1099px) {
+  .hero-athena { height: 100%; bottom: 0; }
+}
+@media (max-width: 700px) {
+  .hero-athena { height: 280px; width: 70%; right: 1rem; bottom: 0; }
+}
+/* Keep the gold action readable in hover, keyboard focus and pressed states. */
+.stApp .st-key-overview_practise button[kind="primary"]:is(:hover,:focus-visible,:active):not(:disabled) {
+  color: #141210; background: #DBBC80; border-color: #DBBC80;
+  box-shadow: inset 0 0 0 4px #DBBC80, inset 0 0 0 5px #403522;
+}
+.stApp .st-key-overview_practise button[kind="primary"]:is(:hover,:focus-visible,:active) p { color: #141210; }
+/* Hide only automatic heading permalinks; real navigation links stay intact. */
+[data-testid="stHeaderActionElements"] { display: none; }
+h1 a[aria-label^="Link to"], h2 a[aria-label^="Link to"], h3 a[aria-label^="Link to"] { display: none; }
+
+/* Preparation and results share the black, marble and antique-gold palette. */
+.st-key-setup-heading, .st-key-result-heading {
+  position: relative; overflow: hidden; min-height: 245px;
+  padding: 2rem 260px 1.5rem 2rem; margin-block: .8rem 1rem;
+  background: #0D0C09; border-bottom: 3px solid #A5803E; color: #FBF7EF;
+}
+:is(.st-key-setup-heading,.st-key-result-heading) :is(h1,p),
+.st-key-setup-heading .overline { color: #FBF7EF; }
+:is(.st-key-setup-heading,.st-key-result-heading) [data-testid="stCaptionContainer"] p { color: #DFD4BE; }
+.st-key-setup-heading .overline { color: #D4B575; }
+.st-key-setup-heading .st-key-setup_discard button { color: #FBF7EF; }
+.st-key-setup-heading .st-key-setup_discard button:hover { color: #FBF7EF; background: #383127; }
+.setup-statue, .result-statue {
+  position: absolute; right: 1.5rem; bottom: 0; width: 215px;
+  height: 235px; object-fit: contain; object-position: bottom center; pointer-events: none;
+}
+.st-key-setup-heading > .stElementContainer:has(.setup-statue),
+.st-key-result-heading > .stElementContainer:has(.result-statue) { position: static; }
+.st-key-setup-page [data-testid="stChatMessage"] {
+  padding: .8rem 1rem; border-radius: 0; background: #F8F5EF;
+  border-left: 2px solid #B49A63; gap: .75rem;
+}
+.st-key-setup-page [data-testid^="stChatMessageAvatar"] { display: none; }
+.st-key-setup-page [data-testid="stChatMessage"]:has(.st-key-draft-card) { padding: 0; border: 0; background: transparent; }
+.st-key-draft-card {
+  border: 1px solid #B8AD96; border-bottom: 4px solid #948260;
+  background: #F8F5EF url("/app/static/images/marble-card.webp") center / cover;
+}
+.st-key-setup-page [class*="st-key-setup_example_"] button {
+  min-height: 64px; font: 400 1rem/1.3 "Cinzel", Georgia, serif;
+  border: 1px solid #B8AD96; border-bottom: 3px solid #948260;
+  background: #E7E0D0 url("/app/static/images/marble-card.webp") center / cover;
+}
+.st-key-setup-page [class*="st-key-setup_example_"] button:hover { border-color: #6F5427; background-color: #E7E0D0; }
+[class*="st-key-feedback-"] { border-top-color: #A5803E; background: #F8F5EF; }
+.st-key-box-table { border-top: 3px solid #A5803E; background: #F8F5EF; }
+[class*="st-key-result-terms-"] { min-height: 0; margin-block: .25rem; }
+.st-key-coach-next { border-color: #A5803E; background: #EEE6D6; }
+/* An unavailable decision has no action frame or hover treatment. */
+.st-key-decision button[kind="primary"]:disabled,
+.st-key-decision-bottom button[kind="primary"]:disabled {
+  border: 0; box-shadow: none; background: transparent;
+  color: #716A60; opacity: 1; padding-inline: .2rem;
+}
+.st-key-decision button[kind="primary"]:disabled p,
+.st-key-decision-bottom button[kind="primary"]:disabled p { color: #716A60; }
+@container workspace (max-width: 839px) {
+  .st-key-offer-panel .st-key-track { padding: .65rem .8rem; gap: .25rem; }
+  .st-key-offer-panel .st-key-track [data-testid="stHorizontalBlock"] {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .5rem;
+  }
+  .st-key-offer-panel .st-key-track [data-testid="stColumn"] { width: 100%; }
+  .st-key-offer-panel [data-testid="stColumn"]:not(:first-child) [data-testid="stHtml"] { display: none; }
+  .st-key-offer-panel .st-key-track [data-testid="stCaptionContainer"] p { font-size: .85rem; line-height: 1.3; }
+  .st-key-counterpart-panel {
+    height: auto !important; max-height: none; min-height: 125px;
+    padding: 1rem 120px 1rem 1rem;
+  }
+  .st-key-counterpart-panel > .stElementContainer:has(.counterpart-bust) {
+    width: 100px; left: auto; right: .75rem; bottom: 0;
+  }
+  .st-key-counterpart-panel .counterpart-bust { width: 100px; height: 120px; object-fit: contain; }
+}
+.st-key-box-chat-help { border-left-color: #A5803E; }
+@media (max-width: 700px) {
+  .st-key-setup-heading, .st-key-result-heading {
+    min-height: 205px; padding: 1.25rem 105px 1rem 1rem;
+    margin-block: .25rem .5rem;
+  }
+  :is(.st-key-setup-heading,.st-key-result-heading) h1 { font-size: 1.7rem !important; }
+  .setup-statue, .result-statue { width: 100px; height: 170px; right: .3rem; }
+  .st-key-setup-page [data-testid="stHorizontalBlock"]:has([class*="st-key-setup_example_"]) { flex-wrap: wrap; }
+  .st-key-setup-page [data-testid="stHorizontalBlock"]:has([class*="st-key-setup_example_"]) > [data-testid="stColumn"] { flex: 1 1 40%; width: 40%; }
+}
+
+/* Compact reference proportions; the architecture is made of real images. */
+.stApp::before, .stApp::after, body::before, body::after { content: none; }
+.stElementContainer:has(#agora-architecture) {
+  position: absolute; width: 0; height: 0; padding: 0; margin: 0;
+}
+#agora-architecture { display: none; pointer-events: none; }
+.st-key-counterpart-placeholder { display: none; }
+.st-key-mobile-table { display: none; }
+.st-key-conversation-room { position: relative; }
+.st-key-reply-lane { padding-block: .6rem; }
+@media (min-width: 1100px) {
+  [data-testid="stMainBlockContainer"], [data-testid="stBottomBlockContainer"] {
+    padding-inline: max(180px, calc((100vw - 840px) / 2));
+  }
+  #agora-architecture {
+    --column-width: 130px;
+    display: block; position: fixed; z-index: 100; top: 18px;
+    left: 50%; transform: translateX(-50%);
+    width: min(1180px, calc(100vw - 24px)); height: calc(100dvh - 18px);
+  }
+  .classical-column { position: absolute; top: 0; bottom: 0; width: var(--column-width); }
+  .column-left { left: 0; }
+  .column-right { right: 0; transform: scaleX(-1); }
+  .column-cap { position: absolute; inset: 0 0 auto; height: calc(var(--column-width) * .76); overflow: hidden; }
+  .column-cap img { display: block; width: 100%; height: auto; max-width: none; }
+  .column-shaft {
+    position: absolute; top: calc(var(--column-width) * .76); bottom: 0; width: 100%;
+    background-size: 100% 133.91%; background-position: center bottom; background-repeat: no-repeat;
+  }
+  .st-key-overview-header {
+    width: min(1000px, calc(100vw - 120px));
+    margin-left: calc((100% - min(1000px, 100vw - 120px)) / 2);
+    min-height: 440px; padding: 2.25rem 4.5rem;
+  }
+  .st-key-home-copy { gap: 1rem; max-width: 48%; }
+  .st-key-home-copy .hero-title { font-size: 3.15rem !important; line-height: 1.14; }
+  .st-key-home-copy [data-testid="stMarkdownContainer"] p { font-size: 1rem; line-height: 1.6; }
+  .st-key-home-actions { gap: 1rem; }
+  .st-key-overview_practise button[kind="primary"] { padding: .7rem 1rem; }
+  .hero-athena { width: 51%; right: 0; height: 100%; padding-top: 10px; box-sizing: border-box; }
+}
+.st-key-table-eyebrow p { font: 400 1rem/1.3 "Cinzel", Georgia, serif; font-variant-caps: small-caps; }
+.st-key-table-state { display: none; }
+@container workspace (min-width: 840px) {
+  .st-key-conversation-room { background: #E2DCD0; border: 1px solid #C7C1B4; border-radius: 3px; }
+  .st-key-practice-workspace {
+    min-height: 530px; gap: 0;
+    grid-template-columns: minmax(155px,.75fr) minmax(0,1.8fr) minmax(200px,1fr);
+  }
+  .st-key-counterpart-panel { height: 100% !important; min-height: 530px; max-height: none; padding: 1.1rem .9rem 0; }
+  .st-key-counterpart-panel .counterpart-bust { max-height: 290px; }
+  .st-key-counterpart-panel [data-testid="stMarkdownContainer"] p { font-size: 1.05rem; }
+  .st-key-counterpart-panel [data-testid="stCaptionContainer"] p { font-size: .8rem; }
+  .st-key-dialogue { padding: .8rem .9rem 90px; max-height: 530px; overflow-y: auto; }
+  .st-key-dialogue [class*="st-key-you-"] { background: #F8F5EF; border: 0; }
+  .st-key-dialogue [class*="st-key-you-"] :is(p,[data-testid="stCaptionContainer"]) { background: transparent; color: #211C17; }
+  .st-key-dialogue [class*="st-key-them-"] { background: #141210; border: 0; }
+  .st-key-dialogue [class*="st-key-them-"] :is(p,[data-testid="stCaptionContainer"]) { color: #FBF7EF; }
+  .st-key-dialogue [data-testid="stChatMessage"] { background: transparent; }
+  .st-key-offer-panel, .st-key-decision, .st-key-offer-statue { background: #D8D0C0; }
+  .st-key-offer-panel { padding: 1rem .75rem .35rem; }
+  .st-key-offer-panel .st-key-track { border: 0; background: transparent; padding: 0; }
+  .st-key-offer-panel [data-testid="stCaptionContainer"] p { font-size: .78rem; }
+  .st-key-offer-panel [data-testid="stColumn"]:first-child [class*="st-key-offer-term-"] strong { font-size: 2.05rem; color: #211C17; }
+  .st-key-practice-workspace .st-key-decision { padding: .4rem .75rem; }
+  .st-key-table-decision-label { display: none; }
+  .st-key-practice-workspace .st-key-on-the-table button { min-height: 40px; padding: .35rem .45rem; }
+  .st-key-practice-workspace .st-key-on-the-table button p { font-size: .8rem; }
+  .st-key-practice-workspace .st-key-on-the-table [data-testid="stCaptionContainer"] p { font-size: .75rem; }
+  .st-key-offer-statue { justify-content: flex-end; padding: 0 .3rem; }
+  .st-key-offer-statue .offer-art { max-height: 200px; }
+  .st-key-reply-lane {
+    position: absolute; bottom: .65rem; left: 21.12676%; width: 50.70423%;
+    padding: .4rem .9rem; background: #E2DCD0; z-index: 3;
+  }
+  .st-key-box-chat-help { padding: .65rem; }
+  .st-key-box-chat-help h3 { font-size: 1rem; }
+  .st-key-box-chat-help p { font-size: .85rem; }
+  .st-key-quick-replies [role="radio"] { min-height: 32px; padding-block: .25rem; }
+  .st-key-quick-replies :is(label,p) { font-size: .8rem; }
+  .st-key-dialogue-heading h1 { font-size: 1.6rem !important; }
+}
+@media (max-width: 700px) {
+  .stApp:has(.st-key-conversation-room) .st-key-top-nav {
+    position: fixed; z-index: 110; top: 0; left: 0; right: 0;
+    width: 100%; padding: .6rem 1.1rem; background: #EEEAE2;
+    border-bottom: 1px solid #C7C1B4;
+  }
+  .stApp:has(.st-key-conversation-room) [data-testid="stMainBlockContainer"] {
+    padding-top: calc(var(--mobile-nav-height, 64px) + var(--mobile-table-height, 230px) + 16px);
+    padding-bottom: calc(var(--reply-height, 80px) + 1rem);
+  }
+  .st-key-mobile-table {
+    display: flex; position: fixed; z-index: 109;
+    top: var(--mobile-nav-height, 64px); left: 0; right: 0;
+    width: 100%; padding: .5rem 1.1rem .6rem;
+    background: #D8D0C0; border-bottom: 1px solid #AFA38C; gap: .3rem;
+    box-shadow: 0 3px 8px #211C1712;
+  }
+  .st-key-mobile-table-heading { justify-content: space-between; gap: .5rem; align-items: center; }
+  .st-key-mobile-table-heading [data-testid="stMarkdownContainer"] p {
+    font: 400 1rem/1.2 "Cinzel", Georgia, serif; font-variant-caps: small-caps;
+  }
+  .st-key-mobile-table-heading [data-testid="stCaptionContainer"] p { font-size: .75rem; }
+  .st-key-mobile-table-summary { gap: .25rem; max-height: min(190px, calc(var(--visual-height, 100dvh) * .28)); overflow-y: auto; }
+  .st-key-mobile-table-first { justify-content: space-between; align-items: baseline; gap: .5rem; }
+  .st-key-mobile-table-first [data-testid="stMarkdownContainer"] p { font: 400 2rem/1.1 "SourceSerif4", Georgia, serif; }
+  .st-key-mobile-table-first strong { font-weight: 400; }
+  .st-key-mobile-table :is(p,[data-testid="stCaptionContainer"]) { margin: 0; }
+  .st-key-mobile-table-more { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .2rem .7rem; }
+  .st-key-mobile-table-more [data-testid="stHorizontalBlock"] { justify-content: space-between; flex-wrap: nowrap; gap: .3rem; }
+  .st-key-mobile-table-more :is(p,[data-testid="stCaptionContainer"]) { font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-key-mobile-table-more > * { min-width: 0; }
+  .st-key-mobile-table-goals { justify-content: space-between; gap: .5rem; }
+  .st-key-mobile-table-goals [data-testid="stCaptionContainer"] p { font-size: .75rem; }
+  .st-key-mobile-table-actions { gap: .35rem; flex-wrap: wrap; align-items: center; }
+  .st-key-mobile-table-actions > .stElementContainer:has([data-testid="stCaptionContainer"]) { flex-basis: 100%; }
+  .st-key-mobile-table-actions [data-testid="stCaptionContainer"] p { font-size: .7rem; }
+  .st-key-mobile-table-actions button { min-height: 44px; padding: .4rem .7rem; }
+  .st-key-mobile-table-actions button:disabled { background: transparent; border: 0; box-shadow: none; color: #716A60; }
+  .st-key-mobile-table-actions button:disabled p { color: #716A60; }
+  .st-key-counterpart-panel, .st-key-offer-panel, .st-key-offer-statue,
+  .st-key-practice-workspace .st-key-decision, .st-key-decision-bottom { display: none !important; }
+  .st-key-practice-workspace { display: block; }
+  .st-key-dialogue { max-height: none; overflow: visible; padding: 0; }
+  .st-key-dialogue-heading h1 { font-size: 1.25rem !important; }
+  .st-key-dialogue-heading [data-testid="stCaptionContainer"],
+  .st-key-round-clock, .st-key-round-clock-late { display: none; }
+  .st-key-reply-lane {
+    position: fixed; bottom: var(--keyboard-inset, 0px); left: 0; right: 0; width: 100%;
+    padding: .45rem 1.1rem max(.45rem,env(safe-area-inset-bottom));
+    background: #EEEAE2; border-top: 1px solid #C7C1B4; z-index: 111;
+  }
+}
+
+/* The room's title belongs inside the conversation, as in the reference. */
+.st-key-conversation-room > [data-testid="stLayoutWrapper"]:has(> .st-key-reply-lane),
+.st-key-conversation-room > [data-testid="stLayoutWrapper"]:has(> .st-key-mobile-table) { display: contents; }
+@media (min-width: 1100px) {
+  .st-key-overview-header {
+    width: min(1000px, calc(100vw - 160px));
+    margin-left: calc((100% - min(1000px, 100vw - 160px)) / 2);
+    padding-inline: calc((min(1000px, 100vw - 160px) - min(840px, 100vw - 360px)) / 2);
+  }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) {
+    padding: .8rem 1rem .5rem;
+  }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) > .stElementContainer > [data-testid="stMarkdownContainer"] p { font-size: 1.12rem; }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) [data-testid="stCaptionContainer"] p { font-size: .85rem; }
+}
+@container workspace (min-width: 840px) {
+  .st-key-dialogue { position: relative; padding-top: .6rem; }
+  .st-key-dialogue > [class*="st-key-back_"] {
+    position: absolute; top: .5rem; left: .4rem; width: 30px; z-index: 2;
+  }
+  .st-key-dialogue > [class*="st-key-back_"] button { min-height: 36px; width: 30px; padding: 0; }
+  .st-key-dialogue > [class*="st-key-back_"] button p {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+  .st-key-dialogue > [class*="st-key-back_"] button::before { content: "‹"; font-size: 1.5rem; }
+  .st-key-dialogue-heading { padding-left: 30px; padding-bottom: .5rem; margin: 0; }
+  .st-key-dialogue-heading h1 { font-size: 1rem !important; }
+  .st-key-dialogue-heading [data-testid="stCaptionContainer"] p { font-size: .7rem; }
+  .st-key-dialogue-heading [data-testid="stHorizontalBlock"] { gap: .35rem; }
+  .st-key-dialogue-heading .st-key-round-clock p,
+  .st-key-dialogue-heading .st-key-round-clock-late p { font-size: .65rem; }
+  .st-key-dialogue-heading .round-meter { gap: 2px; }
+  .st-key-dialogue-heading .st-key-round-clock,
+  .st-key-dialogue-heading .st-key-round-clock-late { border: 0; padding-left: .2rem; }
+  .st-key-dialogue > .stElementContainer > [data-testid="stMarkdownContainer"] p { font-size: .8rem; }
+}
+
+.st-key-more-examples button p { text-decoration: underline; text-underline-offset: 4px; }
+@media (min-width: 1100px) {
+  [data-testid="stMainBlockContainer"] { padding-top: .5rem; }
+  .st-key-top-nav { padding-bottom: .3rem; }
+  .st-key-top-nav .brand-wordmark { font-size: 1.6rem; }
+  .st-key-top-nav button p { font-size: .9rem; }
+  .stApp h1 { font-size: 2.4rem !important; }
+  .st-key-home-copy .hero-title { font-size: 3.15rem !important; }
+  [class*="st-key-neg-row-"] strong { font-size: 1.12rem; }
+  [class*="st-key-neg-row-"] [data-testid="stCaptionContainer"] p,
+  [class*="st-key-neg-row-"] [data-testid="stMarkdownContainer"] p { font-size: .9rem; }
+}
+@container workspace (min-width: 840px) {
+  .st-key-dialogue-heading h1 { font-size: 1rem !important; }
+}
+@media (max-width: 700px) {
+  .st-key-dialogue-heading [data-testid="stCaptionContainer"],
+  .st-key-round-clock, .st-key-round-clock-late { display: none !important; }
+}
+@media (min-width: 1100px) {
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) strong {
+    font-size: 1rem; letter-spacing: 0; font-weight: 400;
+  }
+}
+@media (max-width: 700px) {
+  .st-key-mobile-table-goals { display: flex; flex-direction: column; gap: .1rem; }
+  .st-key-mobile-table-goals [data-testid="stHorizontalBlock"] { justify-content: space-between; flex-wrap: nowrap; align-items: center; gap: .5rem; }
+  .st-key-mobile-table-goals [data-testid="stMarkdownContainer"] p { font-size: .75rem; line-height: 1.3; }
+}
+@media (min-width: 1100px) {
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) strong {
+    font-size: clamp(.9rem, 1.45vw, 1rem);
+  }
+  [class*="st-key-practice-"]:not(.st-key-practice-workspace):not(.st-key-practice-pass) > .stElementContainer > [data-testid="stMarkdown"] p { line-height: 1.25; }
+}
+@container workspace (min-width: 840px) {
+  .st-key-dialogue > [data-testid="stLayoutWrapper"]:has(> .st-key-dialogue-heading) {
+    position: sticky; top: 0; z-index: 5; background: #E2DCD0;
+  }
+  .st-key-dialogue .st-key-dialogue-heading { position: relative; }
+  .st-key-dialogue .st-key-dialogue-heading [class*="st-key-back_"] {
+    position: absolute; top: 0; left: 0; width: 30px; z-index: 6;
+  }
+  .st-key-dialogue .st-key-dialogue-heading [class*="st-key-back_"] button {
+    min-height: 36px; width: 30px; padding: 0;
+  }
+  .st-key-dialogue .st-key-dialogue-heading [class*="st-key-back_"] button p {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+  .st-key-dialogue .st-key-dialogue-heading [class*="st-key-back_"] button::before { content: "‹"; font-size: 1.5rem; }
+}
+@media (max-width: 700px) {
+  .mobile-goal-line {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: .5rem; font-size: .75rem; line-height: 1.5;
+  }
+}

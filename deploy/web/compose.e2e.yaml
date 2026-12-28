@@ -1,0 +1,6 @@
+services:
+  frontend-web:
+    environment:
+      WEB_ALLOWED_ORIGINS: http://localhost:8603,http://127.0.0.1:8603
+    ports: !override
+      - "127.0.0.1:8603:8080"

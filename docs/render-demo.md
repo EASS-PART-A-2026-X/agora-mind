@@ -1,5 +1,9 @@
 # Render Free live demo
 
+For the new React interface, use the [React web deployment guide](react-web.md).
+It serves static files on Vercel and runs only the backend, AI service and API
+gateway on Render. This runbook still describes the retained Streamlit option.
+
 This deployment runs the existing Streamlit frontend, backend and AI service
 as three HTTP processes inside one Render Free Docker container. Only the
 frontend listens publicly; both APIs listen on loopback. It uses the same

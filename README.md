@@ -14,12 +14,31 @@ The backend decides every offer and keeps every rule; the AI service only writes
 
 [Run locally](#run) · [Verify a release](docs/release.md) · [Share a protected demo](docs/deployment-proposal.md) · [PostHog dashboard](docs/analytics.md)
 
+## React web interface
+
+The new `frontend-web/` interface uses React + Vite + TypeScript. It preserves
+local classical assets and browser navigation, while the existing Streamlit
+`frontend/` stays available for the course and regression tests. Both use the
+same backend and AI service. See the [local run, free Vercel/Render deployment,
+security boundary and verification guide](docs/react-web.md).
+
+```sh
+# Existing local Gemma services, unchanged:
+docker compose -f compose.yaml -f compose.model.yaml up --build -d --wait
+npm --prefix frontend-web ci
+npm --prefix frontend-web run dev
+# Open http://127.0.0.1:5173
+```
+
 ## Architecture
 
 ```mermaid
 flowchart LR
-    User((User)) -->|HTTPS / HTTP| UI[Streamlit frontend :8501]
-    UI -->|HTTP via api.py| API[FastAPI backend :8000]
+    User((User)) -->|HTTPS / HTTP| Web[React + Vite frontend]
+    Web -->|same-origin /api| Gateway[API gateway / Vite dev proxy]
+    Gateway -->|HTTP| API[FastAPI backend :8000]
+    User -. retained course UI .-> UI[Streamlit frontend :8501]
+    UI -->|HTTP via api.py| API
     API --> DB[(SQLite on the backend-data volume)]
     API -->|HTTP, Compose network only| AI[ai-service: FastAPI + Pydantic AI :8001]
     AI -->|optional| LLM[Model provider]
@@ -29,7 +48,8 @@ flowchart LR
 
 | Service | Owns | Writes data? |
 |---|---|---|
-| frontend | The screens. It reaches data only through the backend's API (`frontend/api.py`). | No |
+| frontend-web | React screens and local navigation; HTTP only, with a separate deploy API gateway. | No |
+| frontend | Retained Streamlit course screens. It reaches data only through the backend's API (`frontend/api.py`). | No |
 | backend | Every rule and all the data: scenarios, offers, hidden limits, verdicts, the feedback it stored. | Yes, the only one (SQLite) |
 | ai-service | The counterpart's words (`POST /reply`), how strong the user's argument is (`POST /assess`) and the coach's review (`POST /feedback`). It is not published on any port. | No, it stores nothing |
 
@@ -619,9 +639,11 @@ On 18 December 2026, `uv audit` reported no known vulnerabilities in the locked 
 
 ## Deployment
 
-For a free public demo with Groq and disposable shared data, use the
-[Render deployment runbook](docs/render-demo.md). It packages all three
-services in one container and keeps the local Gemma setup unchanged.
+For the new free public React demo with Groq and disposable shared data, use
+the [Vercel + Render guide](docs/react-web.md). Static files run on Vercel;
+the backend and AI service share one Render Free container behind an API gateway.
+The [original Render runbook](docs/render-demo.md) remains the Streamlit option.
+Both keep the local Gemma setup unchanged.
 
 The [protected demo](docs/deployment-proposal.md) runs on the host's Docker
 installation with a separate SQLite volume and Caddy login. Without
