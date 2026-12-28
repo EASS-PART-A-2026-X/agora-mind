@@ -15,6 +15,8 @@ import asyncio
 import logging
 import os
 import threading
+import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -35,16 +37,27 @@ from app import assess_agent as assess_module
 from app import feedback_agent as feedback_module
 from app.assess_agent import ASSESS_LIMITS, ASSESS_TIMEOUT_SECONDS, assess_agent
 from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedback_agent
+from app.local_agents import local_agents
+from app.model_routing import (
+    QuotaExceeded,
+    fallback_model,
+    quota_pause,
+    run_model,
+    select_fallback,
+    using_fallback,
+)
 from app.reply_agent import (
     OFF_TOPIC,
     REPLY_LIMITS,
     REPLY_TIMEOUT_SECONDS,
+    build_model,
     discard_topic_check,
     fallback_reply,
     local_ollama,
     model_configured,
     model_name,
     reply_turn,
+    topic_agent,
 )
 from app.schemas import (
     AssessOutput,
@@ -92,8 +105,21 @@ class DailyCap:
         with self._lock:
             self._day, self._count = "", 0
 
+    def exhausted(self) -> bool:
+        """Read the budget without consuming a run, including a UTC rollover."""
+        limit = self.limit()
+        today = datetime.now(UTC).date().isoformat()
+        with self._lock:
+            count = self._count if self._day == today else 0
+            return limit is not None and count >= limit
+
 
 daily_cap = DailyCap()
+
+# Keep the entire Google -> Gemma handoff within the existing local-mode
+# backend deadlines (33 / 48 / 125 s), including the first Google call.
+LOCAL_DEADLINES = {"assess": 30.0, "reply": 45.0, "feedback": 120.0}
+CLOUD_DEADLINES = {"assess": 5.0, "reply": 8.0, "feedback": 25.0}
 
 app = FastAPI(title="Agora Mind AI service", version="0.1.0")
 
@@ -116,13 +142,16 @@ async def validation_error(
 def health() -> dict[str, object]:
     """Always 200: the model status is data, not an error.
 
-    `model` is the configured AI_MODEL, or null when none is configured;
+    `model` is the model selected for the next request, or null if unconfigured;
     `model_configured` is what the backend reads to decide whether live
     practice is available at all.
     """
+    model = model_name()
+    if fallback_model() and (quota_pause.active() or daily_cap.exhausted()):
+        model = fallback_model()
     return {
         "status": "ok",
-        "model": model_name() or None,
+        "model": model or None,
         "model_configured": model_configured(),
     }
 
@@ -160,14 +189,19 @@ async def run_agent(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "AI model is not configured"
         )
-    if not daily_cap.take():
+    if not using_fallback() and not daily_cap.take():
         logger.warning("%s refused: daily cap reached", endpoint)
+        if fallback_model():
+            raise QuotaExceeded()
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "AI budget exceeded")
+    if using_fallback():
+        timeout = LOCAL_DEADLINES[endpoint]
+    elif model_name().startswith("google:"):
+        timeout = CLOUD_DEADLINES[endpoint]
+    started = time.monotonic()
     try:
         async with asyncio.timeout(timeout):
-            result = await agent.run(
-                prompt, message_history=history, deps=deps, usage_limits=limits
-            )
+            result = await run_model(endpoint, agent, prompt, deps, limits, history)
     except UsageLimitExceeded as exc:  # 429 is the contract's budget signal
         logger.warning("%s refused: usage limit", endpoint)
         raise HTTPException(
@@ -185,6 +219,9 @@ async def run_agent(
         ) from exc
     except ModelHTTPError as exc:  # the provider answered with an error status
         logger.warning("%s failed: provider status_code=%d", endpoint, exc.status_code)
+        if exc.status_code == 429 and fallback_model() and not using_fallback():
+            quota_pause.start()
+            raise QuotaExceeded() from exc
         detail = (
             "AI model misconfigured"
             if exc.status_code in (401, 403)
@@ -201,6 +238,13 @@ async def run_agent(
         raise HTTPException(
             status.HTTP_504_GATEWAY_TIMEOUT, "AI model timed out"
         ) from exc
+    finally:
+        logger.info(
+            "%s finished: route=%s elapsed_ms=%.0f",
+            endpoint,
+            "local-fallback" if using_fallback() else "primary",
+            (time.monotonic() - started) * 1000,
+        )
     usage = result.usage  # counts only: never the user's text or a key
     logger.info(
         "%s ok: requests=%d tokens=%d", endpoint, usage.requests, usage.total_tokens
@@ -208,9 +252,42 @@ async def run_agent(
     return result
 
 
+async def with_quota_fallback(endpoint: str, operation: Callable[[], Awaitable]):
+    """Retry once on local Gemma for quota exhaustion, never for bad output,
+    credentials, provider outages or timeouts. No backend write happens here.
+    """
+    if not fallback_model():
+        return await operation()
+    try:
+        async with asyncio.timeout(LOCAL_DEADLINES[endpoint]):
+            if not quota_pause.active() and not daily_cap.exhausted():
+                try:
+                    return await operation()
+                except QuotaExceeded:
+                    logger.info(
+                        "%s switching to local model: quota exhausted", endpoint
+                    )
+            with select_fallback():
+                if not local_ollama():
+                    raise HTTPException(500, "AI model misconfigured")
+                # The local topic classifier is a separate agent, and must
+                # use Gemma too. override is request-local in Pydantic AI.
+                with topic_agent.override(model=build_model()):
+                    return await operation()
+    except UserError as exc:
+        raise HTTPException(500, "AI model misconfigured") from exc
+    except TimeoutError as exc:
+        raise HTTPException(504, "AI model timed out") from exc
+
+
 @app.post("/reply")
 async def reply(body: ReplyRequest) -> ReplyResponse:
-    agent, prompt, history = reply_turn(body)
+    return await with_quota_fallback("reply", lambda: _reply(body))
+
+
+async def _reply(body: ReplyRequest) -> ReplyResponse:
+    local = local_agents(model_name()).reply if using_fallback() else None
+    agent, prompt, history = reply_turn(body, local_agent=local)
     try:
         try:
             result = await run_agent(
@@ -244,10 +321,15 @@ async def reply(body: ReplyRequest) -> ReplyResponse:
 
 @app.post("/assess")
 async def assess(body: AssessRequest) -> AssessOutput:
+    return await with_quota_fallback("assess", lambda: _assess(body))
+
+
+async def _assess(body: AssessRequest) -> AssessOutput:
+    agent = local_agents(model_name()).assess if using_fallback() else assess_agent
     try:
         result = await run_agent(
             "assess",
-            assess_agent,
+            agent,
             assess_module.build_prompt(body),
             body,
             ASSESS_LIMITS,
@@ -265,6 +347,11 @@ async def assess(body: AssessRequest) -> AssessOutput:
 
 @app.post("/feedback")
 async def feedback(body: FeedbackRequest) -> FeedbackResponse:
+    return await with_quota_fallback("feedback", lambda: _feedback(body))
+
+
+async def _feedback(body: FeedbackRequest) -> FeedbackResponse:
+    agent = local_agents(model_name()).feedback if using_fallback() else feedback_agent
     prompt = feedback_module.build_prompt(body)
     if local_ollama():
         numbers = ", ".join(str(r.number) for r in body.rounds)
@@ -280,7 +367,7 @@ async def feedback(body: FeedbackRequest) -> FeedbackResponse:
         )
     result = await run_agent(
         "feedback",
-        feedback_agent,
+        agent,
         prompt,
         body,
         FEEDBACK_LIMITS,

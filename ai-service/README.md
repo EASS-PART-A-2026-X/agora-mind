@@ -42,6 +42,12 @@ The local command with `compose.model.yaml` still selects Gemma. The separate
 `deploy/compose.groq.yaml` overlay selects Groq for a demo without editing
 the local model configuration. See [the Groq demo guide](../docs/groq-demo.md).
 
+For Gemini Flash-Lite with automatic local Gemma fallback on quota exhaustion,
+add `compose.gemini.yaml` **after** your local-model overlay. All three agents
+use native JSON on Gemini; quota routing uses request-local model contexts.
+See [the Gemini setup and verification guide](../docs/gemini.md) for private
+key setup, deadlines, quality checks and measured-latency evaluations.
+
 ## Test
 
 ```bash
@@ -68,4 +74,6 @@ scripted `FunctionModel` with `agent.override(...)`.
 | `app/reply_agent.py` | the `/reply` agent, its prompt and its output validator |
 | `app/feedback_agent.py` | the `/feedback` agent, its prompt and its output validator |
 | `app/main.py` | the endpoints, the daily cap and the error mapping |
+| `app/model_routing.py` | request-local provider selection and quota cooldown |
+| `app/local_agents.py` | Gemma's existing local pipelines for quota fallback |
 | `evals/` | the eval cases (`*_cases.yaml`) and `run_evals.py` |

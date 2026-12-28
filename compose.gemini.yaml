@@ -1,0 +1,26 @@
+# Add LAST, after compose.model.yaml (or compose.native-ollama.yaml).
+# Gemini handles normal traffic; the existing Gemma handles quota exhaustion.
+# deploy/compose.google.yaml is unrelated: it configures Google login.
+services:
+  ai-service:
+    env_file: !reset []
+    environment:
+      AI_MODEL: google:${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:?Set GOOGLE_API_KEY in the private .env file}
+      AI_DAILY_REQUEST_LIMIT: ${GEMINI_DAILY_REQUEST_LIMIT:-200}
+      AI_FALLBACK_MODEL: ${GEMMA_FALLBACK_MODEL:-ollama:ai/gemma3-qat:4B}
+      # OLLAMA_BASE_URL comes from the preceding local-model overlay.
+      AI_QUOTA_COOLDOWN_SECONDS: ${AI_QUOTA_COOLDOWN_SECONDS:-60}
+      # Outer clients must allow time for Gemma. Google itself keeps the
+      # short cloud deadlines; the whole handoff stays within local deadlines.
+      AI_LOCAL_INFERENCE: "1"
+    networks: [gemini-egress]
+  backend:
+    environment:
+      AI_LOCAL_INFERENCE: "1"
+  frontend:
+    environment:
+      AI_LOCAL_INFERENCE: "1"
+
+networks:
+  gemini-egress: {}

@@ -375,6 +375,11 @@ the demo is read-only (no model configured).
 
 ### Running fast on a Mac mini M1
 
+For a cloud option, [Gemini Flash-Lite with Gemma quota fallback](docs/gemini.md)
+uses `compose.gemini.yaml` after your existing local-model overlay. It keeps
+short cloud deadlines and returns to local Gemma when cloud quota is exhausted.
+The guide includes setup, isolated checks and latency/quality evaluations.
+
 If replies feel slow on a Mac, the cause is usually where the model runs,
 not the model itself. Docker Desktop on a Mac cannot pass the GPU into
 containers, so a model served by Docker Model Runner (`compose.model.yaml`)

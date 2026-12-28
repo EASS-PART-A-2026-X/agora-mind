@@ -1,0 +1,242 @@
+# Gemini Flash-Lite with local Gemma quota fallback
+
+Gemini writes the counterpart's reply, rates the latest argument and writes
+the coach review. The backend still decides every offer, concession and
+outcome. No backend or frontend code changes are required.
+
+The default is `google:gemini-3.5-flash-lite`, a stable model in
+[Google's model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite).
+Override `GEMINI_MODEL` if your account uses a different Flash-Lite version.
+`deploy/compose.google.yaml` configures Google **login**, not the model.
+
+## Design
+
+1. Normal requests use Gemini with native JSON output, minimal thinking and
+   bounded output: 512 tokens for assessment/reply, 1,600 for feedback. The
+   existing output validators, two validation retries and usage limits apply.
+2. Replies address the latest message in the context of earlier rounds. The
+   prompt asks for a concrete detail, a practical response and natural short
+   sentences. For Flash-Lite, a non-final reply to a substantive message must
+   share a content word with that message, excluding the exact offer quote.
+   This catches generic acknowledgements; it is a lexical check, not proof
+   that the reply understood the argument. The existing repeat checks apply.
+3. An HTTP 429 from Google switches the same request to local Gemma once.
+   Later requests go directly to Gemma for 60 seconds by default, then try
+   Gemini again. `AI_QUOTA_COOLDOWN_SECONDS` changes the pause. Google can
+   limit requests per minute, tokens per minute or requests per day, so a
+   429 does not permanently disable the cloud model. See
+   [Google's quota documentation](https://ai.google.dev/gemini-api/docs/rate-limits).
+4. Reaching the app's own daily cap routes subsequent requests directly to
+   Gemma until the next UTC day. The cap counts cloud **agent runs**, not
+   negotiation rounds or individual provider requests: from round 2, a round
+   normally uses an assessment and a reply, and validation retries can use
+   additional provider requests. It is an in-memory guard and resets on
+   restart; it does not guarantee free-tier use or a particular bill.
+5. A Google HTTP 503 gets one retry after 0.25 seconds, within the same
+   endpoint deadline and shared usage budget. Failed HTTP attempts count
+   toward that request budget too. This handles transient provider overload
+   without retrying 429s or switching to Gemma for a non-quota error.
+   Other failures keep the existing error behavior. Invalid output does not
+   switch providers: reply/assessment retain their existing safe handling,
+   and invalid feedback remains an error. Bad credentials, a timeout or an
+   unavailable provider after that bounded retry is reported as an error.
+6. Local fallback uses Gemma's existing conversation, topic classifier,
+   assessment and feedback schemas and validators. Each request has its own
+   model context; it cannot change the provider of an in-flight request.
+   Feedback records the model that actually wrote it. Health reports the
+   model selected for the next request, without sending a model request.
+
+Google deadlines remain 5 / 8 / 25 seconds for assessment / reply / feedback.
+The complete cloud-to-local handoff has one 30 / 45 / 120-second deadline.
+The Compose overlay enables the existing longer waits in the backend and
+frontend, keeping them outside the service's deadline. Returning to Gemma
+can be slower, particularly when it has to load the model.
+
+## Configure and run
+
+Add your key privately to the repository's ignored `.env` file, never to chat
+or a tracked file:
+
+```dotenv
+GOOGLE_API_KEY=your-private-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_DAILY_REQUEST_LIMIT=200
+AI_QUOTA_COOLDOWN_SECONDS=60
+```
+
+Keep the existing local Gemma overlay and add the Gemini overlay **last**:
+
+```sh
+docker compose -f compose.yaml -f compose.model.yaml -f compose.gemini.yaml up --build -d --wait
+curl --fail http://localhost:8000/health
+```
+
+Gemma continues using Docker Model Runner through `model-bridge`; no new
+local model installation is necessary. The Gemini overlay grants the AI
+service outbound access, passes only the required provider settings and does
+not publish an AI-service port. Negotiation context is sent to Google while
+Gemini is selected.
+
+For an existing **native Ollama** installation instead, set
+`GEMMA_FALLBACK_MODEL=ollama:gemma3:4b` in `.env` (matching `OLLAMA_MODEL` if
+you changed it), and use:
+
+```sh
+docker compose -f compose.yaml -f compose.native-ollama.yaml -f compose.gemini.yaml up --build -d --wait
+```
+
+Without Docker, configure the AI-service process with
+`AI_MODEL=google:gemini-3.5-flash-lite`, `GOOGLE_API_KEY`,
+`AI_FALLBACK_MODEL=ollama:gemma3:4b`,
+`OLLAMA_BASE_URL=http://localhost:11434/v1` and
+`AI_DAILY_REQUEST_LIMIT=200`. Set `AI_LOCAL_INFERENCE=1` on **all three
+services** and restart them. Only a local Gemma fallback is supported; an
+external Ollama URL is rejected when a handoff is attempted.
+
+To return to local-only operation, start Compose with just `compose.yaml`
+and your previous local-model overlay. Provider selection is read when the
+process starts; no runtime environment editing is needed.
+
+## Verification
+
+Unit tests disable real model requests. They cover native Gemini startup,
+all three fallback pipelines, quota recovery, daily-budget exhaustion,
+concurrency, deadlines and credential/provider errors. Existing tests remain
+unchanged.
+
+From `ai-service/`:
+
+```sh
+uv run pytest -q
+uv run ruff check .
+uv run ruff format --check .
+```
+
+For a **live Gemini evaluation**, after saving a valid key, run from
+`ai-service/`. These use synthetic cases and never write application records.
+They intentionally score the primary model directly, without fallback, so
+quota failures cannot disguise Gemini failures as Gemma results.
+
+```sh
+AI_MODEL=google:gemini-3.5-flash-lite AI_LOCAL_INFERENCE=0 uv run --env-file ../.env python -m evals.run_evals reply --repeat 1 --max-concurrency 1 --case-interval 6 --check
+AI_MODEL=google:gemini-3.5-flash-lite AI_LOCAL_INFERENCE=0 uv run --env-file ../.env python -m evals.run_evals assess --repeat 1 --max-concurrency 1 --case-interval 6 --check
+AI_MODEL=google:gemini-3.5-flash-lite AI_LOCAL_INFERENCE=0 uv run --env-file ../.env python -m evals.run_evals feedback --repeat 1 --max-concurrency 1 --case-interval 6 --check
+```
+
+The report includes token/request counts, errors, p50/p95 latency including
+failed runs, and the `LatestPointAddressed` lexical relevance signal. Review
+actual replies as well: correct offers and shared words alone do not prove
+human tone, sound assessment or useful coaching. A real speed or quality
+improvement must be measured with the configured key; mocked tests cannot
+establish it. API rate limits may require waiting between suites even at
+concurrency 1. Direct evals do not use the HTTP service's daily-run cap.
+`--case-interval` spaces case starts to reduce quota bursts; this waiting
+time is excluded from the reported model latency. Evals use the same bounded
+503 retry as the service and never switch to Gemma.
+
+Any browser or backend check that writes records must use `agora-e2e` with
+its temporary database. Start the required baseline first:
+
+```sh
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml up --build -d --wait
+```
+
+Then exercise the Gemini overlay with cloud budget zero to check real local
+fallback without spending cloud quota; the dummy key is never sent because
+Gemini is bypassed:
+
+```sh
+GOOGLE_API_KEY=test-only GEMINI_DAILY_REQUEST_LIMIT=0 docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml -f compose.gemini.yaml up --build -d --wait
+curl --fail http://localhost:8100/health
+cd ai-service
+uv run python -m evals.smoke_gemini_fallback
+cd ..
+GOOGLE_API_KEY=test-only docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml -f compose.gemini.yaml down -v --remove-orphans
+docker compose -p agora-e2e down -v
+```
+
+For a live Gemini browser check, keep the same isolated project and overlay
+order, but use your actual private key and a positive cloud budget. Delete
+records created during manual checks before stopping the stack. Never run
+verification writes against ports 8000 / 8501 or the default backend volume.
+
+The same backend smoke check can require the cloud primary:
+
+```sh
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml -f compose.gemini.yaml up --build -d --wait
+cd ai-service
+uv run python -m evals.smoke_gemini_fallback --primary
+cd ..
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml -f compose.gemini.yaml down -v --remove-orphans
+docker compose -p agora-e2e down -v
+```
+
+`--primary` deliberately fails if quota exhaustion routes the check to Gemma,
+so a successful fallback cannot be reported as a successful Gemini check.
+
+## Verification status
+
+Verified on 28 December 2026:
+
+- 271 AI-service tests passed, including the new Gemini routing and bounded
+  503-retry tests; Ruff
+  lint and formatting checks passed. Existing tests were not changed.
+- 886 backend tests passed with an isolated test environment and in-memory
+  databases; no backend source was changed.
+- The merged Compose configuration preserved the private AI-service port,
+  local model route, outbound cloud network and e2e tmpfs database.
+- The zero-cloud-budget smoke check passed with real Gemma: opening reply
+  19.41 s, second round including assessment 31.79 s, feedback 29.00 s.
+  The logs measured assessment separately at about 3.88 s. These are one-run
+  **local fallback** timings, not Gemini benchmarks. The created attempt and
+  scenario were deleted, and the e2e stack was removed with its volumes.
+
+The Google key was subsequently validated without displaying it. Initial live
+checks observed provider 503s and a quota 429; the 429 exercised the real Gemma
+handoff. After adding the bounded 503 retry, the live reply suite passed all
+gated checks on 13 cases with no errors: p50 1.04 s, p95 4.09 s. The lexical
+`LatestPointAddressed` score was 12/13. Exact verbatim `OfferQuoted` was 5/13
+(informative: natural rephrasing can preserve the terms without matching the
+exact string).
+
+All three live suites subsequently passed their gated checks, using one run
+per case, concurrency 1 and a 6-second interval between case starts:
+
+| Suite | Cases | Run errors | p50 | p95 |
+|---|---:|---:|---:|---:|
+| Reply | 13 | 0 | 1.04 s | 4.09 s |
+| Argument assessment | 37 | 0 | 0.72 s | 1.41 s |
+| Coach feedback | 10 | 0 | 1.58 s | 8.18 s |
+
+Assessment validity, injection-not-strong and repeat-not-strong were all 1.0.
+Feedback covered every round and passed the number checks in every case.
+Informative accuracy against the draft labels was 0.68 for argument strength,
+0.73 for basis, and 0.89 for feedback tactics. Those scores are not perfect
+semantic accuracy; the assessment labels are still marked unreviewed and need
+human review before being treated as ground truth. Passing the rule gates
+does not establish perfect negotiation judgment.
+
+A primary-only e2e conversation also passed: opening reply 1.22 s, second round
+including assessment 4.31 s, and feedback 1.34 s. The reply acknowledged the
+release-check improvement and the coach grounded both round notes in the
+player's messages. Feedback identified `google:gemini-3.5-flash-lite`; no
+fallback was mistaken for a Gemini result. All synthetic records were deleted
+and the isolated stack was removed.
+
+These are small, one-run measurements, not a latency or quality guarantee.
+Provider availability and account quotas can still cause errors or slower
+local fallback. No billing settings were changed, and the key remains in the
+ignored local `.env` file.
+
+The regular `agora-mind` AI-service container was then switched to this
+configuration. Only that container was recreated; the existing backend,
+Streamlit frontend and React frontend continued running. Read-only verification
+confirmed `/health` reports `google:gemini-3.5-flash-lite` as available, the
+`agora-mind_backend-data` volume is preserved, no AI-service port is published,
+and the Google key is absent from the backend and both frontend environments.
+
+To check the active model without creating records:
+
+```sh
+curl --fail http://localhost:8000/health
+```

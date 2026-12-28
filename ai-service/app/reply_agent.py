@@ -31,6 +31,7 @@ from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
+from app.model_routing import active_model
 from app.rules import (
     content_anchors,
     is_near_repeat,
@@ -128,7 +129,11 @@ INSTRUCTIONS = (
     "Acknowledge the specific thing they just said - a number, a date, a "
     "result, a trade they offered, something about their situation - and "
     "say in your own words what it changes for you, or why it does not "
-    "change anything. Refer back to earlier rounds when they repeat a "
+    "change anything. Name a concrete subject from their message; quoting "
+    "the offer alone is not a response to their argument. Discuss evidence "
+    "in words, without repeating quantities absent from your offer. Ask "
+    "only for information they have not already supplied. "
+    "Refer back to earlier rounds when they repeat a "
     "point ('You mentioned the late hours before - what is new here?'). "
     "Early in the talks (rounds 1-3) be open and curious; later (rounds "
     "8-10) be firmer and closer to a close. "
@@ -168,8 +173,7 @@ def model_name() -> str:
     scripted models any more: without a configured model the endpoints refuse
     (503) instead of answering. See app/main.py.
     """
-    name = os.getenv("AI_MODEL", "").strip()
-    return "" if name == "offline" else name
+    return active_model()
 
 
 def model_configured() -> bool:
@@ -178,12 +182,22 @@ def model_configured() -> bool:
 
 
 def generation_settings(settings: ModelSettings | None = None) -> ModelSettings | None:
-    """Leave room for GPT-OSS reasoning before its short structured answer.
+    """Bound Flash-Lite generation and leave room for GPT-OSS reasoning.
 
     The local model's 64-token assessment cap would also cap GPT-OSS's
     reasoning and can truncate the answer before it calls the output tool.
+    Flash-Lite uses minimal thinking with room for its short JSON answer.
     Other models keep their existing settings.
     """
+    if model_name().startswith("google:") and "flash-lite" in model_name():
+        # Let the pinned provider select the supported minimum thinking level
+        # for this Gemini generation. Native JSON avoids output tool calls.
+        return {
+            "temperature": 0.25,
+            **(settings or {}),
+            "thinking": "minimal",
+            "max_tokens": max((settings or {}).get("max_tokens", 1600), 512),
+        }
     if not model_name().startswith("groq:openai/gpt-oss-"):
         return settings
     from pydantic_ai.models.groq import GroqModelSettings
@@ -239,8 +253,12 @@ LOCAL_SCHEMA_TEMPLATE = (
 
 
 def structured_output(schema: type):
-    """Local Ollama can constrain JSON during generation without tool calls."""
-    return NativeOutput(schema) if local_ollama() else schema
+    """Ollama and Gemini support JSON generation without output tool calls."""
+    return (
+        NativeOutput(schema)
+        if local_ollama() or model_name().startswith("google:")
+        else schema
+    )
 
 
 def build_prompt(request: ReplyRequest) -> str:
@@ -298,6 +316,19 @@ def check_reply(ctx: RunContext[ReplyRequest], output: ReplyResponse) -> ReplyRe
     if output.message == OFF_TOPIC:
         return output
     problems = reply_problems(output.message, ctx.deps)
+    if (
+        model_name().startswith("google:")
+        and "flash-lite" in model_name()
+        and not ctx.deps.final
+        and len(content_anchors(ctx.deps.user_message)) >= 2
+        and not shares_anchor(
+            output.message.replace(ctx.deps.offers_text, ""), ctx.deps.user_message
+        )
+    ):
+        problems.append(
+            "Name a concrete subject from the latest message and respond to "
+            "its practical significance. The offer alone is not an answer."
+        )
     if problems:
         raise ModelRetry(" ".join(problems))
     return output
@@ -696,7 +727,7 @@ def check_conversation(
     return message
 
 
-def reply_turn(body: ReplyRequest):
+def reply_turn(body: ReplyRequest, *, local_agent: Agent | None = None):
     """Build the same agent invocation for HTTP requests and evaluations."""
     if model_name().startswith("ollama:"):
         prompt = body.user_message
@@ -736,5 +767,5 @@ def reply_turn(body: ReplyRequest):
                 "Never invent a budget, policy or performance problem. "
                 "The app displays the exact terms beside your sentence."
             ).replace("  ", " ")
-        return conversation_agent, prompt, conversation_history(body)
+        return local_agent or conversation_agent, prompt, conversation_history(body)
     return reply_agent, build_prompt(body), None
