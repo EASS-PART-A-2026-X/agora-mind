@@ -574,13 +574,6 @@ function Conversation({
     if (messages.current)
       messages.current.scrollTop = messages.current.scrollHeight;
   }, [t.rounds_used]);
-  const bust =
-    {
-      JOB_TERMS: "franklin",
-      PURCHASE: "cicero",
-      FREELANCE: "plato",
-      OTHER: "socrates",
-    }[s.kind] || "socrates";
   useEffect(() => {
     sessionStorage.setItem(`reply-${t.id}`, text);
   }, [text, t.id]);
@@ -669,7 +662,7 @@ function Conversation({
           </h2>
           <p>{s.counterpart_role}</p>
           <small>{s.counterpart_traits.join(" · ")}</small>
-          <img src={`/static/images/${bust}-bust.webp`} alt="" />
+          <img src="/static/images/franklin-bust.webp" alt="" />
         </aside>
         <section className="dialogue">
           {" "}

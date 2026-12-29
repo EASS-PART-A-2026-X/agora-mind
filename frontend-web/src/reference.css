@@ -1,5 +1,5 @@
-/* Visual contract: frontend/static/agora.css at bd973f0. Rem values there
-   resolve against Streamlit's 17px root; keep those exact proportions here. */
+/* Classical palette and typography from frontend/static/agora.css.
+   The spacious page layout is defined at the end of this stylesheet. */
 :root {
   font-size: 17px;
   --paper: #f8f5ef;
@@ -1674,5 +1674,151 @@ header {
   .conversation-heading h1 {
     margin: 17px 0;
     font-size: 21.25px;
+  }
+}
+
+/* Let the classical room fill the page and keep writing in the document flow. */
+.site {
+  width: calc(100% - 48px);
+  max-width: none;
+}
+.hero {
+  width: 100%;
+  margin-left: 0;
+  padding-inline: 34px;
+}
+.setup-question > form {
+  width: calc(100% - 48px);
+}
+.composer textarea {
+  height: 140px;
+  min-height: 140px;
+  padding: 14px;
+  resize: vertical;
+  line-height: 1.6;
+}
+.composer form .row {
+  position: static;
+  margin-top: 8px;
+}
+.composer form .row small {
+  display: block;
+}
+@media (min-width: 701px) {
+  .workspace {
+    grid-template-columns: minmax(130px, 0.65fr) minmax(0, 3fr) minmax(
+        190px,
+        1fr
+      );
+    min-height: calc(100dvh - 110px);
+    overflow: visible;
+  }
+  .counterpart {
+    min-height: 0;
+    padding: 24px 18px 0;
+  }
+  .counterpart img {
+    position: sticky;
+    top: 24px;
+    height: auto;
+    max-height: 420px;
+    margin-top: 60px;
+  }
+  .dialogue {
+    min-width: 0;
+    max-height: none;
+    overflow: visible;
+    padding: 24px clamp(18px, 2.5vw, 40px);
+  }
+  .conversation-heading {
+    position: relative;
+    top: auto;
+    padding-bottom: 20px;
+  }
+  .conversation-heading h1 {
+    font-size: 21px;
+  }
+  .workspace .bubble p {
+    font-size: 17px;
+    line-height: 1.65;
+  }
+  .composer {
+    position: static;
+    width: 100%;
+    padding: 24px 0 0;
+    margin-top: 24px;
+    border-top: 1px solid #c7c1b4;
+  }
+  .dialogue .composer .quick {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .composer .quick button {
+    white-space: normal;
+    text-align: left;
+  }
+  .offers {
+    padding: 24px 18px;
+  }
+}
+@media (min-width: 1100px) {
+  .site,
+  .setup-question > form {
+    width: calc(100% - 200px);
+  }
+  .architecture {
+    width: calc(100% - 24px);
+  }
+  .classical-column {
+    width: 70px;
+  }
+  .column-cap {
+    height: 53.2px;
+  }
+  .column-cap img {
+    width: 70px;
+  }
+  .column-shaft {
+    top: 53.2px;
+  }
+}
+@media (max-width: 700px) {
+  .site {
+    width: 100%;
+  }
+  .setup-question > form {
+    width: calc(100% - 37.4px);
+  }
+  .hero {
+    padding-inline: 18.7px;
+  }
+  .composer textarea {
+    height: 110px;
+    min-height: 110px;
+  }
+}
+
+@media (max-width: 700px) {
+  .dialogue {
+    padding-bottom: 24px;
+  }
+  .offerpanel {
+    position: static;
+  }
+  .composer {
+    display: block;
+    position: static;
+    width: 100%;
+    padding: 0;
+    margin-top: 24px;
+    background: transparent;
+    border: 0;
+  }
+  .composer > form {
+    position: static;
+    width: 100%;
+    padding: 0;
+    background: transparent;
+    border: 0;
   }
 }
