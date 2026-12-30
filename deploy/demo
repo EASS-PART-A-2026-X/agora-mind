@@ -11,7 +11,6 @@ import secrets
 import ssl
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -26,6 +25,10 @@ COMPOSE = (
     "docker compose -p agora-demo --env-file deploy/.env.demo "
     "-f compose.yaml -f deploy/compose.prod.yaml"
 )
+
+
+def public_mode():
+    return CONFIG.exists() and "DEMO_PUBLIC=1" in CONFIG.read_text().splitlines()
 
 
 def prepare_factors():
@@ -69,13 +72,30 @@ def prepare_factors():
 
 
 def compose(*args, capture=False):
-    users = workspaces.accounts()
-    overlay = workspaces.overlay(users) if users else None
+    public = public_mode()
+    users = {} if public else workspaces.accounts()
+    settings = CONFIG.read_text().splitlines() if CONFIG.exists() else []
+    react = "DEMO_REACT=1" in settings
+    gemini = "DEMO_GEMINI=1" in settings
+    local = "DEMO_LOCAL_MODEL=1" in settings
+    if gemini and not local:
+        sys.exit(
+            "DEMO_GEMINI=1 requires DEMO_LOCAL_MODEL=1 for the Gemma quota fallback."
+        )
+    if public and not react:
+        sys.exit("DEMO_PUBLIC=1 requires DEMO_REACT=1.")
+    overlay = workspaces.overlay(users, react=react) if users else None
     extra = ["-f", "-"] if users else []
-    if CONFIG.exists() and "DEMO_LOCAL_MODEL=1" in CONFIG.read_text().splitlines():
+    if local:
         extra.extend(["-f", "compose.model.yaml"])
+    if gemini:
+        extra.extend(["-f", "compose.gemini.yaml", "-f", "deploy/compose.gemini.yaml"])
     if (FACTORS / "google.json").exists():
         extra.extend(["-f", "deploy/compose.google.yaml"])
+    if react:
+        extra.extend(["-f", "deploy/compose.react.yaml"])
+    if public:
+        extra.extend(["-f", "deploy/compose.public.yaml"])
     return subprocess.run(
         [*COMPOSE.split(), *extra, *args],
         input=overlay,
@@ -85,7 +105,9 @@ def compose(*args, capture=False):
             "AGORA_GUARD_UID": str(os.getuid() or 10001),
             # Compose cannot see changes to bind-mounted files by itself.
             "AGORA_POLICY_VERSION": hashlib.sha256(
-                Path("deploy/Caddyfile").read_bytes()
+                Path(
+                    "deploy/Caddyfile.public" if public else "deploy/Caddyfile"
+                ).read_bytes()
                 + Path("deploy/guard.py").read_bytes()
             ).hexdigest(),
         },
@@ -119,12 +141,28 @@ def check():
         connection = http.client.HTTPConnection("127.0.0.1", 8787, timeout=10)
         try:
             connection.request("GET", path, headers=headers)
-            actual = connection.getresponse().status
+            response = connection.getresponse()
+            actual = response.status
+            content = response.read()
             if actual != status:
                 sys.exit(f"{path} returned {actual}, expected {status}.")
+            return content
         finally:
             connection.close()
 
+    if public_mode():
+        if b'type="module"' not in expect("/", 200, {}):
+            sys.exit("The public gateway did not serve the React build.")
+        expect("/healthz", 200, {})
+        health = json.loads(expect("/api/health", 200, {}))
+        if health.get("status") != "ok":
+            sys.exit("The public API health check failed.")
+        expect("/", 421, {"Host": "invalid.example"})
+        expect("/", 403, {"Host": "demo-check.app.lhr.life"})
+        print(
+            "Public React and API ready. No login required; separate shared demo data."
+        )
+        return
     expect("/", 401, {})
     expect("/_stcore/stream", 401, {})
     expect("/_stcore/health", 401, {})
@@ -132,7 +170,8 @@ def check():
     token = base64.b64encode(b"grader:" + PASSWORD.read_bytes().strip()).decode()
     auth = {"Authorization": "Basic " + token}
     expect("/", 200, auth)
-    expect("/_stcore/health", 200, auth)
+    react = CONFIG.exists() and "DEMO_REACT=1" in CONFIG.read_text().splitlines()
+    expect("/api/health" if react else "/_stcore/health", 200, auth)
     public = "demo-check.trycloudflare.com"
     expect("/", 403, {"Host": public})
     fallback = "demo-check.app.lhr.life"
@@ -149,9 +188,13 @@ def check():
     )
     # Without a factor, public origins must never open a Streamlit socket.
     for origin, headers in (
-        ("http://127.0.0.1:8787", {}),
-        (f"https://{fallback}", {"Host": fallback, "X-Forwarded-Proto": "https"}),
-        (f"https://{public}", {"Host": public, "X-Forwarded-Proto": "https"}),
+        ()
+        if react
+        else (
+            ("http://127.0.0.1:8787", {}),
+            (f"https://{fallback}", {"Host": fallback, "X-Forwarded-Proto": "https"}),
+            (f"https://{public}", {"Host": public, "X-Forwarded-Proto": "https"}),
+        )
     ):
         # Check the proxy upgrade locally. Do not start a Streamlit session.
         expect(
@@ -179,7 +222,14 @@ def check():
         "grader",
         *workspaces.accounts(),
     )
-    print("Local login OK. Public sockets require a second factor. Keys readable.")
+    if react:
+        # Reads only: verifies React and backend routing without creating records.
+        expect("/healthz", 200, auth)
+        expect("/api/health", 401, {})
+        expect(
+            "/api/health", 403, {**auth, "Host": public, "X-Forwarded-Proto": "https"}
+        )
+    print("Local login OK. Public access requires a second factor. Keys readable.")
 
 
 def check_public(url):
@@ -194,11 +244,28 @@ def check_public(url):
             response = connection.getresponse()
             status = response.status
             challenge = response.getheader("WWW-Authenticate", "")
-            if status == 401 and challenge.lower().startswith("basic"):
+            if (
+                status == 401
+                and challenge.lower().startswith("basic")
+                and not public_mode()
+            ):
                 return
             if status == 200:
-                hide()
-                sys.exit("Stopped tunnel because the page did not require login.")
+                if public_mode():
+                    content = response.read(65536)
+                    # Reject the provider's own expired-tunnel HTML response.
+                    if b'type="module"' in content and b"/assets/" in content:
+                        connection.request("GET", "/api/health")
+                        health = connection.getresponse()
+                        if health.status == 200:
+                            try:
+                                if json.loads(health.read()).get("status") == "ok":
+                                    return
+                            except (ValueError, AttributeError):
+                                pass
+                else:
+                    hide()
+                    sys.exit("Stopped tunnel because the page did not require login.")
             reason = f"HTTP {status}"
         except (OSError, http.client.HTTPException) as error:
             reason = str(error)
@@ -211,22 +278,39 @@ def check_public(url):
 
 SOCKET = Path("deploy/.env.tunnel.sock")
 ADDRESS = Path("deploy/.env.tunnel.url")
+TUNNEL_LOG = Path("deploy/.env.tunnel.log")
 SSH = ["ssh", "-F", "/dev/null", "-S", str(SOCKET.absolute())]
 SERVER = "nokey@localhost.run"
 
 
-def hide():
+def hide(*, stop_bridge=True):
+    # A manual hide must not be undone by the Vercel reconnection watcher.
+    # Its own repair subprocess can replace an expired tunnel without stopping
+    # the supervising process that will publish the replacement route.
+    if (
+        stop_bridge
+        and os.environ.get("AGORA_BRIDGE_REPAIR") != "1"
+        and SOCKET.with_name(".env.vercel.pid").exists()
+    ):
+        subprocess.run([sys.executable, "deploy/vercel.py", "stop"], check=True)
     if SOCKET.exists():
-        subprocess.run([*SSH, "-O", "exit", SERVER], check=True)
+        # A dead SSH master can leave its socket behind. Still allow recovery.
+        subprocess.run([*SSH, "-O", "exit", SERVER], check=False)
+        SOCKET.unlink(missing_ok=True)
     ADDRESS.unlink(missing_ok=True)
+    TUNNEL_LOG.unlink(missing_ok=True)
     compose("--profile", "quick", "rm", "--stop", "--force", "tunnel")
 
 
 def fallback():
     """Start a single reverse forward without touching the user's SSH settings."""
-    hide()
+    hide(stop_bridge=False)
     # Keep the provider's startup messages out of Git and terminal recordings.
-    with tempfile.TemporaryFile() as output:
+    # Keep stdout alive after this function returns: free-domain rotations are
+    # announced on the same SSH stream. A temporary, unlinked file made later
+    # `url` calls keep returning only the initial (possibly expired) address.
+    with TUNNEL_LOG.open("w+b") as output:
+        TUNNEL_LOG.chmod(0o600)
         subprocess.run(
             [
                 *SSH,
@@ -283,9 +367,17 @@ def tunnel_url():
     if SOCKET.exists() and ADDRESS.exists():
         subprocess.run([*SSH, "-O", "check", SERVER], check=True)
         url = ADDRESS.read_text()
+        if TUNNEL_LOG.exists():
+            announced = re.findall(
+                rb'"subject":"([a-z0-9-]+\.app\.lhr\.life)"',
+                TUNNEL_LOG.read_bytes(),
+            )
+            if announced:
+                url = "https://" + announced[-1].decode()
         if not re.fullmatch(r"https://[a-z0-9-]+\.app\.lhr\.life", url):
             sys.exit("Invalid demo address. Run deploy/demo hide.")
         check_public(url)
+        ADDRESS.write_text(url)
         print(url)
         return
     for _ in range(30):
@@ -356,6 +448,14 @@ def main():
         "DEMO_PASSWORD_HASH",
         "DEMO_HOST",
         "DEMO_LOCAL_MODEL",
+        "DEMO_REACT",
+        "DEMO_GEMINI",
+        "DEMO_PUBLIC",
+        "GOOGLE_API_KEY",
+        "GEMINI_MODEL",
+        "GEMINI_DAILY_REQUEST_LIMIT",
+        "GEMMA_FALLBACK_MODEL",
+        "AI_QUOTA_COOLDOWN_SECONDS",
     ):
         os.environ.pop(key, None)
     args = sys.argv[1:]
@@ -401,7 +501,8 @@ def main():
         compose("up", "-d", "--wait", "gateway")
         check()
     elif args == ["up"]:
-        prepare_factors()
+        if not public_mode():
+            prepare_factors()
         compose("up", "--build", "-d", "--wait")
         check()
         print("http://127.0.0.1:8787")

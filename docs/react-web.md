@@ -1,5 +1,11 @@
 # React web frontend
 
+The current public deployment uses a stable Vercel URL and the existing local
+Gemini/Gemma server through a renewed API bridge. See the
+[current Vercel runbook](vercel-local.md). The Vercel/Render instructions below
+describe the earlier static-only Groq deployment; the current `vercel.json`
+uses a server-side API function instead of the old Render rewrite.
+
 The new UI lives in `frontend-web/` (React, Vite, TypeScript). The existing
 `frontend/` remains the working Streamlit course version; neither Python
 service is changed. All data and negotiation rules remain in the backend.
@@ -28,6 +34,19 @@ needed in React. Do not use the normal local stack for test record creation.
 Alternatively, add `-f compose.web.yaml` to the normal Compose command and
 open http://localhost:8503. Streamlit stays at 8501. The React container serves
 the production build with the same API gateway used at the public boundary.
+
+## Free hosting on your own computer
+
+For the local Gemma speed and persistent demo data, the existing protected
+Cloudflare/localhost.run tunnel can serve React on your own computer. Set
+`DEMO_REACT=1` and `DEMO_LOCAL_MODEL=1` in the private demo configuration,
+then follow [React sharing steps](deployment-proposal.md#share-the-react-interface-from-this-computer).
+It preserves per-login workspaces and password plus authenticator protection.
+For explicit public entry without login, also set `DEMO_PUBLIC=1`; this uses
+a separate, shared public database. See the
+[public entry guide](deployment-proposal.md#public-entry-without-passwords-or-qr-codes).
+The computer must stay awake and online. The separate Vercel/Render option
+below works without the computer but has cold starts and disposable data.
 
 ## Free deployment: Vercel static UI + one Render container
 

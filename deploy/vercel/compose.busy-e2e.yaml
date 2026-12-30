@@ -1,0 +1,13 @@
+# Test-only primary failure. The dummy Google key is never sent to a provider.
+services:
+  ai-service:
+    command: ["python", "/app/busy_fault_service.py"]
+    volumes:
+      - "./deploy/vercel/busy_fault_service.py:/app/busy_fault_service.py:ro"
+    environment:
+      AI_MODEL: google:gemini-3.5-flash-lite
+      GOOGLE_API_KEY: test-only
+      AI_FALLBACK_MODEL: ollama:ai/gemma3-qat:4B
+      AI_FALLBACK_ON_OVERLOAD: "1"
+      AI_BUSY_RETRIES: "2"
+      AI_BUSY_COOLDOWN_SECONDS: "300"

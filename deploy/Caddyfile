@@ -24,7 +24,7 @@
 		not host localhost 127.0.0.1
 		not header X-Forwarded-Proto https
 	}
-	@assets path /static/* /app/static/*
+	@assets path /static/* /app/static/* /assets/*
 	@connect header Upgrade websocket
 	@foreign_socket {
 		header Upgrade websocket
@@ -38,7 +38,15 @@
 	}
 	@factor path /_access/verify /_access/callback
 	@locked not header X-Agora-Access pass
-	@write not method GET HEAD OPTIONS
+	@write {
+		not method GET HEAD OPTIONS
+		not path /api/*
+	}
+	@foreign_write {
+		not method GET HEAD OPTIONS
+		path /api/*
+		expression `{http.request.header.Origin} != "https://" + {http.request.hostport} && !({http.request.host} in ["127.0.0.1", "localhost"] && {http.request.header.Origin} == "http://" + {http.request.hostport})`
+	}
 	route {
 		header {
 			-Server
@@ -87,8 +95,12 @@
 			header_up -Connection
 		}
 		respond @locked 403
-		# The application itself only needs GET and WebSockets.
+		# React mutations must come from this exact browser origin, after login
+		# and the public second factor. Normalize only after the origin check;
+		# internal React gateways never need to trust wildcard tunnel domains.
+		respond @foreign_write 403
 		respond @write 405
+		request_header /api/* Origin http://localhost:8787
 		reverse_proxy ui-{http.auth.user.id}:8501 {
 			header_up -Authorization
 			header_up -X-Agora-Connect

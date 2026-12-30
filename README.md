@@ -378,6 +378,9 @@ the demo is read-only (no model configured).
 For a cloud option, [Gemini Flash-Lite with Gemma quota fallback](docs/gemini.md)
 uses `compose.gemini.yaml` after your existing local-model overlay. It keeps
 short cloud deadlines and returns to local Gemma when cloud quota is exhausted.
+The public demo retries Gemini up to twice on a temporary Google 503 before
+using Gemma (`AI_BUSY_RETRIES=2`), with a 60-second
+cooldown before trying Gemini again. Other errors keep their existing handling.
 The guide includes setup, isolated checks and latency/quality evaluations.
 
 If replies feel slow on a Mac, the cause is usually where the model runs,
@@ -644,9 +647,10 @@ On 18 December 2026, `uv audit` reported no known vulnerabilities in the locked 
 
 ## Deployment
 
-For the new free public React demo with Groq and disposable shared data, use
-the [Vercel + Render guide](docs/react-web.md). Static files run on Vercel;
-the backend and AI service share one Render Free container behind an API gateway.
+For the public React demo, use the [Vercel deployment guide](docs/vercel-local.md).
+React and its API forwarding function run on Vercel; the existing Gemini/Gemma
+server and public demo database remain on the Mac, with automatic tunnel-route
+renewal. The earlier Vercel/Render Groq path is documented in [React web](docs/react-web.md).
 The [original Render runbook](docs/render-demo.md) remains the Streamlit option.
 Both keep the local Gemma setup unchanged.
 
@@ -654,6 +658,10 @@ The [protected demo](docs/deployment-proposal.md) runs on the host's Docker
 installation with a separate SQLite volume and Caddy login. Without
 `DEMO_LOCAL_MODEL=1` it is read-only (no model configured). Only the gateway
 is published on loopback. The host needs to stay awake.
+Set `DEMO_REACT=1` alongside `DEMO_LOCAL_MODEL=1` in `deploy/.env.demo`
+to share the React interface through the same tunnel, with persistent demo
+data and private guest workspaces. Follow the
+[React tunnel guide](docs/deployment-proposal.md#share-the-react-interface-from-this-computer).
 Each demo login owns a separate workspace. Public access requires a password
 and a one-time authenticator code. Use fictional data. See the
 [account and backup runbook](docs/deployment-proposal.md#issue-individual-logins)

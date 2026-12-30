@@ -492,18 +492,46 @@ export function AttemptPage() {
   const s = useScenario(q.data?.scenario_id || 0);
   const tries = useAttempts(q.data?.scenario_id || 0);
   const [params] = useSearchParams();
-  if (q.error || s.error)
+  const missing = (error: unknown) =>
+    error instanceof ApiError && error.status === 404;
+  const readError = q.error || s.error || tries.error;
+  const reloading = q.isFetching || s.isFetching || tries.isFetching;
+  const reload = (
+    <button
+      disabled={reloading}
+      onClick={() => {
+        void q.refetch();
+        if (q.data?.scenario_id) {
+          void s.refetch();
+          void tries.refetch();
+        }
+      }}
+    >
+      {reloading ? "Reloading…" : "Reload conversation"}
+    </button>
+  );
+  if (
+    (q.error && (!q.data || missing(q.error))) ||
+    (s.error && (!s.data || missing(s.error)))
+  )
     return (
       <>
         <ErrorBox error={q.error || s.error} />
+        {!missing(q.error || s.error) && reload}
         <Link to="/negotiations">Pick another negotiation</Link>
       </>
     );
-  if (q.isPending || s.isPending || !q.data || !s.data)
-    return <Loading text="Loading the conversation…" />;
+  if (!q.data || !s.data) return <Loading text="Loading the conversation…" />;
   const t = q.data;
   return (
     <>
+      {readError && (
+        <div className="notice" role="alert">
+          We couldn't refresh this conversation. Your last loaded conversation
+          is still shown.
+          {reload}
+        </div>
+      )}
       {t.status === "ACTIVE" || params.has("chat") ? (
         <Conversation
           key={id}
