@@ -232,7 +232,7 @@ def check():
     print("Local login OK. Public access requires a second factor. Keys readable.")
 
 
-def check_public(url):
+def check_public(url, *, keep=False):
     # Probe the HTTPS challenge only. Never send the password through this check.
     host = url.removeprefix("https://")
     context = ssl.create_default_context()
@@ -272,6 +272,8 @@ def check_public(url):
         finally:
             connection.close()
         time.sleep(4)
+    if keep:  # a stable address: a passing network fault must not close it
+        sys.exit(f"The public address did not answer correctly ({reason}).")
     hide()
     sys.exit(f"Stopped tunnel. Could not verify the public login ({reason}).")
 
@@ -281,6 +283,46 @@ ADDRESS = Path("deploy/.env.tunnel.url")
 TUNNEL_LOG = Path("deploy/.env.tunnel.log")
 SSH = ["ssh", "-F", "/dev/null", "-S", str(SOCKET.absolute())]
 SERVER = "nokey@localhost.run"
+TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+FUNNEL_URL = re.compile(r"https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net")
+
+
+def funnel_address():
+    """The saved Tailscale address, or None while another tunnel is in use."""
+    if SOCKET.exists() or not ADDRESS.exists():
+        return None
+    url = ADDRESS.read_text().strip()
+    return url if FUNNEL_URL.fullmatch(url) else None
+
+
+def funnel():
+    """Serve the public gateway on this Mac's fixed Tailscale Funnel address."""
+    if not public_mode():
+        sys.exit("Tailscale Funnel is only for the public demo (DEMO_PUBLIC=1).")
+    status = subprocess.run(
+        [TAILSCALE, "status", "--json"],
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        timeout=20,
+    ).stdout
+    state = json.loads(status)
+    host = state["Self"]["DNSName"].rstrip(".")
+    url = f"https://{host}"
+    if state["BackendState"] != "Running" or not FUNNEL_URL.fullmatch(url):
+        sys.exit("Tailscale is not connected. Open the app and sign in.")
+    if f"DEMO_HOST={host}" not in CONFIG.read_text().splitlines():
+        sys.exit(f"Set DEMO_HOST={host} in {CONFIG}, then run deploy/demo up.")
+    if funnel_address() is None:
+        hide(stop_bridge=False)
+    subprocess.run(
+        [TAILSCALE, "funnel", "--bg", "8787"],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        timeout=30,
+    )
+    ADDRESS.write_text(url)
+    tunnel_url()
 
 
 def hide(*, stop_bridge=True):
@@ -293,6 +335,8 @@ def hide(*, stop_bridge=True):
         and SOCKET.with_name(".env.vercel.pid").exists()
     ):
         subprocess.run([sys.executable, "deploy/vercel.py", "stop"], check=True)
+    if funnel_address():
+        subprocess.run([TAILSCALE, "funnel", "--https=443", "off"], check=False)
     if SOCKET.exists():
         # A dead SSH master can leave its socket behind. Still allow recovery.
         subprocess.run([*SSH, "-O", "exit", SERVER], check=False)
@@ -364,6 +408,10 @@ def fallback():
 
 
 def tunnel_url():
+    if url := funnel_address():
+        check_public(url, keep=True)
+        print(url)
+        return
     if SOCKET.exists() and ADDRESS.exists():
         subprocess.run([*SSH, "-O", "check", SERVER], check=True)
         url = ADDRESS.read_text()
@@ -510,11 +558,18 @@ def main():
         check()
     elif args == ["fallback"]:
         check()
-        fallback()
+        # The Vercel watcher's repair keeps the owner's choice of a tunnel.
+        if os.environ.get("AGORA_BRIDGE_REPAIR") == "1" and funnel_address():
+            funnel()
+        else:
+            fallback()
+    elif args == ["funnel"]:
+        check()
+        funnel()
     elif args == ["share"]:
         check()
-        if SOCKET.exists():
-            sys.exit("Close the active fallback first with deploy/demo hide.")
+        if SOCKET.exists() or funnel_address():
+            sys.exit("Close the active tunnel first with deploy/demo hide.")
         compose(
             "--profile", "quick", "up", "-d", "--no-deps", "--force-recreate", "tunnel"
         )
@@ -537,7 +592,7 @@ def main():
     else:
         sys.exit(
             "Usage: deploy/demo init|up|signout|enroll NAME|invite NAME|revoke NAME|"
-            "check|share|fallback|url|hide|status|"
+            "check|share|fallback|funnel|url|hide|status|"
             "backup [NAME]|restore FILE [NAME]|down"
         )
 

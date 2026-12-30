@@ -672,6 +672,7 @@ deploy/demo init       # only once on a fresh host
 deploy/demo up
 deploy/demo enroll grader  # privately scan in an authenticator before sharing
 deploy/demo fallback   # temporary HTTPS via localhost.run
+deploy/demo funnel     # fixed HTTPS address via Tailscale (public demo only)
 deploy/demo url        # recheck the public authentication challenge
 deploy/demo hide       # close public access
 ```

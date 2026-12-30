@@ -91,7 +91,7 @@ def current_tunnel():
             timeout=180,
         )
         urls = re.findall(
-            r"https://[a-z0-9-]+\.(?:app\.lhr\.life|trycloudflare\.com)\b",
+            r"https://[a-z0-9-]+\.(?:app\.lhr\.life|trycloudflare\.com|[a-z0-9-]+\.ts\.net)\b",
             result.stdout,
         )
         if result.returncode == 0 and urls:

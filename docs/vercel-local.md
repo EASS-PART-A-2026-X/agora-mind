@@ -37,6 +37,34 @@ database, demo password, authenticator seed or Vercel account token is uploaded.
 The frontend's `.vercelignore` excludes local environment files and test output.
 CLI link metadata and OIDC files in `frontend-web/` remain ignored.
 
+If Vercel reports `confirmation_required` for `AGORA_BRIDGE_KEY`, `publish`
+stopped before deploying: replacing the stored key needs the account owner's
+approval. The key does not have to change for a code-only deployment.
+
+## Public address: Tailscale Funnel
+
+The current tunnel is [Tailscale Funnel](https://tailscale.com/kb/1223/funnel):
+a fixed `https://<mac>.<tailnet>.ts.net` address, no domain needed, and visitors
+install nothing. It needs the signed-in Tailscale app with Funnel and HTTPS
+enabled for the account, and `DEMO_HOST=<mac>.<tailnet>.ts.net` in
+`deploy/.env.demo`, so that Caddy accepts only that host.
+
+```sh
+deploy/demo up
+deploy/demo funnel               # replaces any other tunnel
+python3 deploy/vercel.py start
+```
+
+It serves only the public gateway on port 8787, and refuses to start for the
+password-protected demo. A failed check does not close it; the watcher turns it
+on again and never moves back to localhost.run by itself. `deploy/demo fallback`
+is the manual way back. Funnel is in beta and has an unpublished bandwidth limit.
+
+Measured on 30 December 2026: 7 KB took about 0.55 s, against 8-10 s through
+the throttled free localhost.run tunnel. A 75-second response arrived whole, and
+after the Funnel was turned off the site was back within 77 seconds. Cloudflare
+Quick Tunnel addresses never appeared in DNS that day, so it was not used.
+
 ## Route renewal and shutdown
 
 `deploy/vercel.py` checks the public tunnel and the Vercel API every 30 seconds.
@@ -76,7 +104,7 @@ An explicit `/api/:path*` rewrite invokes `api/bridge.mjs`, passing the logical
 API path separately so nested attempt/scenario routes work in the Vite deployment.
 It strips cookies and authorization before calling the public Caddy gateway.
 Only the private registration endpoint accepts the route key, and it only
-accepts HTTPS origins from the two supported tunnel domains after verifying
+accepts HTTPS origins from the three supported tunnel domains after verifying
 backend health. The key never goes to a tunnel. The existing local gateway
 retains its size, origin, rate and AI concurrency limits. The bridge does not
 compute offers, inspect the database, choose providers or retry writes.

@@ -14,7 +14,9 @@ const MAX_BODY = 400_000;
 export function validUpstream(value) {
   return (
     typeof value === "string" &&
-    /^https:\/\/[a-z0-9-]+\.(app\.lhr\.life|trycloudflare\.com)$/.test(value)
+    /^https:\/\/[a-z0-9-]+\.(app\.lhr\.life|trycloudflare\.com|[a-z0-9-]+\.ts\.net)$/.test(
+      value,
+    )
   );
 }
 
