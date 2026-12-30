@@ -37,14 +37,27 @@ from app import assess_agent as assess_module
 from app import feedback_agent as feedback_module
 from app.assess_agent import ASSESS_LIMITS, ASSESS_TIMEOUT_SECONDS, assess_agent
 from app.feedback_agent import FEEDBACK_LIMITS, FEEDBACK_TIMEOUT_SECONDS, feedback_agent
-from app.local_agents import local_agents
+from app.local_agents import backup_agents
 from app.model_routing import (
+    Budget,
+    ProviderBusy,
+    ProviderUnavailable,
     QuotaExceeded,
-    fallback_model,
+    backup_pause,
+    busy_fallback_enabled,
+    busy_pause,
+    chain_enabled,
+    configuration_warnings,
+    configured_model,
+    fallback_models,
+    handoff_reason,
+    local_pause,
     quota_pause,
     run_model,
-    select_fallback,
+    select_model,
+    stage_timeout,
     using_fallback,
+    using_local_fallback,
 )
 from app.reply_agent import (
     OFF_TOPIC,
@@ -70,6 +83,8 @@ from app.schemas import (
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ai-service")
+for problem in configuration_warnings():
+    logger.warning("fallback chain: %s", problem)
 
 
 class DailyCap:
@@ -119,7 +134,21 @@ daily_cap = DailyCap()
 # Keep the entire Google -> Gemma handoff within the existing local-mode
 # backend deadlines (33 / 48 / 125 s), including the first Google call.
 LOCAL_DEADLINES = {"assess": 30.0, "reply": 45.0, "feedback": 120.0}
-CLOUD_DEADLINES = {"assess": 5.0, "reply": 8.0, "feedback": 25.0}
+# Real Gemini diagnostics exceeded the former 5-second assessment cutoff.
+# Include short overload retries without extending the outer handoff deadline.
+CLOUD_DEADLINES = {"assess": 10.0, "reply": 12.0, "feedback": 25.0}
+
+# The full chain's one budget per request. These follow AI_LOCAL_INFERENCE like
+# the backend's own waits (30 / 45 / 120 s inside 33 / 48 / 125 s; without it
+# 5 / 8 / 25 s inside 7 / 10 / 30 s), so the backend never hangs up first.
+CHAIN_DEADLINES = {
+    "assess": ASSESS_TIMEOUT_SECONDS,
+    "reply": REPLY_TIMEOUT_SECONDS,
+    "feedback": FEEDBACK_TIMEOUT_SECONDS,
+}
+# The providers' own shares end within the budget. This backstop, still inside
+# the backend's wait, covers whatever happens around them.
+CHAIN_GRACE_SECONDS = 0.5
 
 app = FastAPI(title="Agora Mind AI service", version="0.1.0")
 
@@ -146,14 +175,50 @@ def health() -> dict[str, object]:
     `model_configured` is what the backend reads to decide whether live
     practice is available at all.
     """
-    model = model_name()
-    if fallback_model() and (quota_pause.active() or daily_cap.exhausted()):
-        model = fallback_model()
+    route = [None, *fallback_models()]
+    # All of them paused: the primary, which is what a pause returns to.
+    model = next((name for name in route if available(name)), None) or model_name()
     return {
         "status": "ok",
         "model": model or None,
         "model_configured": model_configured(),
     }
+
+
+def available(name: str | None) -> bool:
+    """Whether to try this provider now (None: the primary)."""
+    if name is None:
+        overloaded = busy_pause.active() and (
+            chain_enabled() or busy_fallback_enabled()
+        )
+        return not (quota_pause.active() or daily_cap.exhausted() or overloaded)
+    if name.startswith("groq:"):  # a cloud run too: it counts against the cap
+        return not (backup_pause.active() or daily_cap.exhausted())
+    return not (chain_enabled() and local_pause.active())
+
+
+def _pause(reason: str, retry_after: float | None) -> None:
+    """Start the cooldown of the provider that just failed."""
+    if using_local_fallback():
+        local_pause.start(retry_after)
+    elif using_fallback():
+        backup_pause.start(retry_after)
+    elif reason == "quota":
+        quota_pause.start(retry_after)
+    else:
+        busy_pause.start(retry_after)
+
+
+def _failure(exc: Exception, status_code: int, detail: str) -> HTTPException:
+    """The contract's error for this failure: one that lets the next provider
+    try, after starting this one's cooldown, or a final one."""
+    reason = handoff_reason(exc)
+    if reason is None:
+        return HTTPException(status_code, detail)
+    _pause(reason, getattr(exc, "retry_after", None))
+    if chain_enabled():
+        return ProviderUnavailable(status_code, detail, reason)
+    return QuotaExceeded() if reason == "quota" else ProviderBusy()
 
 
 def _agent_has_model(agent: Agent) -> bool:
@@ -189,12 +254,12 @@ async def run_agent(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "AI model is not configured"
         )
-    if not using_fallback() and not daily_cap.take():
+    if not using_local_fallback() and not daily_cap.take():
         logger.warning("%s refused: daily cap reached", endpoint)
-        if fallback_model():
-            raise QuotaExceeded()
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "AI budget exceeded")
-    if using_fallback():
+        raise QuotaExceeded()  # local Gemma, if there is one, may still answer
+    if (share := stage_timeout()) is not None:
+        timeout = share
+    elif using_fallback():
         timeout = LOCAL_DEADLINES[endpoint]
     elif model_name().startswith("google:"):
         timeout = CLOUD_DEADLINES[endpoint]
@@ -214,70 +279,121 @@ async def run_agent(
         ) from exc
     except UserError as exc:  # model name not recognised, missing provider URL, etc.
         logger.warning("%s failed: model misconfigured", endpoint)
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, "AI model misconfigured"
+        raise _failure(
+            exc, status.HTTP_500_INTERNAL_SERVER_ERROR, "AI model misconfigured"
         ) from exc
     except ModelHTTPError as exc:  # the provider answered with an error status
         logger.warning("%s failed: provider status_code=%d", endpoint, exc.status_code)
-        if exc.status_code == 429 and fallback_model() and not using_fallback():
-            quota_pause.start()
-            raise QuotaExceeded() from exc
         detail = (
             "AI model misconfigured"
             if exc.status_code in (401, 403)
             else "AI provider failed"
         )
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail) from exc
+        raise _failure(exc, status.HTTP_500_INTERNAL_SERVER_ERROR, detail) from exc
     except ModelAPIError as exc:  # no answer at all, e.g. the provider is down
         logger.warning("%s failed: provider unreachable", endpoint)
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, "AI provider failed"
+        raise _failure(
+            exc, status.HTTP_500_INTERNAL_SERVER_ERROR, "AI provider failed"
         ) from exc
     except TimeoutError as exc:
         logger.warning("%s failed: deadline of %.1f s passed", endpoint, timeout)
-        raise HTTPException(
-            status.HTTP_504_GATEWAY_TIMEOUT, "AI model timed out"
+        raise _failure(
+            exc, status.HTTP_504_GATEWAY_TIMEOUT, "AI model timed out"
         ) from exc
     finally:
+        route = "local-fallback" if using_local_fallback() else "backup"
         logger.info(
-            "%s finished: route=%s elapsed_ms=%.0f",
+            "%s finished: route=%s model=%s elapsed_ms=%.0f",
             endpoint,
-            "local-fallback" if using_fallback() else "primary",
+            route if using_fallback() else "primary",
+            model_name(),
             (time.monotonic() - started) * 1000,
         )
     usage = result.usage  # counts only: never the user's text or a key
     logger.info(
-        "%s ok: requests=%d tokens=%d", endpoint, usage.requests, usage.total_tokens
+        "%s ok: requests=%d tokens=%d model=%s",
+        endpoint,
+        usage.requests,
+        usage.total_tokens,
+        model_name(),
     )
     return result
 
 
 async def with_quota_fallback(endpoint: str, operation: Callable[[], Awaitable]):
-    """Retry once on local Gemma for quota exhaustion, never for bad output,
-    credentials, provider outages or timeouts. No backend write happens here.
+    """Run the operation on the first provider that can answer, one at a time.
+
+    Each provider is tried at most once, and all share one deadline. What moves
+    on to the next is decided by handoff_reason: invalid output, a refusal, a
+    rejected request or the primary's bad credentials never do. No backend
+    write happens here, so nothing is stored twice.
     """
-    if not fallback_model():
+    if not chain_enabled() and not fallback_models():
         return await operation()
+    chain = chain_enabled()
+    seconds = (CHAIN_DEADLINES if chain else LOCAL_DEADLINES)[endpoint]
     try:
-        async with asyncio.timeout(LOCAL_DEADLINES[endpoint]):
-            if not quota_pause.active() and not daily_cap.exhausted():
-                try:
-                    return await operation()
-                except QuotaExceeded:
-                    logger.info(
-                        "%s switching to local model: quota exhausted", endpoint
-                    )
-            with select_fallback():
-                if not local_ollama():
-                    raise HTTPException(500, "AI model misconfigured")
-                # The local topic classifier is a separate agent, and must
-                # use Gemma too. override is request-local in Pydantic AI.
-                with topic_agent.override(model=build_model()):
-                    return await operation()
+        async with asyncio.timeout(seconds + (CHAIN_GRACE_SECONDS if chain else 0)):
+            return await _first_answer(endpoint, operation, Budget(seconds))
     except UserError as exc:
         raise HTTPException(500, "AI model misconfigured") from exc
     except TimeoutError as exc:
         raise HTTPException(504, "AI model timed out") from exc
+
+
+async def _first_answer(
+    endpoint: str, operation: Callable[[], Awaitable], budget: Budget
+):
+    route = [None, *fallback_models()]
+    failure: ProviderUnavailable | None = None
+    for position, name in enumerate(route):
+        if not available(name):
+            capped = daily_cap.exhausted() and not (name or "").startswith("ollama:")
+            logger.info(
+                "%s skipping provider: model=%s reason=%s",
+                endpoint,
+                name or configured_model(),
+                "daily_cap" if capped else "cooldown",
+            )
+            continue
+        timeout = None
+        if chain_enabled():
+            later = sum(available(other) for other in route[position + 1 :])
+            timeout = budget.stage(endpoint, name, 1 + later)
+            if timeout <= 0:
+                break
+        try:
+            with select_model(name, timeout):
+                return await _run_selected(operation)
+        except ProviderUnavailable as exc:
+            failure = exc
+            logger.warning(
+                "%s provider unavailable: model=%s reason=%s remaining_ms=%.0f",
+                endpoint,
+                name or configured_model(),
+                exc.reason,
+                budget.remaining() * 1000,
+            )
+            if not chain_enabled():
+                why = (
+                    "quota exhausted" if exc.reason == "quota" else "Google overloaded"
+                )
+                logger.info("%s switching to local model: %s", endpoint, why)
+    if failure is None and daily_cap.exhausted():
+        failure = QuotaExceeded()
+    logger.warning("%s failed: no provider can answer", endpoint)
+    raise failure or HTTPException(500, "AI provider failed")
+
+
+async def _run_selected(operation: Callable[[], Awaitable]):
+    """The operation on the selected model. For Gemma the topic classifier is a
+    separate agent that must run locally too: its override is request-local."""
+    if not using_local_fallback():
+        return await operation()
+    if not local_ollama():
+        raise HTTPException(500, "AI model misconfigured")
+    with topic_agent.override(model=build_model()):
+        return await operation()
 
 
 @app.post("/reply")
@@ -286,8 +402,8 @@ async def reply(body: ReplyRequest) -> ReplyResponse:
 
 
 async def _reply(body: ReplyRequest) -> ReplyResponse:
-    local = local_agents(model_name()).reply if using_fallback() else None
-    agent, prompt, history = reply_turn(body, local_agent=local)
+    backup = backup_agents()
+    agent, prompt, history = reply_turn(body, backup_agent=backup and backup.reply)
     try:
         try:
             result = await run_agent(
@@ -325,7 +441,8 @@ async def assess(body: AssessRequest) -> AssessOutput:
 
 
 async def _assess(body: AssessRequest) -> AssessOutput:
-    agent = local_agents(model_name()).assess if using_fallback() else assess_agent
+    backup = backup_agents()
+    agent = backup.assess if backup else assess_agent
     try:
         result = await run_agent(
             "assess",
@@ -351,7 +468,8 @@ async def feedback(body: FeedbackRequest) -> FeedbackResponse:
 
 
 async def _feedback(body: FeedbackRequest) -> FeedbackResponse:
-    agent = local_agents(model_name()).feedback if using_fallback() else feedback_agent
+    backup = backup_agents()
+    agent = backup.feedback if backup else feedback_agent
     prompt = feedback_module.build_prompt(body)
     if local_ollama():
         numbers = ", ".join(str(r.number) for r in body.rounds)

@@ -9,8 +9,14 @@ services:
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:?Set GOOGLE_API_KEY in the private .env file}
       AI_DAILY_REQUEST_LIMIT: ${GEMINI_DAILY_REQUEST_LIMIT:-200}
       AI_FALLBACK_MODEL: ${GEMMA_FALLBACK_MODEL:-ollama:ai/gemma3-qat:4B}
+      # Optional Groq backup between Gemini and Gemma. Empty = chain off.
+      AI_BACKUP_MODEL: ${AI_BACKUP_MODEL:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
       # OLLAMA_BASE_URL comes from the preceding local-model overlay.
       AI_QUOTA_COOLDOWN_SECONDS: ${AI_QUOTA_COOLDOWN_SECONDS:-60}
+      AI_FALLBACK_ON_OVERLOAD: ${AI_FALLBACK_ON_OVERLOAD:-0}
+      AI_BUSY_RETRIES: ${AI_BUSY_RETRIES:-0}
+      AI_BUSY_COOLDOWN_SECONDS: ${AI_BUSY_COOLDOWN_SECONDS:-60}
       # Outer clients must allow time for Gemma. Google itself keeps the
       # short cloud deadlines; the whole handoff stays within local deadlines.
       AI_LOCAL_INFERENCE: "1"

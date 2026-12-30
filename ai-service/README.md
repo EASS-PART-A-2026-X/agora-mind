@@ -45,6 +45,13 @@ the local model configuration. See [the Groq demo guide](../docs/groq-demo.md).
 For Gemini Flash-Lite with automatic local Gemma fallback on quota exhaustion,
 add `compose.gemini.yaml` **after** your local-model overlay. All three agents
 use native JSON on Gemini; quota routing uses request-local model contexts.
+Set `AI_FALLBACK_ON_OVERLOAD=1` to hand Google 503s to local Gemma too, with
+a separate cooldown before returning to Gemini. The demo enables this mode
+with `AI_BUSY_RETRIES=2`: up to three Gemini attempts before the handoff,
+all within the existing cloud deadline.
+Setting `AI_BACKUP_MODEL=groq:<model-id>` turns on the full chain, Gemini →
+Groq → local Gemma, for every temporary failure, with one time budget per
+request. See ["Full chain"](../docs/gemini.md#full-chain-gemini--groq--local-gemma).
 See [the Gemini setup and verification guide](../docs/gemini.md) for private
 key setup, deadlines, quality checks and measured-latency evaluations.
 
@@ -74,6 +81,6 @@ scripted `FunctionModel` with `agent.override(...)`.
 | `app/reply_agent.py` | the `/reply` agent, its prompt and its output validator |
 | `app/feedback_agent.py` | the `/feedback` agent, its prompt and its output validator |
 | `app/main.py` | the endpoints, the daily cap and the error mapping |
-| `app/model_routing.py` | request-local provider selection and quota cooldown |
-| `app/local_agents.py` | Gemma's existing local pipelines for quota fallback |
+| `app/model_routing.py` | request-local provider selection, cooldowns, time budget and what moves to the next provider |
+| `app/local_agents.py` | the backup providers' agents: Groq's, and Gemma's local pipelines |
 | `evals/` | the eval cases (`*_cases.yaml`) and `run_evals.py` |

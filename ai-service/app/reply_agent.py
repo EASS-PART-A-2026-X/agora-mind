@@ -26,12 +26,15 @@ from pydantic_ai import (
     UserPromptPart,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.models.groq import GroqModel
 from pydantic_ai.models.ollama import OllamaModel
 from pydantic_ai.profiles.openai import OpenAIModelProfile
+from pydantic_ai.providers.groq import GroqProvider
+from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
-from app.model_routing import active_model
+from app.model_routing import active_model, chain_enabled, using_fallback
 from app.rules import (
     content_anchors,
     is_near_repeat,
@@ -214,11 +217,20 @@ def build_model() -> Model | str | None:
     refuse before any run, so an unconfigured agent never answers.
     """
     name = model_name()
+    in_chain = chain_enabled() and using_fallback()
+    if in_chain and name.startswith("groq:"):
+        groq = GroqProvider()
+        groq.client.max_retries = 0  # the chain moves on instead (default: 2)
+        return GroqModel(name.removeprefix("groq:"), provider=groq)
     if local_ollama():
+        ollama = OllamaProvider()
+        if in_chain:
+            ollama.client.max_retries = 0
         # Gemma accepts one leading system turn. Keep the agent instructions
         # and Pydantic AI's retry instructions together when serializing them.
         return OllamaModel(
             name.removeprefix("ollama:"),
+            provider=ollama,
             profile=OpenAIModelProfile(
                 openai_chat_supports_multiple_system_messages=False
             ),
@@ -727,7 +739,7 @@ def check_conversation(
     return message
 
 
-def reply_turn(body: ReplyRequest, *, local_agent: Agent | None = None):
+def reply_turn(body: ReplyRequest, *, backup_agent: Agent | None = None):
     """Build the same agent invocation for HTTP requests and evaluations."""
     if model_name().startswith("ollama:"):
         prompt = body.user_message
@@ -767,5 +779,5 @@ def reply_turn(body: ReplyRequest, *, local_agent: Agent | None = None):
                 "Never invent a budget, policy or performance problem. "
                 "The app displays the exact terms beside your sentence."
             ).replace("  ", " ")
-        return local_agent or conversation_agent, prompt, conversation_history(body)
-    return reply_agent, build_prompt(body), None
+        return backup_agent or conversation_agent, prompt, conversation_history(body)
+    return backup_agent or reply_agent, build_prompt(body), None
