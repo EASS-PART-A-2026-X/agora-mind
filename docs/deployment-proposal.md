@@ -8,6 +8,162 @@ The offline Pydantic AI models need no API key. The demo caps them at
 500 runs per UTC day per process. Restarting the AI container resets the count. There is no cloud VM bill.
 The computer must stay awake with Docker running.
 
+## Share the React interface from this computer
+
+### Public entry without passwords or QR codes
+
+Set `DEMO_REACT=1` and `DEMO_PUBLIC=1` on separate lines in the ignored
+`deploy/.env.demo`, then run `deploy/demo up` followed by `deploy/demo fallback`
+(or `deploy/demo share` for Cloudflare). Visitors open the printed HTTPS URL
+directly. There is no password, verification form or account selection.
+Existing Gemini-first/Gemma-on-quota settings remain unchanged.
+
+This mode starts a separate `agora-demo_public-demo-data` SQLite volume. The
+protected grader and guest data are retained and never copied into it.
+All public visitors share the public scenarios, profile, draft and history,
+and can change them; use fictional content. Model credentials remain server-side.
+The API keeps its endpoint allowlist, exact-origin checks, size and rate limits.
+The public tunnel probe verifies both React HTML and API health; an expired
+provider page is not treated as a working app. Password/factor settings are
+retained but unused. Remove `DEMO_PUBLIC=1` and run `deploy/demo up` to restore
+the protected workspace and its previous data.
+
+This remains hosting on this computer: it must stay awake and online, and
+free tunnel URLs can change. It is not a Vercel deployment or a permanent URL.
+The [Vercel/Render path](react-web.md#free-deployment-vercel-static-ui--one-render-container)
+requires the corresponding deployment accounts. A remote deployment also needs
+a reachable local Gemma endpoint if it is to preserve local quota fallback.
+
+Verify public mode only against isolated tmpfs data:
+
+```sh
+ai-service/.venv/bin/python -m unittest discover -s deploy -p 'test_public_demo.py' -v
+ai-service/.venv/bin/python -u deploy/public/check_e2e.py
+```
+
+The second command builds `agora-e2e` using the standard model/e2e overlays,
+checks direct unauthenticated desktop/mobile entry without downloads, tests
+public-host reads/writes and rejects foreign origins. It deletes its synthetic
+scenario and tears down the stack and volumes in `finally`. It does not send
+test data to Google or use a live tunnel. On 28 December 2026 these checks passed.
+
+### Protected entry
+
+The same protected tunnel can serve the production React build instead of
+Streamlit. No Vercel or Render account is needed. On a fresh installation run
+`deploy/demo init` once, then add these **separate lines** to the private,
+Git-ignored `deploy/.env.demo` (keep the existing password and other settings):
+
+```dotenv
+DEMO_REACT=1
+DEMO_LOCAL_MODEL=1
+```
+
+`DEMO_LOCAL_MODEL=1` uses the existing Docker Model Runner Gemma configuration;
+the model must already be installed and available, as for the local app.
+Without that line there is no model, and live negotiation returns 503.
+The separate demo databases remain persistent; this does not expose or copy
+the private installation's `backend-data`. Existing demo data is kept.
+
+To use **Gemini first, Gemma on provider quota or temporary overload**, also add
+these settings privately to `deploy/.env.demo`:
+
+```dotenv
+DEMO_GEMINI=1
+GOOGLE_API_KEY=your-private-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+AI_QUOTA_COOLDOWN_SECONDS=60
+```
+
+Keep `DEMO_LOCAL_MODEL=1`; it supplies the Gemma fallback connection.
+The helper adds the Gemini overlay after the local model and caps cloud runs at
+200 per UTC day (`GEMINI_DAILY_REQUEST_LIMIT` changes it); after that only local
+Gemma answers. With `AI_BACKUP_MODEL` and `GROQ_API_KEY` in `deploy/.env.demo`,
+Groq comes before Gemma, counts against the same cap and also receives the
+negotiation text: see "Full chain" in [model routing](gemini.md). Without them:
+Google HTTP 429 (request,
+token or daily quota) switches that request to Gemma; subsequent requests
+use Gemma for 60 seconds, then retry Gemini. Timeouts, invalid credentials
+and other provider failures do not switch to Gemma, except that the demo
+overlay now explicitly enables `AI_FALLBACK_ON_OVERLOAD=1`: Google HTTP 503
+retries Gemini up to twice (`AI_BUSY_RETRIES=2`) before handing the same
+request to Gemma and starting a separate 60-second busy cooldown. A successful
+retry stays on Gemini without a cooldown; the existing total deadlines apply.
+Both cooldowns recover automatically; neither restarts or duplicates a backend
+round. The key is passed only
+to the AI service, never React. This explicitly enables cloud inference:
+negotiation text is sent to Google. See [model routing](gemini.md).
+
+Verified on 28 December 2026: 25 offline Gemini routing tests passed, and the
+isolated e2e Gemini smoke check completed two rounds (about 4.2 and 7.4 s)
+and saved coaching feedback (about 3.6 s), reporting
+`google:gemini-3.5-flash-lite` throughout. Its synthetic records and e2e stack
+were removed. The live protected React demo subsequently passed its read-only
+login/health checks with Gemini selected and the application daily cap disabled.
+
+```sh
+deploy/demo up
+deploy/demo check
+deploy/demo enroll grader
+deploy/demo share
+```
+
+Open `http://127.0.0.1:8787` locally with the grader password from
+`deploy/.env.password`. Enroll privately by scanning the QR in an authenticator.
+`share` prints a verified temporary HTTPS URL. Visitors need their assigned
+login, password and authenticator code. The React page, assets and `/api`
+all use that one URL. `deploy/demo url` prints the active address again;
+`deploy/demo hide` closes it. If Quick Tunnel is unavailable, use
+`deploy/demo fallback`. Addresses can change when a tunnel is recreated.
+The computer must stay awake, online, and running Docker for either tunnel.
+
+Guest invitation, revocation, backups and optional Google identity work as
+before. `deploy/demo invite visitor1` creates a separate backend, database
+and React gateway for that login; enroll it before sharing its credentials.
+There is no public registration. Up to four invited guests plus the grader
+are supported. Concurrent AI requests still share the host's local model.
+
+Caddy checks the exact browser origin on React writes after authentication
+and the second factor. It then normalizes the internal API Origin to
+`http://localhost:8787`, the only origin trusted by the private React gateways.
+This supports changing tunnel hostnames without wildcard API origins or
+exposing a backend port. Caddy strips login credentials and factor cookies
+before forwarding. The React gateway continues to enforce its endpoint,
+request-size and rate limits. Switching modes requires `deploy/demo up`;
+removing `DEMO_REACT=1` restores Streamlit with the same demo data.
+
+For backend analytics, keep `DEMO_POSTHOG_API_KEY` and `DEMO_POSTHOG_HOST` in
+the same private configuration as described in [analytics](analytics.md).
+This hosting switch adds no React screen-view instrumentation.
+
+### Verify the React tunnel configuration in isolation
+
+```sh
+python3 deploy/check_config.py
+ai-service/.venv/bin/python -m unittest discover -s deploy -p 'test_guard.py'
+npm --prefix frontend-web ci
+npm --prefix frontend-web exec -- playwright install chromium
+ai-service/.venv/bin/python deploy/react/check_e2e.py
+```
+
+The last command requires Docker and the already installed local Gemma model.
+It refuses an existing `agora-e2e` stack, builds its own stack from the normal
+model and e2e overlays plus the protected React configuration, and uses only
+tmpfs databases, synthetic credentials and temporary authenticator seeds.
+It checks desktop/mobile rendering in Chromium, assets, SPA deep links,
+authenticated API routing, public-origin
+second-factor login, origin rejection, guest isolation and a real local-model
+round. It deletes its synthetic attempt and scenario and runs Compose
+`down -v --remove-orphans` in a `finally` block. No live PostHog capture or
+public tunnel is used by this check. The existing demo and private app stay up.
+
+Verified on 28 December 2026: the rehearsal passed desktop/mobile Chromium
+rendering, public-host authentication through Caddy, one real Gemma round,
+API writes and guest isolation. The two measured local-model rounds took
+about 29 and 17 seconds. These are AI generation times, not navigation
+measurements. Public Internet latency and a live tunnel are not measured by
+the isolated rehearsal. All test records, containers and networks were removed.
+
 **Each login gives full access to its own workspace.** Use fictional
 negotiations only. Anyone who knows that login can see and change its drafts, tries
 and profile. Never share one login between unrelated visitors. Use the disposable `agora-e2e` stack for automated checks and
@@ -219,11 +375,18 @@ before changing the pin.
 
 The tunnel runs as a background OpenSSH process. It needs the host to stay
 awake. The [free tier](https://localhost.run/docs/free-tier) limits bandwidth
-and rotates domain names. If the login check fails or a link expires,
+and rotates domain names. `deploy/demo url` reads the latest domain announced
+by the provider from the private, ignored `deploy/.env.tunnel.log` and verifies
+the login challenge before updating the saved address. An alive SSH process
+alone does not mean an old domain still works. This does not preserve an old
+URL or automatically reconnect a failed provider route. If the login check fails or a link expires,
 run `deploy/demo hide`, then `deploy/demo fallback` again. Use
 `deploy/demo hide` to stop sharing before moving the checkout, changing the
 gateway or leaving the machine. `deploy/demo down` also closes this tunnel.
 A Docker-only shutdown does not close host SSH processes.
+
+The URL tracking and stale-socket cleanup have offline checks with synthetic
+announcements: `ai-service/.venv/bin/python -m unittest discover -s deploy -p 'test_tunnel.py' -v`.
 
 ## Optional longer-lived address
 

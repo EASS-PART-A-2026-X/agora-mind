@@ -1,0 +1,9 @@
+# Only used by check_e2e.py, with compose.e2e.yaml LAST after the demo overlays.
+services:
+  guard:
+    volumes: !override
+      - "./deploy/guard.py:/app/guard.py:ro"
+      - "${REACT_E2E_FACTORS:?Temporary synthetic factors required}:/run/factors:ro"
+  gateway:
+    ports: !override
+      - "127.0.0.1:8603:8080"

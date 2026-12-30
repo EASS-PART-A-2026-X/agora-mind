@@ -76,7 +76,7 @@ def logins(entries):
     return "\n".join(f"{name} {digest}" for name, digest in entries.items())
 
 
-def overlay(names, *, testing=False):
+def overlay(names, *, testing=False, react=False):
     # Never extend the primary data mount, publish new ports, or share an
     # app network. The stateless, offline AI service has no persistent data.
     hosts = "localhost 127.0.0.1 *.trycloudflare.com *.app.lhr.life ${DEMO_HOST:-}"
@@ -89,28 +89,24 @@ def overlay(names, *, testing=False):
             if testing
             else f"type: volume, source: private-{name}, target: /app/data"
         )
-        result.append(f"""
-  store-{name}:
-    build: ./backend
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+        ui_config = (
+            f"""    build:
+      context: .
+      dockerfile: frontend-web/Dockerfile
     environment:
-      AI_SERVICE_URL: http://ai-service:8001
-      AI_LOCAL_INFERENCE: "${{DEMO_LOCAL_MODEL:-0}}"
-      POSTHOG_API_KEY: ""
-    volumes:
-      - {{{mount}}}
-    networks: [room-{name}, {"default" if testing else "model"}]
-    mem_limit: 512m
-    pids_limit: 128
-    restart: unless-stopped
-    depends_on:
-      ai-service:
-        condition: service_healthy
-  ui-{name}:
-    build: ./frontend
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+      WEB_BACKEND_URL: http://store-{name}:8000
+      WEB_ALLOWED_ORIGINS: http://localhost:8787
+    command: ["/app/.venv/bin/python", "-m", "uvicorn", "gateway:create_app", "--factory", "--host", "0.0.0.0", "--port", "8501", "--no-access-log", "--no-proxy-headers"]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+"""
+            if react
+            else f"""    build: ./frontend
     environment:
       BACKEND_URL: http://store-{name}:8000
       AI_LOCAL_INFERENCE: "${{DEMO_LOCAL_MODEL:-0}}"
@@ -125,6 +121,29 @@ def overlay(names, *, testing=False):
       STREAMLIT_SERVER_MAX_UPLOAD_SIZE: "1"
       STREAMLIT_SERVER_MAX_MESSAGE_SIZE: "4"
       STREAMLIT_SERVER_DISCONNECTED_SESSION_TTL: "60"
+"""
+        )
+        result.append(f"""
+  store-{name}:
+    build: ./backend
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      AI_SERVICE_URL: http://ai-service:8001
+      AI_LOCAL_INFERENCE: "${{DEMO_LOCAL_MODEL:-0}}"
+      POSTHOG_API_KEY: ""
+    volumes:
+      - {{{mount}}}
+    networks: [room-{name}, {"default" if testing and not react else "model"}]
+    mem_limit: 512m
+    pids_limit: 128
+    restart: unless-stopped
+    depends_on:
+      ai-service:
+        condition: service_healthy
+  ui-{name}:
+{ui_config}    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [web, room-{name}]
     mem_limit: 768m
     pids_limit: 160

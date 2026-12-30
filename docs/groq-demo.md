@@ -9,7 +9,9 @@ For the single-container free Render deployment, use the
 separate option for an existing Docker host.
 
 `AI_MODEL` selects the provider at process startup. There is no browser toggle
-and no automatic fallback between providers. All three agents (reply,
+and, with Groq as `AI_MODEL`, no automatic fallback between providers. (Groq can
+also be the backup between Gemini and local Gemma: see
+["Full chain"](gemini.md#full-chain-gemini--groq--local-gemma).) All three agents (reply,
 assessment and feedback) use the selected model. Restart after changing it.
 
 ## What you need

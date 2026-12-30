@@ -12,22 +12,23 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "format": "prettier --write src tests e2e *.json *.ts",
-    "check": "prettier --check src tests e2e *.json *.ts"
+    "format": "prettier --write src tests e2e server api *.json *.ts",
+    "check": "prettier --check src tests e2e server api *.json *.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.0",
+    "@vercel/functions": "4.0.8",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.10.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.57.0",
-    "@testing-library/react": "^16.3.0",
     "@testing-library/jest-dom": "^6.9.0",
+    "@testing-library/react": "^16.3.0",
+    "@types/node": "^22.19.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "@types/node": "^22.19.0",
     "@vitejs/plugin-react": "^5.1.0",
     "jsdom": "^27.3.0",
     "prettier": "^3.7.0",

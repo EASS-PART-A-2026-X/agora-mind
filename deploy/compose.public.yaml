@@ -1,0 +1,18 @@
+# Explicit opt-in public React demo. The protected data volume is retained.
+services:
+  backend:
+    volumes: !override
+      - public-demo-data:/app/data
+  guard:
+    profiles: [protected]
+  gateway:
+    volumes: !override
+      - "./deploy/Caddyfile.public:/etc/caddy/Caddyfile:ro"
+    depends_on: !override
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null"]
+
+volumes:
+  public-demo-data:

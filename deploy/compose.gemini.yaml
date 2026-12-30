@@ -1,0 +1,10 @@
+# Demo policy: Gemini first; local Gemma for quota or temporary Google overload.
+# The site is public, so cloud runs (Gemini and Groq together) are capped per UTC
+# day; after that only local Gemma answers.
+services:
+  ai-service:
+    environment:
+      AI_DAILY_REQUEST_LIMIT: ${GEMINI_DAILY_REQUEST_LIMIT:-200}
+      AI_FALLBACK_ON_OVERLOAD: "1"
+      AI_BUSY_RETRIES: "2"
+      AI_BUSY_COOLDOWN_SECONDS: "60"
