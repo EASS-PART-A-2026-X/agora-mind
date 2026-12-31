@@ -1,0 +1,9 @@
+# CI only, over compose.yaml and compose.e2e.yaml: scripted model answers, no
+# key and no model download. Used instead of compose.model.yaml.
+services:
+  ai-service:
+    command: ["python", "/app/scripted_model.py"]
+    volumes:
+      - "./deploy/ci/scripted_model.py:/app/scripted_model.py:ro"
+    environment:
+      AI_MODEL: scripted

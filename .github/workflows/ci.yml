@@ -1,6 +1,6 @@
 # .github/workflows/ci.yml: lint and test every service, then start the whole
-# stack from a clean checkout. No secrets and no paid model calls: AI_MODEL is
-# empty, so the AI service uses its deterministic offline models.
+# stack from a clean checkout. No secrets and no real model calls: the browser
+# job runs the AI service with scripted answers (deploy/ci).
 name: CI
 
 on:
@@ -30,7 +30,7 @@ jobs:
       run:
         working-directory: ${{ matrix.service }}
     env:
-      AI_MODEL: "" # empty = the offline models; never a paid model in CI
+      AI_MODEL: "" # no model: the tests bring their own doubles
     steps:
       # Actions are pinned by full commit SHA (a tag can be moved; a SHA cannot).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,17 +45,18 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
-      # Lecture 9: the offline baseline. Deterministic, so the rule evaluators
-      # must average 1.0 (--check); TacticAccuracy, StrengthAccuracy and
-      # BasisAccuracy are printed, never a gate.
-      - name: Evals (offline baseline)
+      # Evals score a real model only. Without one the runner must refuse
+      # (exit 2) instead of reporting a score.
+      - name: Evals refuse to run without a model
         if: matrix.service == 'ai-service'
         env:
           PYDANTIC_AI_NO_BANNER: "1"
         run: |
-          uv run python -m evals.run_evals reply --check
-          uv run python -m evals.run_evals assess --check
-          uv run python -m evals.run_evals feedback --check
+          for suite in reply assess feedback; do
+            status=0
+            uv run python -m evals.run_evals "$suite" --check || status=$?
+            test "$status" -eq 2
+          done
 
   compose:
     name: compose (clean checkout)
@@ -86,6 +87,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      E2E_MODEL: deploy/ci/compose.yaml # scripted answers instead of Gemma
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -98,7 +101,7 @@ jobs:
         run: |
           uv sync --locked
           uv run --locked playwright install --with-deps chromium
-      - run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait
+      - run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f "$E2E_MODEL" up --build -d --wait
       - run: scripts/smoke-round.sh http://localhost:8100
       - run: uv run --locked pytest e2e --base-url http://localhost:8601 -q
         working-directory: frontend

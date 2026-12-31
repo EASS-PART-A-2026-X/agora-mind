@@ -7,7 +7,7 @@ set -euo pipefail
 base="${1:?usage: scripts/smoke-round.sh http://localhost:8100}"
 
 test_stack() {
-  docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml "$@"
+  docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f "${E2E_MODEL:-compose.model.yaml}" "$@"
 }
 [ "$base" = "http://localhost:8100" ] || {
   echo "Refusing to create a try outside the isolated e2e stack." >&2

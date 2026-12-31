@@ -34,12 +34,12 @@ jobs:
       - run: uv run --project ai-service ruff check deploy/web && uv run --project ai-service ruff format --check deploy/web
       - run: npm exec -- playwright install --with-deps chromium
         working-directory: frontend-web
-      - name: Isolated stack (no provider/model requests)
-        run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.web.yaml -f deploy/web/compose.e2e.yaml up --build -d --wait
+      - name: Isolated stack (scripted model answers, no provider requests)
+        run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f deploy/ci/compose.yaml -f compose.web.yaml -f deploy/web/compose.e2e.yaml up --build -d --wait
       - name: Browser (setup and desktop/mobile navigation)
         run: npm run test:e2e -- --grep-invert 'Gemma|failure preserves'
         working-directory: frontend-web
       - if: failure()
-        run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.web.yaml -f deploy/web/compose.e2e.yaml logs --tail 60
+        run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f deploy/ci/compose.yaml -f compose.web.yaml -f deploy/web/compose.e2e.yaml logs --tail 60
       - if: always()
-        run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.web.yaml -f deploy/web/compose.e2e.yaml down -v
+        run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f deploy/ci/compose.yaml -f compose.web.yaml -f deploy/web/compose.e2e.yaml down -v
