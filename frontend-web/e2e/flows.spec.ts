@@ -157,14 +157,17 @@ test("guided setup, draft protection, pending edits, Undo, arguments, edit and d
     page.getByRole("heading", { name: title + " room edit", exact: true }),
   ).toBeVisible();
 });
-test("Gemma conversation, assessment, fork, deal, outcome, feedback and saved history", async ({
+test("conversation, assessment, fork, deal, outcome, feedback and saved history", async ({
   page,
   request,
 }) => {
+  // The web gateway allows 60 saves a minute, and the set-up test before this
+  // one uses most of them. Start with a full allowance.
+  await page.waitForTimeout(61_000);
   const s = await make(request);
   await page.goto(`/scenario/${s.id}`);
   await page
-    .getByRole("button", { name: "Start practising", exact: true })
+    .getByRole("button", { name: "Start practice chat", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Enter practice chat", exact: true })
@@ -224,10 +227,7 @@ test("Gemma conversation, assessment, fork, deal, outcome, feedback and saved hi
     .getByRole("button", { name: "Accept this offer", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", {
-      name: "Revealed: where their line was",
-      exact: true,
-    }),
+    page.getByRole("heading", { name: "Terms at a glance", exact: true }),
   ).toBeVisible();
   const begin = Date.now();
   const feedbackReply = page.waitForResponse(
@@ -239,13 +239,9 @@ test("Gemma conversation, assessment, fork, deal, outcome, feedback and saved hi
   const fb = await feedbackReply;
   expect(fb.status(), await fb.text()).toBe(201);
   const feedbackMs = Date.now() - begin;
-  await expect(
-    page.getByRole("heading", { name: "Next time", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Next time", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Next time", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Next time", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Back to the conversation" }).click();
   await expect(
     page.getByRole("button", { name: "Send", exact: true }),

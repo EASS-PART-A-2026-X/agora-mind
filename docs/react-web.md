@@ -321,5 +321,5 @@ Compose `down -v` command above.
 
 On 31 December 2026 `flows.spec.ts`, `continuity.spec.ts` and
 `design-parity.spec.ts` were updated to the current interface (no date question,
-the "Leave without saving?" dialog, phone navigation behind a menu). The suite
-CI runs then passed: 17 tests against the scripted model.
+the "Leave without saving?" dialog, phone navigation behind a menu). All 21
+tests then passed against the scripted model.

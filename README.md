@@ -8,10 +8,10 @@ only when your argument earns it. Afterwards you see how far it would really
 have gone.
 
 [Live demo](https://agora-mind-capitan-ronik.vercel.app) ·
+[Open-source contributions](#open-source-contributions) ·
 [Quick start](#quick-start) ·
 [Tests](#tests) ·
-[Course evidence](#course-evidence) ·
-[Open-source contributions](#open-source-contributions)
+[Course evidence](#course-evidence)
 
 ![Agora Mind home page](docs/screenshots/react-home-desktop.png)
 
@@ -21,12 +21,29 @@ have gone.
    set where things stand now, your target and the least you would accept.
 2. **Practise.** Negotiate for 3, 5 or 10 rounds on Easy, Medium or Hard. Go
    back to any round and try a different answer. The original try stays as it was.
-3. **Review.** See what you agreed, where the counterpart's hidden limit was, and
-   a round-by-round review from an AI coach.
+3. **Review.** See what you agreed, how much you left on the table, and a
+   round-by-round review from an AI coach.
 
 **How it works** in the app plays a short video walkthrough. The live demo is one
 shared space with no login, so use made-up details. It runs from the author's
 computer and may be offline at times.
+
+## Open-source contributions
+
+Four pull requests by Roni ([@r0nik123](https://github.com/r0nik123)), each merged
+into the main branch of a public project.
+
+| Project | License | Stars when opened | Pull request | Contribution | Merged | Merge commit |
+|---|---|---:|---|---|---|---|
+| [JuliaLang/julia](https://github.com/JuliaLang/julia) | [License](https://github.com/JuliaLang/julia/blob/master/LICENSE.md) | At least 49,155 | [#64497](https://github.com/JuliaLang/julia/pull/64497) | Corrected the coefficient bounds in the `gcdx` documentation | 2026-10-30 | [f78c708](https://github.com/JuliaLang/julia/commit/f78c708381df6e92e73c88446477ebe7a33ef123) |
+| [lima-vm/lima](https://github.com/lima-vm/lima) | [License](https://github.com/lima-vm/lima/blob/master/LICENSE) | 22,249 | [#5739](https://github.com/lima-vm/lima/pull/5739) | Corrected the macOS version required by the krunkit driver | 2026-11-06 | [b6a7f77](https://github.com/lima-vm/lima/commit/b6a7f7779db59efe705ff8f298c99b1dc886b1f2) |
+| [a2ui-project/a2ui](https://github.com/a2ui-project/a2ui) | [License](https://github.com/a2ui-project/a2ui/blob/main/LICENSE) | At least 16,983 | [#4199](https://github.com/a2ui-project/a2ui/pull/4199) | Added a guide to parsing JSON-only model output, with TypeScript, Python and Dart examples | 2026-11-13 | [ff37bb7](https://github.com/a2ui-project/a2ui/commit/ff37bb75d3ef936d05c1619ee32a7c40200dd03f) |
+| [unoplatform/uno](https://github.com/unoplatform/uno) | [License](https://github.com/unoplatform/uno/blob/master/License.md) | 10,107 | [#26203](https://github.com/unoplatform/uno/pull/26203) | Fixed a CI workflow that stopped before opening its sync pull request | 2026-12-19 | [72763e5](https://github.com/unoplatform/uno/commit/72763e554ff66677b21faca03a20cb4b6dc2837a) |
+
+Star counts were checked on 4 November 2026 for lima, 7 November for uno, and
+26 November for julia and a2ui. Another merged pull request, not counted toward
+the requirement, is
+[repowise-dev/repowise #5019](https://github.com/repowise-dev/repowise/pull/5019).
 
 ## Architecture
 
@@ -95,7 +112,7 @@ no model and need no key.
 
 The browser tests run only on an isolated stack with its own ports and an
 in-memory database. Here the AI service gives
-[scripted answers](deploy/ci/scripted_model.py), as in CI, so no model is needed:
+[scripted answers](deploy/ci/scripted_model.py), so no model is needed:
 
 ```sh
 export E2E_MODEL=deploy/ci/compose.yaml
@@ -108,9 +125,16 @@ docker compose -p agora-e2e down -v
 | Browser suite | Passed |
 |---|---:|
 | Streamlit | 52 |
-| React, as run in CI | 17 |
+| React | 21 |
 
 The recovery check passes with the scripted answers and with local Gemma.
+
+### Continuous integration
+
+| Workflow | Runs | Checks |
+|---|---|---|
+| [CI](.github/workflows/ci.yml) | On every pull request and push to `main` | Lint and tests for each service, the full stack from a clean checkout, and a dependency audit |
+| [Extended checks](.github/workflows/extended.yml) | By hand, from the Actions tab | Browser tests, service recovery, and the protected demo's security and load check |
 
 ## Failure and recovery
 
@@ -168,7 +192,7 @@ The full review, with links to the code, is in [docs/security.md](docs/security.
 | EX3 | Docker Compose from a clean checkout | [Quick start](#quick-start), [`compose.yaml`](compose.yaml) |
 | EX3 | Failure tests and a runbook | [Failure and recovery](#failure-and-recovery), [runbook](docs/runbook.md) |
 | EX3 | AI evaluation set and results | [Cases](ai-service/evals/), [results](docs/evaluation.md) |
-| EX3 | Continuous integration | [Workflows](.github/workflows/). Last green run: [12 December 2026](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/runs/48964956847), commit `1146ce0`. See [Known limitations](#known-limitations) |
+| EX3 | Continuous integration | [Workflows](#continuous-integration). Last green run: [12 December 2026](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/runs/48964956847), commit `1146ce0`. See [Known limitations](#known-limitations) |
 | EX3 | Three merged upstream pull requests | [Four merged](#open-source-contributions) |
 | EX3 | Narrated product demo in English | Pending |
 | EX3 | Individual understanding note | Pending |
@@ -176,23 +200,6 @@ The full review, with links to the code, is in [docs/security.md](docs/security.
 The tests above ran on 31 December 2026 on macOS with Docker, on
 the revision that contains this README. The submitted versions of the first two assignments are tagged
 `ex1_submitted` and `ex2-submitted`.
-
-## Open-source contributions
-
-All by Roni ([@r0nik123](https://github.com/r0nik123)), and all merged into the
-project's main branch.
-
-| Project | License | Stars when opened | Pull request | Contribution | Merged | Merge commit |
-|---|---|---:|---|---|---|---|
-| [JuliaLang/julia](https://github.com/JuliaLang/julia) | [License](https://github.com/JuliaLang/julia/blob/master/LICENSE.md) | At least 49,155 | [#64497](https://github.com/JuliaLang/julia/pull/64497) | Corrected the coefficient bounds in the `gcdx` documentation | 2026-10-30 | [f78c708](https://github.com/JuliaLang/julia/commit/f78c708381df6e92e73c88446477ebe7a33ef123) |
-| [lima-vm/lima](https://github.com/lima-vm/lima) | [License](https://github.com/lima-vm/lima/blob/master/LICENSE) | 22,249 | [#5739](https://github.com/lima-vm/lima/pull/5739) | Corrected the macOS version required by the krunkit driver | 2026-11-06 | [b6a7f77](https://github.com/lima-vm/lima/commit/b6a7f7779db59efe705ff8f298c99b1dc886b1f2) |
-| [a2ui-project/a2ui](https://github.com/a2ui-project/a2ui) | [License](https://github.com/a2ui-project/a2ui/blob/main/LICENSE) | At least 16,983 | [#4199](https://github.com/a2ui-project/a2ui/pull/4199) | Added a guide to parsing JSON-only model output, with TypeScript, Python and Dart examples | 2026-11-13 | [ff37bb7](https://github.com/a2ui-project/a2ui/commit/ff37bb75d3ef936d05c1619ee32a7c40200dd03f) |
-| [unoplatform/uno](https://github.com/unoplatform/uno) | [License](https://github.com/unoplatform/uno/blob/master/License.md) | 10,107 | [#26203](https://github.com/unoplatform/uno/pull/26203) | Fixed a CI workflow that stopped before opening its sync pull request | 2026-12-19 | [72763e5](https://github.com/unoplatform/uno/commit/72763e554ff66677b21faca03a20cb4b6dc2837a) |
-
-Star counts were checked on 4 November 2026 for lima, 7 November for uno, and
-26 November for julia and a2ui. Another merged pull request, not counted toward
-the requirement, is
-[repowise-dev/repowise #5019](https://github.com/repowise-dev/repowise/pull/5019).
 
 ## AI use
 
