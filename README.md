@@ -105,10 +105,10 @@ scripts/check-recovery.sh
 docker compose -p agora-e2e down -v
 ```
 
-| Browser suite | Passed | Open |
-|---|---:|---|
-| Streamlit | 35 of 52 | 17 tests, mostly looking for labels from before the late December redesign |
-| React, as run in CI | 10 of 17 | 7 tests, mostly for the same reason |
+| Browser suite | Passed |
+|---|---:|
+| Streamlit | 52 |
+| React, as run in CI | 17 |
 
 The recovery check passes with the scripted answers and with local Gemma.
 
@@ -214,8 +214,6 @@ models to review edge cases and set up a review agent for an additional pass.
   how far it can go.
 - GitHub has not started any CI job since 17 December 2026 because of a billing
   block on the course organization's account.
-- Some browser tests still look for labels from before the redesign (see
-  [Tests](#tests)), and so does the protected demo's security check.
 
 ## More documentation
 

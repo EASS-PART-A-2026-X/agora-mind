@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
+from test_responsive_design import navigate
 
 import api
 
@@ -65,15 +66,23 @@ def test_home_and_how_it_works(page: Page, base_url, monkeypatch, width):
     expect(page.get_by_text("WHAT WOULD YOU TRADE FOR MORE?")).to_be_visible()
     expect(page.get_by_text("What do you want to practise?")).to_be_visible()
     # The top bar: plain wordmark (not a button), Home / My negotiations /
-    # How it works; the active Home tab is disabled, not clickable.
-    expect(page.get_by_role("button", name="Home")).to_be_disabled()
-    expect(page.locator(".st-key-logo")).to_have_count(1)
+    # How it works; the active Home tab is disabled, not clickable. A phone
+    # keeps the three tabs behind the Navigation button.
+    if width <= 700:
+        expect(page.get_by_role("button", name="Navigation")).to_be_visible()
+    else:
+        expect(page.get_by_role("button", name="Home")).to_be_disabled()
+    expect(page.locator(".brand-wordmark")).to_have_count(1)
     if width in (390, 1440):
         capture("home")
 
     # "See how it works" opens the How-it-works screen with a real video
     # element (or the screenshot fallback) — never a traceback.
-    tap("See how it works")
+    # A phone shows only the main button in the hero; the menu has the tab.
+    if width <= 700:
+        navigate(page, "How it works")
+    else:
+        tap("See how it works")
     expect(page.get_by_role("heading", name="How it works")).to_be_visible()
     expect(page.get_by_text("Pick what to practise")).to_be_visible()
     expect(page.get_by_text("Practise the conversation")).to_be_visible()
@@ -83,7 +92,7 @@ def test_home_and_how_it_works(page: Page, base_url, monkeypatch, width):
         capture("how-it-works")
 
     # Back home, then into the set-up: opening it writes nothing.
-    tap("Home")
+    navigate(page, "Home")
     expect(page.get_by_text("What do you want to practise?")).to_be_visible()
     assert before == (api.list_attempts(), api.get_draft())
 
@@ -102,8 +111,8 @@ def test_home_cards_are_keyboard_and_touch_targets(browser, base_url, mobile):
         page = context.new_page()
         page.goto(base_url)
 
-        def activate(name):
-            control = page.get_by_role("button", name=name, exact=True)
+        def activate(name, scope=page):
+            control = scope.get_by_role("button", name=name, exact=True)
             expect(control).to_be_enabled()
             if mobile:
                 control.tap()
@@ -114,9 +123,20 @@ def test_home_cards_are_keyboard_and_touch_targets(browser, base_url, mobile):
 
         # A practice card opens its example's review; the "+" card reveals
         # the rest of the built-in examples.
-        activate("Ask for a raise")
+        cards = page.locator('[class*="st-key-practice-"]')
+        raise_card = cards.filter(has_text="ASK FOR A RAISE")
+        if mobile:
+            # A phone hides the words "Practise this": the card is the target.
+            raise_card.tap()
+        else:
+            activate("Practise this", raise_card)
         expect(page.get_by_text("Here's the example, ready to review.")).to_be_visible()
-        activate("Home")
+        # Leaving the set-up asks first, then deletes its draft.
+        navigate(page, "Home")
+        activate("Yes, leave")
+        gym = cards.filter(has_text="JOIN THE GYM FOR LESS")
+        expect(page.get_by_text("What do you want to practise?")).to_be_visible()
+        expect(gym).to_have_count(0)
         activate("Show all examples")
-        expect(page.get_by_role("button", name="Gym membership")).to_be_visible()
+        expect(gym).to_be_visible()
         expect(page.get_by_test_id("stException")).to_have_count(0)

@@ -18,6 +18,7 @@ from app.reply_agent import reply_agent
 from app.schemas import FINAL_LINE, FeedbackRequest
 
 ALTERNATIVE = re.compile(r"competing offer|another (?:offer|seller|company)")
+TRADE = re.compile(r"in exchange|in return")
 REASON = re.compile(r"because|market|i (?:led|saved|delivered)|results|experience")
 OPENINGS = {
     "MOVED": "Fair point about {topic}, so I can offer",
@@ -74,6 +75,8 @@ def assess(messages, info):
     said = prompt_of(messages).split("<<<\n", 1)[1].lower()
     if ALTERNATIVE.search(said):
         return answer(info, strength="STRONG", basis="ALTERNATIVE")
+    if TRADE.search(said):
+        return answer(info, strength="STRONG", basis="TRADE")
     if REASON.search(said):
         return answer(info, strength="STRONG", basis="EVIDENCE")
     return answer(info, strength="WEAK", basis="NONE")
@@ -86,6 +89,8 @@ def feedback(messages, info):
     def tactic(said):
         if ALTERNATIVE.search(said.lower()):
             return "ALTERNATIVE"
+        if TRADE.search(said.lower()):
+            return "TRADE"
         if REASON.search(said.lower()):
             return "JUSTIFY"
         return "QUESTION" if said.endswith("?") else "OTHER"
