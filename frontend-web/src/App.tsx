@@ -5,6 +5,8 @@ import { api, optional, scenarios, attempts } from "./api";
 import type { Health, Scenario } from "./types";
 import { Confirm, exampleWords, ErrorBox, Loading, number } from "./ui";
 import Setup from "./Setup";
+import How from "./How";
+import ServiceNotice from "./ServiceNotice";
 import { Room, AttemptPage } from "./Practice";
 export default function App() {
   const loc = useLocation();
@@ -12,7 +14,8 @@ export default function App() {
   const health = useQuery({
     queryKey: ["health"],
     queryFn: () => api<Health>("/health"),
-    staleTime: 10000,
+    staleTime: 3000,
+    refetchInterval: 3000,
   });
   const [online, setOnline] = useState(navigator.onLine);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -105,6 +108,7 @@ export default function App() {
               </button>
             </div>
           )}
+          <ServiceNotice health={health.data} />
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/negotiations" element={<Negotiations />} />
@@ -198,7 +202,7 @@ function Home() {
           })}
           {!showAll && examples.length > 3 && (
             <button className="more-examples" onClick={() => setShowAll(true)}>
-              Show all examples
+              + Show all examples
             </button>
           )}
           {(showAll || examples.length <= 3) && (
@@ -319,48 +323,6 @@ function Negotiations() {
           )}
         </>
       )}
-    </>
-  );
-}
-function How() {
-  return (
-    <>
-      <h1>How it works</h1>
-
-      <video
-        controls
-        preload="metadata"
-        poster="/static/how-it-works/how-pick.png"
-        src="/static/how-it-works.mp4"
-      />
-      <div className="how-steps">
-        <article>
-          <h2>Pick what to practise</h2>
-          <p>
-            Choose one of the ten examples — a raise, a better price, a client
-            quote — or start your own. The set-up is pre-filled; change
-            anything, then create it.
-          </p>
-        </article>
-        <article>
-          <h2>Practise the conversation</h2>
-          <p>
-            Send your opening message. The other side answers, and their offer
-            moves when your argument moves them. Easy lasts 3 rounds, Medium 5,
-            Hard 10.
-          </p>
-        </article>
-        <article>
-          <h2>See how it went</h2>
-          <p>
-            Close with a deal or walk away, then read the coach's feedback: what
-            worked and what to try next time.
-          </p>
-        </article>
-      </div>
-      <Link className="button primary" to="/new">
-        Start practising
-      </Link>
     </>
   );
 }

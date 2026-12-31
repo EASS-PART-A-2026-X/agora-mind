@@ -75,7 +75,7 @@ the remaining test attempts, test scenario and draft. Finish with
 | 0:00–0:40 | Who needs a rehearsal, the three services and which one owns data and offers |
 | 0:40–2:00 | Open a fictional scenario on the isolated stack, send a message, reload and resume. Point out the floor and the counterpart's offer. |
 | 2:00–3:00 | Close the deal, review the outcome and feedback, fork a message and return to the original. Identify the deterministic offline model. |
-| 3:00–4:00 | Follow the [outage drill](../README.md#failure-drills). Show the fallback, an unavailable review and recovery. |
+| 3:00–4:00 | Follow the [outage drill](runbook.md#failure-drill). Show the fallback, an unavailable review and recovery. |
 | 4:00–5:00 | Show a dated evaluation, its limits, the tested revision and matching CI result. Explain the shared-workspace limit. Keep passwords and keys off screen. |
 
 ## Before release
@@ -127,9 +127,9 @@ The separate API workload runs against the isolated backend directly.
 |---|---|
 | Local TLS | Verify the temporary certificate for 127.0.0.1, HSTS, TOTP, secure cookie attributes, replay rejection and WebSocket access bound to the correct account. |
 | Identity | Signed test tokens, rejected audience, account mismatch, session expiry, one-time state and request limits. No live Google account. |
-| Two browser contexts | Each login keeps its own profile across reloads. The guide opens and the browser reports no CSP violations. |
+| Two browser contexts | A saved set-up draft survives a reload for its own login, and the other login never sees it. The guide opens and the browser reports no CSP violations. |
 | 160 scenario reads with 12 concurrent clients | All 200 |
-| 12 practice sessions with 4 concurrent clients | Two rounds, a deal, an outcome and an offline review per session. No attempts left behind. |
+| 12 practice sessions with 4 concurrent clients | Two rounds, a deal, an outcome and a scripted review per session. No attempts left behind. |
 | 80 gateway requests with 8 concurrent clients | All 200 |
 | Another 320 with 16 concurrent clients in the same window | 200 and 429 with a retry delay, no 5xx. A fresh request succeeds after the window. |
 | Temporary backup and restore | Reject a changed archive and a different account, restore the valid archive into tmpfs and check SQLite integrity. |

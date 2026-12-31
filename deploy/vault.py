@@ -21,7 +21,10 @@ assert live.execute('PRAGMA page_size').fetchone()[0] * live.execute(
     'PRAGMA page_count').fetchone()[0] <= 128 * 1024 * 1024
 snap = sqlite3.connect(':memory:')
 live.backup(snap)
-sys.stdout.buffer.write(snap.serialize())
+data = snap.serialize()
+# The live file is in WAL mode, and SQLite can't open a WAL snapshot from memory.
+# Bytes 18 and 19 of the header hold the mode: 1 is a plain, standalone file.
+sys.stdout.buffer.write(data[:18] + bytes([1, 1]) + data[20:])
 """
 
 IMPORT = """

@@ -51,6 +51,7 @@ from app.model_routing import (
     configured_model,
     fallback_models,
     handoff_reason,
+    local_fallback_active,
     local_pause,
     quota_pause,
     run_model,
@@ -177,12 +178,23 @@ def health() -> dict[str, object]:
     """
     route = [None, *fallback_models()]
     # All of them paused: the primary, which is what a pause returns to.
-    model = next((name for name in route if available(name)), None) or model_name()
-    return {
+    model = (
+        next((name for name in route if available(name)), None) or configured_model()
+    )
+    result: dict[str, object] = {
         "status": "ok",
         "model": model or None,
         "model_configured": model_configured(),
     }
+    # Local Gemma may also be the configured primary. Only an actual handoff
+    # signals slower responses; the model's name alone cannot tell the UI.
+    if local_fallback_active() or (
+        model != configured_model()
+        and model in fallback_models()
+        and model.startswith("ollama:")
+    ):
+        result["degraded"] = True
+    return result
 
 
 def available(name: str | None) -> bool:

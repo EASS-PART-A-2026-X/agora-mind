@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 const backend = "http://localhost:8100";
-test("mobile draft survives leaving, reload and answer editing", async ({
+test("mobile draft survives a reload, answer editing and a cancelled exit", async ({
   page,
   request,
 }) => {
@@ -14,7 +14,7 @@ test("mobile draft survives leaving, reload and answer editing", async ({
       .getByRole("button", { name: "Send answer", exact: true })
       .click();
     await expect(
-      page.getByText("Who's on the other side?", { exact: true }),
+      page.getByText(/^Who are you negotiating with\?/),
     ).toBeVisible();
     await page
       .getByRole("button", {
@@ -28,15 +28,24 @@ test("mobile draft survives leaving, reload and answer editing", async ({
     await expect(
       page.getByText("Mobile revised talk", { exact: true }),
     ).toBeVisible();
+    // Leaving through the menu deletes the set-up, so it asks first.
+    await page.getByRole("button", { name: "Navigation", exact: true }).click();
     await page.getByRole("link", { name: "How it works", exact: true }).click();
+    await expect(
+      page.getByRole("dialog").getByRole("heading", {
+        name: "Leave without saving?",
+        exact: true,
+      }),
+    ).toBeVisible();
     await page
-      .getByRole("button", { name: "Save draft and leave", exact: true })
+      .getByRole("button", { name: "No, keep working", exact: true })
       .click();
     await expect(
-      page.getByRole("heading", { name: "How it works", exact: true }),
+      page.getByText("Mobile revised talk", { exact: true }),
     ).toBeVisible();
+    // Closing or reloading the page keeps the draft on the backend.
+    page.on("dialog", (d) => void d.accept());
     await page.reload();
-    await page.goto("/new");
     await expect(
       page.getByRole("heading", {
         name: "Continue your draft or start over?",
@@ -77,17 +86,20 @@ test("all example previews preserve data and protect an existing draft", async (
     ).toHaveCount(10);
     await page.goto(`/new?example=${s.id}`);
     await expect(
-      page.getByRole("heading", {
-        name: "Review your negotiation",
-        exact: true,
-      }),
+      page.getByText("Here's the example, ready to review.", { exact: false }),
     ).toBeVisible();
     await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
       s.title,
     );
-    await expect(page.getByLabel("Difficulty", { exact: true })).toHaveValue(
-      s.difficulty,
-    );
+    // The level is chosen in "Before you start", not in the review.
+    for (const [n, item] of s.items.entries()) {
+      await expect(
+        page.getByLabel(`Item ${n + 1} name`, { exact: true }),
+      ).toHaveValue(item.name);
+      await expect(
+        page.getByLabel(`Item ${n + 1} target_value`, { exact: true }),
+      ).toHaveValue(String(item.target_value));
+    }
     await page.screenshot({
       path: "test-results/react-review-1440.png",
       fullPage: true,
@@ -127,12 +139,35 @@ test("mobile practice handles a rejected close, missing record and offline AI he
     ).id;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/attempt/${aid}`);
+    // Nothing to accept or walk away from before the first message.
+    await expect(
+      page.getByText("Send your first message to receive an offer."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Accept this offer", exact: true }),
+    ).toHaveCount(0);
+    expect(
+      (
+        await request.post(`${backend}/attempts/${aid}/rounds`, {
+          data: { user_message: "Is there any flexibility?" },
+        })
+      ).status(),
+    ).toBe(201);
+    await page.reload();
+    // The backend can still refuse a close: the page says why and stays put.
+    const rejected = "The counterpart would not agree to these terms.";
+    await page.route("**/close", (r) =>
+      r.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: rejected }),
+      }),
+    );
     await page
       .getByRole("button", { name: "Accept this offer", exact: true })
       .click();
-    await expect(page.getByRole("alert")).toContainText(
-      "There is no offer on the table yet",
-    );
+    await expect(page.getByRole("alert")).toContainText(rejected);
+    await page.unroute("**/close");
     expect(
       (await (await request.get(`${backend}/attempts/${aid}`)).json()).status,
     ).toBe("ACTIVE");

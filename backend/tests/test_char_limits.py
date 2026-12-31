@@ -8,7 +8,7 @@ API never trusts the client alone.
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import item_body, scenario_body
+from tests.conftest import scenario_body
 from tests.test_attempts import new_attempt
 
 

@@ -83,21 +83,38 @@ test("guided setup, draft protection, pending edits, Undo, arguments, edit and d
   await expect(page.getByRole("alert")).toContainText("above");
   await answer(page, "21k");
   await answer(page, "19k");
+  // A second term, so that one can be removed in the review.
+  await page.getByRole("button", { name: "Add another", exact: true }).click();
+  await page.getByRole("button", { name: "Days off", exact: true }).click();
+  await page.getByRole("button", { name: "Days", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: "Higher is better (like a salary)",
+      exact: true,
+    })
+    .click();
+  await answer(page, "10");
+  await answer(page, "15");
+  await answer(page, "12");
   await page.getByRole("button", { name: "That's it", exact: true }).click();
-  await page.getByRole("button", { name: "No date yet", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Review your negotiation" }),
-  ).toBeVisible();
+  const second = page.getByLabel("Item 2 name", { exact: true });
+  await expect(second).toHaveValue("Days off");
   await page.getByRole("link", { name: "Home", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Leave this set-up?");
-  await page.getByRole("button", { name: "Keep going", exact: true }).click();
-  await page.getByRole("button", { name: "Add a term", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Item 2" })).toBeVisible();
-  await page.getByRole("button", { name: "Remove term 2" }).click();
-  await expect(page.getByRole("group", { name: "Item 2" })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toContainText("Leave without saving?");
+  await page
+    .getByRole("button", { name: "No, keep working", exact: true })
+    .click();
+  const remove = page.getByRole("button", {
+    name: "Remove Days off",
+    exact: true,
+  });
+  await page.getByText("Remove a term", { exact: true }).click();
+  await remove.click();
+  await expect(second).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Item 2" })).toBeVisible();
-  await page.getByRole("button", { name: "Remove term 2" }).click();
+  await expect(second).toHaveValue("Days off");
+  await remove.click();
+  await expect(second).toHaveCount(0);
   await page.getByLabel("Title", { exact: true }).fill(title + " edited");
   const createdResponse = page.waitForResponse(
     (r) =>
@@ -110,14 +127,22 @@ test("guided setup, draft protection, pending edits, Undo, arguments, edit and d
   created.add(s.id);
   expect(s.title).toBe(title + " edited");
   await expect(page).toHaveURL(new RegExp(`/scenario/${s.id}`));
-  await page.getByRole("button", { name: "Close dialog" }).click();
-  await page.getByRole("button", { name: "Add argument", exact: true }).click();
+  expect(s.items).toHaveLength(1);
+  await page
+    .getByRole("button", { name: "Back to the room", exact: true })
+    .click();
+  await page.getByText("Prepare your talking points", { exact: true }).click();
+  await page.getByRole("button", { name: /^(New|Add) argument$/ }).click();
   await page
     .getByLabel("Your argument", { exact: true })
     .fill("I shipped an extra module that reduced delivery time for our team.");
-  await page.getByLabel("Priority", { exact: true }).selectOption("LEAD");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Main point", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      "I shipped an extra module that reduced delivery time for our team.",
+      { exact: true },
+    ),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   await page.getByLabel("Title", { exact: true }).fill(title + " room edit");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -132,14 +157,17 @@ test("guided setup, draft protection, pending edits, Undo, arguments, edit and d
     page.getByRole("heading", { name: title + " room edit", exact: true }),
   ).toBeVisible();
 });
-test("Gemma conversation, assessment, fork, deal, outcome, feedback and saved history", async ({
+test("conversation, assessment, fork, deal, outcome, feedback and saved history", async ({
   page,
   request,
 }) => {
+  // The web gateway allows 60 saves a minute, and the set-up test before this
+  // one uses most of them. Start with a full allowance.
+  await page.waitForTimeout(61_000);
   const s = await make(request);
   await page.goto(`/scenario/${s.id}`);
   await page
-    .getByRole("button", { name: "Start practising", exact: true })
+    .getByRole("button", { name: "Start practice chat", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Enter practice chat", exact: true })
@@ -199,10 +227,7 @@ test("Gemma conversation, assessment, fork, deal, outcome, feedback and saved hi
     .getByRole("button", { name: "Accept this offer", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", {
-      name: "Revealed: where their line was",
-      exact: true,
-    }),
+    page.getByRole("heading", { name: "Terms at a glance", exact: true }),
   ).toBeVisible();
   const begin = Date.now();
   const feedbackReply = page.waitForResponse(
@@ -214,13 +239,9 @@ test("Gemma conversation, assessment, fork, deal, outcome, feedback and saved hi
   const fb = await feedbackReply;
   expect(fb.status(), await fb.text()).toBe(201);
   const feedbackMs = Date.now() - begin;
-  await expect(
-    page.getByRole("heading", { name: "Next time", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Next time", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Next time", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Next time", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Back to the conversation" }).click();
   await expect(
     page.getByRole("button", { name: "Send", exact: true }),
@@ -310,6 +331,10 @@ test("desktop and mobile navigation, local assets and separate warm navigation t
         ["How it works", "How it works"],
         ["Home", "What would you trade for more?"],
       ]) {
+        if (width === 390)
+          await page
+            .getByRole("button", { name: "Navigation", exact: true })
+            .click();
         const start = performance.now();
         await page.getByRole("link", { name, exact: true }).click();
         await expect(

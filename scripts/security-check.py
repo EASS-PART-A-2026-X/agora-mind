@@ -27,6 +27,9 @@ BASE = [
     "compose.yaml",
     "-f",
     "compose.e2e.yaml",
+    "-f",
+    # Scripted answers (the CI model): no key, no download, no model load.
+    "deploy/ci/compose.yaml",
 ]
 LAYER = [*BASE, "-f", "deploy/compose.audit.yaml", "-f", "-"]
 HOST = "127.0.0.1"
@@ -69,47 +72,50 @@ def browser_test(credentials):
                     ),
                 )
                 page.goto(f"http://{HOST}:{PORT}")
-                expect(page.get_by_role("button", name="How it works")).to_be_visible(
-                    timeout=15000
-                )
+                expect(
+                    page.get_by_role("button", name="How it works", exact=True)
+                ).to_be_visible(timeout=15000)
                 pages.append(page)
 
-            def profile(page):
-                return page.locator(".st-key-profile_menu").get_by_test_id(
-                    "stPopoverButton"
-                )
+            # A set-up answer is saved as the workspace's draft: the owner
+            # finds it again after a reload, and the guest never sees it.
+            title = "Fictional audit talk"
+
+            def new_negotiation(page):
+                page.get_by_role("button", name="My negotiations", exact=True).click()
+                page.get_by_role("button", name="New negotiation", exact=True).click()
 
             owner, guest = pages
-            for page in pages:
-                expect(profile(page).locator("img")).to_have_attribute(
-                    "src", "/app/static/avatars/avatar-man.webp"
-                )
-
-            def pick(n):
-                profile(owner).click()
-                owner.get_by_role("button", name=f"Avatar {n}", exact=True).click()
-                owner.keyboard.press("Escape")
-
+            new_negotiation(owner)
+            answer = owner.get_by_placeholder("Type your answer…")
+            answer.fill(title)
+            answer.press("Enter")
+            expect(owner.get_by_text(title, exact=True)).to_be_visible()
+            expect(
+                owner.get_by_text("Who are you negotiating with?", exact=False)
+            ).to_be_visible()
             try:
-                pick(2)
-                owner.reload()
-                expect(profile(owner).locator("img")).to_have_attribute(
-                    "src", "/app/static/avatars/avatar-woman.webp"
-                )
                 guest.reload()
-                expect(profile(guest).locator("img")).to_have_attribute(
-                    "src", "/app/static/avatars/avatar-man.webp"
-                )
+                new_negotiation(guest)
+                expect(guest.get_by_placeholder("Type your answer…")).to_be_enabled()
+                expect(guest.get_by_text(title)).to_have_count(0)
             finally:
                 owner.reload()
-                expect(profile(owner)).to_be_visible()
-                if "woman" in profile(owner).locator("img").get_attribute("src"):
-                    pick(1)
-                    expect(profile(owner).locator("img")).to_have_attribute(
-                        "src", "/app/static/avatars/avatar-man.webp"
-                    )
-            guest.get_by_role("button", name="How it works").click()
-            expect(guest.get_by_text("What matters most to you?")).to_be_visible()
+                new_negotiation(owner)
+                owner.get_by_role("radio", name="Continue", exact=True).click()
+                expect(owner.get_by_text(title, exact=True)).to_be_visible()
+                owner.get_by_role("button", name="Discard", exact=True).click()
+                owner.get_by_role("dialog").get_by_role(
+                    "button", name="Discard", exact=True
+                ).click()
+                expect(
+                    owner.get_by_text("What do you want to practise?")
+                ).to_be_visible()
+            # Leaving an open set-up asks first.
+            guest.get_by_role("button", name="How it works", exact=True).click()
+            guest.get_by_role("button", name="Yes, leave", exact=True).click()
+            expect(guest.get_by_role("heading", name="How it works")).to_be_visible()
+            expect(guest.get_by_text("Pick what to practise")).to_be_visible()
             assert not violations, f"CSP violations: {len(violations)}"
             print("Two authenticated Chromium contexts and workspace separation OK")
         finally:
@@ -141,7 +147,7 @@ def batch(n, workers, headers, api=False):
 
 
 def practice_batch():
-    """Four simultaneous trainees, three offline sessions each, on tmpfs."""
+    """Four simultaneous trainees, three scripted sessions each, on tmpfs."""
 
     def call(method, path, status, body=None):
         client = http.client.HTTPConnection(HOST, 8100, timeout=20)
@@ -171,7 +177,7 @@ def practice_batch():
             call("POST", path + "/close", 200, {"outcome": "DEAL"})
             assert call("GET", path + "/outcome", 200)
             review = call("POST", path + "/feedback", 201)
-            assert len(review["rounds"]) == 2 and review["model"] == "offline"
+            assert len(review["rounds"]) == 2 and review["model"] == "scripted"
         finally:
             call("DELETE", path, 204)
         return time.monotonic() - t

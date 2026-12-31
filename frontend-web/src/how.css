@@ -1,0 +1,62 @@
+.how-page {
+  max-width: 1050px;
+  margin: 0 auto;
+}
+.how-intro {
+  margin: 26px 0 30px;
+  max-width: 700px;
+}
+.how-intro h1 {
+  margin: 10px 0;
+}
+.how-intro p {
+  font-size: 1.15rem;
+  color: var(--muted);
+}
+.how-eyebrow {
+  font-size: 0.72rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.how-player {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 14px 45px #211c170a;
+}
+.how-player video {
+  display: block;
+  width: 100%;
+  max-height: none;
+  aspect-ratio: 16 / 10;
+  background: #141210;
+}
+.how-video-description,
+.how-video-error {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.how-transcript {
+  margin: 24px 0 32px;
+}
+.how-transcript li {
+  margin: 10px 0;
+}
+.service-load {
+  border-left: 4px solid var(--gold);
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  box-shadow: 0 4px 18px #211c1720;
+}
+@media (max-width: 700px) {
+  .site:has(.workspace) .service-load {
+    top: calc(
+      var(--mobile-nav-height, 64px) + var(--mobile-table-height, 200px) + 8px
+    );
+  }
+}

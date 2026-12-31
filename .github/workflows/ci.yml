@@ -1,6 +1,6 @@
-# .github/workflows/ci.yml: lint and test every service, then start the whole
-# stack from a clean checkout. No secrets and no paid model calls: AI_MODEL is
-# empty, so the AI service uses its deterministic offline models.
+# Every pull request and every push to main: lint and test each service, then
+# start the whole stack from a clean checkout. No secrets, no model calls.
+# The slower browser, recovery and security checks are in extended.yml.
 name: CI
 
 on:
@@ -30,7 +30,7 @@ jobs:
       run:
         working-directory: ${{ matrix.service }}
     env:
-      AI_MODEL: "" # empty = the offline models; never a paid model in CI
+      AI_MODEL: "" # no model: the tests bring their own doubles
     steps:
       # Actions are pinned by full commit SHA (a tag can be moved; a SHA cannot).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,21 +45,43 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
-      # Lecture 9: the offline baseline. Deterministic, so the rule evaluators
-      # must average 1.0 (--check); TacticAccuracy, StrengthAccuracy and
-      # BasisAccuracy are printed, never a gate.
-      - name: Evals (offline baseline)
+      # Evals score a real model only. Without one the runner must refuse
+      # (exit 2) instead of reporting a score.
+      - name: Evals refuse to run without a model
         if: matrix.service == 'ai-service'
         env:
           PYDANTIC_AI_NO_BANNER: "1"
         run: |
-          uv run python -m evals.run_evals reply --check
-          uv run python -m evals.run_evals assess --check
-          uv run python -m evals.run_evals feedback --check
+          for suite in reply assess feedback; do
+            status=0
+            uv run python -m evals.run_evals "$suite" --check || status=$?
+            test "$status" -eq 2
+          done
+
+  web:
+    name: test (frontend-web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend-web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend-web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
 
   compose:
     name: compose (clean checkout)
-    needs: test
+    needs: [test, web]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -80,52 +102,6 @@ jobs:
         run: docker compose logs
       - if: always()
         run: docker compose down
-
-  browser:
-    name: Browser and service recovery
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
-        with:
-          version: "0.13.6"
-          working-directory: frontend
-      - working-directory: frontend
-        run: |
-          uv sync --locked
-          uv run --locked playwright install --with-deps chromium
-      - run: docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml up --build -d --wait
-      - run: scripts/smoke-round.sh http://localhost:8100
-      - run: uv run --locked pytest e2e --base-url http://localhost:8601 -q
-        working-directory: frontend
-      - run: scripts/check-recovery.sh
-      - if: failure()
-        run: docker compose -p agora-e2e logs --tail 80
-      - if: always()
-        run: docker compose -p agora-e2e down -v
-
-  demo-security:
-    name: Protected demo and bounded local load
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
-        with:
-          version: "0.13.6"
-      - run: uv run --project backend --locked python -m unittest discover -s deploy
-      - run: uv run --project deploy/identity --locked python -m unittest discover -s deploy/identity
-      - run: uv run --project frontend --locked playwright install --with-deps chromium
-      - run: uv run --project frontend --locked python scripts/security-check.py
-      - if: always()
-        run: docker compose -p agora-e2e down -v --remove-orphans
 
   audit:
     name: audit (advisory)

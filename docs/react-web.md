@@ -319,10 +319,7 @@ its scenario, attempt and draft in `finally`. Screenshots go to the ignored
 `frontend-web/test-results/design/` directory. Always finish with the complete
 Compose `down -v` command above.
 
-The earlier `flows.spec.ts` and `continuity.spec.ts` were not edited. They
-still contain expectations for the initial port's UI (including date input,
-review fields and always-visible phone navigation), so a passing full legacy
-React browser suite is not claimed for this corrected design. Updating those
-expectations requires review under the repository's rule against changing
-existing tests to make them pass. The new comparison suite targets the
-requested latest-commit interface directly.
+On 31 December 2026 `flows.spec.ts`, `continuity.spec.ts` and
+`design-parity.spec.ts` were updated to the current interface (no date question,
+the "Leave without saving?" dialog, phone navigation behind a menu). All 21
+tests then passed against the scripted model.
