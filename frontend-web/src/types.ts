@@ -86,7 +86,7 @@ export type Summary = {
 };
 export type Health = {
   status: string;
-  ai_service: { available: boolean; model: string | null };
+  ai_service: { available: boolean; model: string | null; reason?: string };
 };
 export type Profile = { display_name: string; avatar: string };
 export type Labels = { kind_labels: string[]; unit_labels: string[] };

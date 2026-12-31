@@ -6,6 +6,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import PendingReplyNotice from "./PendingReplyNotice";
 import {
   api,
   optional,
@@ -894,6 +895,7 @@ function Conversation({
                         {a.busy || (sendFailed ? "Send again" : "Send")}
                       </button>
                     </div>
+                    <PendingReplyNotice pending={a.busy === "Sending…"} />
                   </form>
                 </>
               ) : (

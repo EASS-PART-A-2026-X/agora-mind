@@ -31,6 +31,15 @@ _selected: ContextVar[str | None] = ContextVar("agora_selected_model", default=N
 _stage_timeout: ContextVar[float | None] = ContextVar(
     "agora_stage_timeout", default=None
 )
+_local_active_lock = threading.Lock()
+_local_active_count = 0
+
+
+def local_fallback_active() -> bool:
+    """A local handoff is still running, even if a cloud cooldown has expired."""
+    with _local_active_lock:
+        return _local_active_count > 0
+
 
 # The longest a provider may ask us to stay away (a daily quota). Whatever it
 # sends, it is tried again after this: no provider is ever blocked for good.
@@ -120,10 +129,18 @@ def using_local_fallback() -> bool:
 def select_model(name: str | None, timeout: float | None = None):
     """Use this model (None: the primary) for the work inside, and give it at
     most `timeout` seconds (None: the endpoint's own deadline)."""
+    global _local_active_count
     selected, limit = _selected.set(name), _stage_timeout.set(timeout)
+    local = bool(name and name.startswith("ollama:"))
+    if local:
+        with _local_active_lock:
+            _local_active_count += 1
     try:
         yield
     finally:
+        if local:
+            with _local_active_lock:
+                _local_active_count -= 1
         _stage_timeout.reset(limit)
         _selected.reset(selected)
 

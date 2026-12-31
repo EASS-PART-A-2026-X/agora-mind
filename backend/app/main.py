@@ -25,7 +25,7 @@ from app.routers import (
 from app.routers.profile import move_legacy_avatar
 from app.seed import seed_scenarios
 
-_AI_STATUS_TTL_SECONDS = 10.0
+_AI_STATUS_TTL_SECONDS = 2.0
 _ai_status_at = 0.0
 _ai_status_value: dict[str, object] = {
     "available": False,
@@ -35,7 +35,7 @@ _ai_status_value: dict[str, object] = {
 
 
 def ai_service_status() -> dict[str, object]:
-    """Whether live negotiation is available, cached for 10 s.
+    """Whether live negotiation is available, cached for 2 s.
 
     Not configured (no AI_SERVICE_URL): available False, reason
     "not_configured". Configured: the AI service's own /health is asked; it
@@ -68,7 +68,13 @@ def ai_service_status() -> dict[str, object]:
             value = {
                 "available": configured,
                 "model": body.get("model"),
-                "reason": "ok" if configured else "model_not_configured",
+                "reason": (
+                    "local_fallback"
+                    if configured and body.get("degraded") is True
+                    else "ok"
+                    if configured
+                    else "model_not_configured"
+                ),
             }
         except Exception:  # noqa: BLE001 - any failure means unavailable
             value = {"available": False, "model": None, "reason": "unreachable"}
