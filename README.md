@@ -4,7 +4,7 @@
 
 Agora Mind is a negotiation practice app. Rehearse a salary discussion, purchase, or freelance quote before the real conversation.
 
-Choose **How it works** on the overview to try a fictional salary conversation. Pick a priority, compare two replies and see how each opens a different discussion. The example runs locally in the session and leaves saved negotiations and drafts untouched.
+Choose **How it works** to watch a recording of the React site: explore the examples, open My negotiations, create an Easy salary negotiation, complete all three rounds and review coach feedback. The video includes background music and on-screen explanations; watching it leaves saved negotiations and drafts untouched.
 
 1. **Prepare.** Choose a scenario or create your own. When the setup chat suggests topics, pick one or choose **Other…** to name your own. For the target and the least you would accept, you can enter `2 or more` when higher is better, or `2 or less` when lower is better. Both save the boundary value `2`. Add talking points before practice.
 2. **Practise.** Negotiate with an AI counterpart for up to ten rounds. Choose **Continue practice** to see your saved tries for that scenario — each with its round, latest offer and the counterpart's last reply — pick one and resume where you left off. Branch from an earlier round to try a different answer while keeping the original conversation. A message is at most 500 characters, a talking point 300, your notes 1,000 — the count only appears as you approach the limit, like WhatsApp.
@@ -752,13 +752,32 @@ The confirmation dialogs and visual review are additional project checks. Chromi
 
 ## Demo video
 
-The **How it works** screen plays a 33-second video of the real app being
-used (`frontend/static/how-it-works.mp4`, 1280×800, h264, ~1.2 MB): pick the
-salary example, review it, create it, send two messages, accept the offer,
-see the outcome. The first 2.5 s (a blank loading frame) are trimmed, so the
-first frame already shows the home hero with Athena. Recorded from the
-running app with Playwright + ffmpeg; see `verification/record_video.py`
-to re-record it.
+The React **How it works** screen plays a recording of the actual interface
+(`frontend-web/public/static/how-it-works.mp4`, H.264 with an embedded AAC
+music track). It shows Home and its three featured examples, the plus button
+for more examples, My negotiations, custom setup, Easy's three exchanges,
+accepting the offer beside the reply box, and the outcome and coach feedback.
+On-screen explanations accompany each scene. Model waiting time is cut out;
+the replies, offers and feedback come from the isolated e2e session. The
+player's pause, seek and volume controls apply to picture and music together.
+The three preparation/practice/review explanations remain below the video.
+
+To re-record, start the isolated stack, then run the recorder. It checks the
+`agora-e2e` backend's tmpfs mount before creating anything, requires a clean
+stack, and deletes its scenario, attempt, feedback and draft in `finally`.
+It needs Node dependencies, Playwright Chromium and `ffmpeg` installed.
+Recording intermediates go to `/private/tmp/agora-walkthrough`; the finished
+video and poster go into the React public assets. It reuses the existing
+bundled music at `frontend-web/public/static/audio/how-it-works.mp3`.
+
+```sh
+docker compose -p agora-e2e -f compose.yaml -f compose.e2e.yaml -f compose.model.yaml -f compose.web.yaml -f deploy/web/compose.e2e.yaml up --build -d --wait
+(cd frontend-web && node scripts/record-walkthrough.mjs)
+docker compose -p agora-e2e down -v
+```
+
+The Streamlit interface retains its earlier video at
+`frontend/static/how-it-works.mp4`.
 
 ## Individual understanding note
 

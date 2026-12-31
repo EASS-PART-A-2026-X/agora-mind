@@ -26,205 +26,25 @@
   overflow: hidden;
   box-shadow: 0 14px 45px #211c170a;
 }
-.how-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 22px 28px;
-  background: #29281f;
-  color: #f8f5ef;
+.how-player video {
+  display: block;
+  width: 100%;
+  max-height: none;
+  aspect-ratio: 16 / 10;
+  background: #141210;
 }
-.how-toolbar > div {
-  display: grid;
-  gap: 4px;
-}
-.how-level {
-  color: #dec69b;
-  font-size: 0.85rem;
-}
-.how-toolbar button {
-  flex-shrink: 0;
-  background: var(--paper);
-  color: var(--ink);
-  border-color: var(--gold);
-}
-.how-toolbar > .how-playback-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.how-audio-error {
-  padding: 12px 20px;
+.how-video-description,
+.how-video-error {
   margin: 0;
-  background: #eee8dc;
-}
-.how-chapters {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin: 0;
-  gap: 0;
-  padding: 0;
-  border-bottom: 1px solid var(--line);
-}
-.how-chapters button {
-  display: grid;
-  justify-content: start;
-  text-align: left;
-  gap: 3px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 14px;
-  font-size: 0.8rem;
-  min-width: 0;
-}
-.how-chapters button span {
-  font-size: 0.7rem;
-  color: var(--muted);
-}
-.how-chapters button[aria-current] {
-  box-shadow: inset 0 -3px var(--accent);
-  background: #eae0cd;
-  font-weight: 600;
-}
-.how-chapters button:hover {
-  background: #eee5d5;
-}
-.how-stage {
-  padding: 30px;
-  min-height: 490px;
-}
-.how-stage h2 {
-  font-size: clamp(1.3rem, 3vw, 1.8rem);
-  margin: 10px 0 22px;
-}
-.how-terms {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-  margin: 28px 0;
-}
-.how-terms > div {
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.how-terms dt {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.how-terms dd {
-  font-family: Georgia, serif;
-  font-size: 1.6rem;
-  margin: 8px 0 0;
-}
-.how-tip {
-  border-left: 3px solid var(--gold);
-  background: #eee8dc;
-  padding: 18px 22px;
-}
-.how-tip p {
-  margin: 6px 0 16px;
-}
-.how-tip p:last-child {
-  margin-bottom: 0;
-}
-.how-conversation {
-  max-width: 780px;
-  margin: auto;
-}
-.how-conversation .bubble {
-  font-size: 1rem;
-}
-.how-conversation .bubble.you {
-  background: #e8dfcf;
-}
-.how-conversation .bubble.them {
-  background: #fffdf8;
-}
-.how-offer {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
   padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.how-offer strong {
-  font-size: 1.2rem;
-}
-.how-tactic {
-  color: var(--accent);
   font-size: 0.9rem;
-}
-.how-caption {
-  border-top: 1px solid var(--line);
-  background: #eee8dc;
-  padding: 20px 30px;
-}
-.how-caption p {
-  margin: 6px 0 0;
-}
-.how-controls {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  padding: 18px 28px;
-}
-.how-controls > span {
-  color: var(--muted);
-  font-size: 0.8rem;
-  text-align: center;
-}
-.how-deal {
-  padding: 24px;
-  margin-bottom: 24px;
-  background: #e9ecdf;
-  border: 1px solid #8d987a;
-  border-radius: 8px;
-  display: grid;
-  gap: 8px;
-}
-.how-deal strong {
-  font-family: Georgia, serif;
-  font-size: 2.8rem;
-  font-weight: 400;
-}
-.how-deal p {
-  margin: 0;
-}
-.how-coach {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.how-coach img {
-  width: 62px;
-  height: 62px;
-  object-fit: cover;
-  border-radius: 50%;
-}
-.how-coach p {
-  margin: 3px 0;
   color: var(--muted);
 }
-.how-feedback ol {
-  padding-left: 24px;
+.how-transcript {
+  margin: 24px 0 32px;
 }
-.how-feedback li {
-  padding: 12px 0;
-}
-.how-feedback li p {
-  margin: 6px 0;
-}
-.how-disclaimer {
-  font-size: 0.83rem;
-  color: var(--muted);
-  margin: 18px 0 32px;
+.how-transcript li {
+  margin: 10px 0;
 }
 .service-load {
   border-left: 4px solid var(--gold);
@@ -238,50 +58,5 @@
     top: calc(
       var(--mobile-nav-height, 64px) + var(--mobile-table-height, 200px) + 8px
     );
-  }
-}
-@media (max-width: 600px) {
-  .how-toolbar,
-  .how-stage,
-  .how-caption {
-    padding: 20px 16px;
-  }
-  .how-chapters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .how-chapters button {
-    font-size: 0.78rem;
-    padding: 12px;
-  }
-  .how-terms {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .how-terms > div {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 12px;
-  }
-  .how-terms dd {
-    margin: 0;
-    font-size: 1.3rem;
-  }
-  .how-stage {
-    min-height: 0;
-  }
-  .how-controls {
-    padding: 14px 12px;
-    gap: 8px;
-  }
-  .how-controls button {
-    padding: 8px 12px;
-  }
-  .how-conversation .bubble.you {
-    margin-left: 12px;
-  }
-  .how-conversation .bubble.them {
-    margin-right: 12px;
   }
 }

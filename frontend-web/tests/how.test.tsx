@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import How from "../src/How";
@@ -50,59 +50,46 @@ it("shows the load notice only when the available route is local Gemma", () => {
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-it("walks through three exchanges, a decision and specific coach feedback", () => {
-  render(
+it("shows the real site video, its accessible description and the three requested steps", () => {
+  const { container } = render(
     <MemoryRouter>
       <How />
     </MemoryRouter>,
   );
-  expect(
-    screen.getByRole("heading", { name: "Know what you’re asking for" }),
-  ).toBeVisible();
-  for (const opening of [
-    /I’d like to discuss/,
-    /Over the last quarter/,
-    /I can also document/,
+  const video = container.querySelector("video")!;
+  expect(video).toHaveAttribute("controls");
+  expect(video).toHaveAttribute("playsinline");
+  expect(video).toHaveAttribute("preload", "metadata");
+  expect(video).not.toHaveAttribute("autoplay");
+  expect(video).not.toHaveAttribute("muted");
+  expect(video.querySelector("source")).toHaveAttribute(
+    "src",
+    "/static/how-it-works.mp4",
+  );
+  expect(screen.getByText(/screen recording of the site/)).toBeVisible();
+  for (const name of [
+    "Make it yours",
+    "Practise with purpose",
+    "Try a better approach",
   ]) {
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText(opening)).toBeVisible();
-    expect(screen.getByText("Alex · Your manager")).toBeVisible();
+    expect(screen.getByRole("heading", { name })).toBeVisible();
   }
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  expect(screen.getByText("Above your floor of 19,500")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  expect(screen.getByText("Your coach")).toBeVisible();
-  expect(screen.getByText("Next try")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   expect(
     screen.getByRole("link", { name: "Start practising" }),
   ).toHaveAttribute("href", "/new");
 });
 
-it("lets the reader pause, navigate and replay without saving any records", () => {
-  vi.useFakeTimers();
+it("provides a text account of the complete recorded flow", () => {
   render(
     <MemoryRouter>
       <How />
     </MemoryRouter>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Play walkthrough" }));
-  act(() => {
-    vi.advanceTimersByTime(20000);
-  });
+  fireEvent.click(screen.getByText("What you’ll see in the video"));
+  expect(screen.getByText(/three featured examples/)).toBeVisible();
+  expect(screen.getByText(/all your negotiations live here/)).toBeVisible();
+  expect(screen.getByText(/Exchange three messages/)).toBeVisible();
   expect(
-    screen.getByRole("heading", { name: "Open with a clear request" }),
-  ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Pause walkthrough" }));
-  act(() => {
-    vi.advanceTimersByTime(40000);
-  });
-  expect(
-    screen.getByRole("heading", { name: "Open with a clear request" }),
-  ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /06Coach feedback/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Play walkthrough" }));
-  expect(
-    screen.getByRole("heading", { name: "Know what you’re asking for" }),
+    screen.getByText(/Accept the offer beside the reply box/),
   ).toBeVisible();
 });

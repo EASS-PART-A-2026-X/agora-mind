@@ -202,7 +202,7 @@ function Home() {
           })}
           {!showAll && examples.length > 3 && (
             <button className="more-examples" onClick={() => setShowAll(true)}>
-              Show all examples
+              + Show all examples
             </button>
           )}
           {(showAll || examples.length <= 3) && (

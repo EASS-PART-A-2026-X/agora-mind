@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 for (const width of [1440, 390]) {
-  test(`guided Easy conversation and load notice at ${width}px`, async ({
+  test(`recorded walkthrough and explanation at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 1000 });
@@ -18,47 +18,54 @@ for (const width of [1440, 390]) {
         },
       }),
     );
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && request.url().includes("/api/"))
+        writes.push(request.url());
+    });
     await page.goto("/how");
     await expect(
       page.getByRole("heading", { name: "How it works", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("The servers are busy.")).toHaveCount(0);
+    const video = page.locator("video");
+    await expect(video).toBeVisible();
+    await expect(video).toHaveJSProperty("paused", true);
+    await expect
+      .poll(() => video.evaluate((el: HTMLVideoElement) => el.readyState))
+      .toBeGreaterThanOrEqual(1);
+    expect(
+      await video.evaluate((el: HTMLVideoElement) => el.duration),
+    ).toBeGreaterThan(60);
+    await expect(page.locator("audio")).toHaveCount(0);
+    for (const name of [
+      "Make it yours",
+      "Practise with purpose",
+      "Try a better approach",
+    ]) {
+      await expect(
+        page.getByRole("heading", { name, exact: true }),
+      ).toBeVisible();
+    }
+    await page.getByText("What you’ll see in the video").click();
+    await expect(
+      page.getByText(/all your negotiations live here/),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
     model = "ollama:gemma3:4b";
     await expect(page.getByRole("status")).toContainText("may take longer", {
       timeout: 8000,
     });
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByText("Alex · Your manager")).toBeVisible();
-    await expect(page.getByText(/I’d like to discuss/)).toBeVisible();
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByText(/Over the last quarter/)).toBeVisible();
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByText(/I can also document/)).toBeVisible();
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByText("Above your floor of 19,500")).toBeVisible();
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByText("Your coach", { exact: true })).toBeVisible();
-    await expect(page.getByRole("listitem")).toHaveCount(3);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-    model = "groq:llama-3.3-70b-versatile";
+    model = "google:gemini-2.5-flash";
     await expect(page.getByText("The servers are busy.")).toHaveCount(0, {
       timeout: 8000,
     });
+    expect(writes).toEqual([]);
     await page.screenshot({
-      path: `/private/tmp/agora-how-feedback-${width}.png`,
-      fullPage: true,
-    });
-    await page.getByRole("button", { name: "Play walkthrough" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Know what you’re asking for" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Pause walkthrough" }).click();
-    await page.screenshot({
-      path: `/private/tmp/agora-how-prepare-${width}.png`,
+      path: `/private/tmp/agora-how-video-${width}.png`,
       fullPage: true,
     });
   });

@@ -590,11 +590,6 @@ function Conversation({
   const [branch, setBranch] = useState<Round>();
   const live = t.status === "ACTIVE";
   const last = t.rounds.at(-1);
-  const startingTerms =
-    !!last?.counterpart_offer.length &&
-    last.counterpart_offer.every(
-      (o) => o.value === s.items.find((i) => i.id === o.item_id)?.start_value,
-    );
   const requested = s.items
     .map((i) => `${i.name} of ${number(i.target_value, i)}`)
     .join(", ");
@@ -903,6 +898,53 @@ function Conversation({
                   That's {t.max_rounds} rounds. Accept the offer or walk away.
                 </p>
               )}
+              <div
+                className="decision-actions"
+                role="group"
+                aria-label="Finish this try"
+              >
+                {last && (
+                  <>
+                    <p className="decision-label">Done talking?</p>
+                    <button
+                      className="primary"
+                      disabled={
+                        !!a.busy || uncertain || !last.counterpart_offer.length
+                      }
+                      onClick={() =>
+                        void a.run("Saving…", async () => {
+                          const closed = await api<Attempt>(
+                            `/attempts/${t.id}/close`,
+                            "POST",
+                            { outcome: "DEAL" },
+                          );
+                          qc.setQueryData(["attempt", t.id], closed);
+                        })
+                      }
+                    >
+                      Accept this offer
+                    </button>
+                    <button
+                      disabled={!!a.busy || uncertain}
+                      onClick={() =>
+                        void a.run("Saving…", async () => {
+                          const closed = await api<Attempt>(
+                            `/attempts/${t.id}/close`,
+                            "POST",
+                            { outcome: "NO_DEAL" },
+                          );
+                          qc.setQueryData(["attempt", t.id], closed);
+                        })
+                      }
+                    >
+                      Walk away
+                    </button>
+                  </>
+                )}
+                {!last && (
+                  <small>Send your first message to receive an offer.</small>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -978,47 +1020,6 @@ function Conversation({
               <small className="mobile-opening">
                 Send your opening message to begin.
               </small>
-            )}
-            {live && last && (
-              <>
-                <p className="decision-label">Done talking?</p>
-                <button
-                  className="primary"
-                  disabled={!!a.busy || startingTerms}
-                  onClick={() =>
-                    void a.run("Saving…", async () => {
-                      const closed = await api<Attempt>(
-                        `/attempts/${t.id}/close`,
-                        "POST",
-                        { outcome: "DEAL" },
-                      );
-                      qc.setQueryData(["attempt", t.id], closed);
-                    })
-                  }
-                >
-                  Accept this offer
-                </button>
-                <button
-                  disabled={!!a.busy}
-                  onClick={() =>
-                    void a.run("Saving…", async () => {
-                      const closed = await api<Attempt>(
-                        `/attempts/${t.id}/close`,
-                        "POST",
-                        { outcome: "NO_DEAL" },
-                      );
-                      qc.setQueryData(["attempt", t.id], closed);
-                    })
-                  }
-                >
-                  Walk away
-                </button>
-                {startingTerms && (
-                  <small>
-                    No new offer to accept yet. Continue the conversation.
-                  </small>
-                )}
-              </>
             )}
           </div>
           <img
