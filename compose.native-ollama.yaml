@@ -18,7 +18,7 @@
 # ollama: name, so the local inference path (structured output,
 # one-sentence replies, the longer local timeouts) is unchanged.
 # Pick the model with OLLAMA_MODEL in .env (default gemma3:4b); see the
-# README section "Running fast on a Mac mini M1" for the trade-offs.
+# "Speed on a Mac" in docs/runbook.md for the trade-offs.
 services:
   ai-service:
     environment:

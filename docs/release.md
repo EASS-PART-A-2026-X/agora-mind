@@ -75,7 +75,7 @@ the remaining test attempts, test scenario and draft. Finish with
 | 0:00–0:40 | Who needs a rehearsal, the three services and which one owns data and offers |
 | 0:40–2:00 | Open a fictional scenario on the isolated stack, send a message, reload and resume. Point out the floor and the counterpart's offer. |
 | 2:00–3:00 | Close the deal, review the outcome and feedback, fork a message and return to the original. Identify the deterministic offline model. |
-| 3:00–4:00 | Follow the [outage drill](../README.md#failure-drills). Show the fallback, an unavailable review and recovery. |
+| 3:00–4:00 | Follow the [outage drill](runbook.md#failure-drill). Show the fallback, an unavailable review and recovery. |
 | 4:00–5:00 | Show a dated evaluation, its limits, the tested revision and matching CI result. Explain the shared-workspace limit. Keep passwords and keys off screen. |
 
 ## Before release

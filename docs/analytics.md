@@ -1,10 +1,23 @@
 # Measuring practice with PostHog
 
-The product already emits eight event types. See [what gets sent](../README.md#analytics).
+The product already emits eight event types. See [what gets sent](#what-gets-sent).
 Tracking is opt-in at installation time. A random session ID joins screen
 views to backend actions. Each browser reload starts a new session. Keep
 the project dedicated to this app. Tell participants about the counts before
 they use it.
+
+## What gets sent
+
+Nothing is sent unless `POSTHOG_API_KEY` is set. It is empty in tests, CI and
+the isolated test stack.
+
+| Collected | Never collected |
+|---|---|
+| Screen views: `overview`, `setup`, `room`, `practice`, `outcome` | Titles, messages, arguments, counterpart names, labels |
+| `scenario_created` (kind, number of items, difficulty), `scenario_copied` | The display name, the avatar or any profile data |
+| `attempt_started`, `round_sent` (round number, who wrote the reply — `"ai"`, or `"scripted"` on older rounds —, how the argument was assessed, its rating and whether it moved them), `attempt_forked` | Numbers you typed (now, floor, target) or the offers |
+| `attempt_closed` (deal or not, rounds used, the verdict per item) | IP-based location (GeoIP is off) |
+| `feedback_requested` (ok, unavailable or invalid) | |
 
 ## Connect an installation
 
