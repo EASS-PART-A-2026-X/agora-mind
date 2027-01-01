@@ -68,8 +68,8 @@ The points above describe the Gemini → Gemma handoff, which is unchanged when
 ## Full chain: Gemini → Groq → local Gemma
 
 Setting `AI_BACKUP_MODEL=groq:<model-id>` turns the chain on for `/reply`,
-`/assess` and `/feedback`. Providers are tried one at a time, each at most once
-per request.
+`/assess` and `/feedback`. Providers are tried one at a time. Each provider gets
+one bounded stage per request; short HTTP failures can retry inside that stage.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -78,10 +78,12 @@ per request.
 | `GROQ_API_KEY` | without it Groq is skipped, with a warning at startup | empty |
 | `AI_FALLBACK_MODEL`, `OLLAMA_BASE_URL` | local Gemma: an `ollama:` Gemma tag, not `-cloud`, on a local host | empty: no local backup |
 | `AI_LOCAL_INFERENCE` | `1` on **all three services**, so they wait long enough for Gemma | `0` |
-| `AI_QUOTA_COOLDOWN_SECONDS` / `AI_BUSY_COOLDOWN_SECONDS` | Gemini's cooldown after a quota error / any other temporary failure | 60 / 60 |
+| `AI_QUOTA_COOLDOWN_SECONDS` / `AI_BUSY_COOLDOWN_SECONDS` | Gemini's cooldown after a quota error / any other temporary failure | 60 / 60; demo uses 15 for temporary failures |
 | `AI_BACKUP_COOLDOWN_SECONDS` / `AI_LOCAL_COOLDOWN_SECONDS` | Groq's / local Gemma's cooldown | 60 / 15 |
-| `AI_PRIMARY_TIMEOUTS` / `AI_BACKUP_TIMEOUTS` | the most seconds Gemini / Groq may use, as `assess,reply,feedback` | `8,9,25` / `5,6,20` |
+| `AI_BACKUP_BUSY_COOLDOWN_SECONDS` | Groq's cooldown for temporary failures, separate from quota and configuration errors | inherits `AI_BACKUP_COOLDOWN_SECONDS`; Compose sets 15 |
+| `AI_PRIMARY_TIMEOUTS` / `AI_BACKUP_TIMEOUTS` | the most seconds Gemini / Groq may use, as `assess,reply,feedback` | `8,9,25` / `5,6,20` directly; Compose sets `10,12,25` / `5,6,20` |
 | `AI_BUSY_RETRIES` | extra Gemini tries on a 503, inside Gemini's own share | 0 |
+| `AI_BACKUP_RETRIES` | extra Groq tries on a 408, 498 or 5xx, inside Groq's own share | 0 directly; Compose sets 1; maximum 1 |
 | `AI_DAILY_REQUEST_LIMIT` | cloud runs per UTC day, Gemini **and** Groq together; then only Gemma | no cap |
 
 `openai/gpt-oss-20b` and `openai/gpt-oss-120b` were the production text models in
@@ -105,6 +107,14 @@ Groq key is logged (`reason=misconfigured`) but does not block Gemma. Every
 provider, Gemma included, passes the same validators, and only the backend
 decides offers.
 
+With `AI_BACKUP_RETRIES=1`, a short Groq HTTP failure gets one retry after
+0.35–0.45 seconds, with the same agent-run usage limits and time allowance.
+A `Retry-After` up to one second is respected before retrying; a longer one
+hands off immediately and pauses Groq for the requested duration. Quota,
+authentication and rejected requests are never retried, nor are connection
+failures or a spent stage deadline. If the retry fails, Gemma remains the last
+backup. The Groq SDK's own retry loop stays disabled.
+
 When every provider fails, the caller gets the last failure as the existing
 contract error (500, or 504 for a timeout). While all are cooling down the
 answer is an immediate 500; 429 if only the daily cap is in the way. The
@@ -116,6 +126,12 @@ state is in the process's memory: a restart clears it, and with several workers
 each one learns about a failed provider separately, so up to one request per
 worker is spent on it (the daily cap is counted per worker too). The image runs
 one worker.
+
+The demo now retries Gemini after a 15-second temporary-failure cooldown.
+Groq uses the same short temporary cooldown through the Gemini Compose overlay.
+Quota errors without a provider delay still pause for 60 seconds; explicit
+provider delays take precedence, including delays longer than 15 seconds.
+This avoids treating a short overload like a full minute of cloud downtime.
 
 **Time.** One budget covers the whole chain: 30 / 45 / 120 seconds for assess /
 reply / feedback, inside the backend's 33 / 48 / 125. Assess and reply together
@@ -129,8 +145,13 @@ Gemma; the service warns about it at startup.
 **Docker.** `compose.gemini.yaml` passes `AI_BACKUP_MODEL` and `GROQ_API_KEY`
 from the environment file in use: `.env` for the local app, `deploy/.env.demo`
 for the demo. Empty or missing, the chain stays off. The optional
-`AI_BACKUP_COOLDOWN_SECONDS`, `AI_LOCAL_COOLDOWN_SECONDS`, `AI_PRIMARY_TIMEOUTS`
-and `AI_BACKUP_TIMEOUTS` are not passed, so Docker uses their defaults.
+`AI_BACKUP_COOLDOWN_SECONDS`, `AI_BACKUP_BUSY_COOLDOWN_SECONDS`,
+`AI_LOCAL_COOLDOWN_SECONDS`, `AI_PRIMARY_TIMEOUTS`, `AI_BACKUP_TIMEOUTS` and
+`AI_BACKUP_RETRIES` are also passed, so private environment settings take effect
+after recreating the AI container. Primary waits of 10 / 12 / 25 seconds avoid
+the chain's former 8 / 9-second assessment/reply cutoffs. The total deadlines
+remain unchanged; after two cloud timeouts Gemma has about 27 seconds for a
+reply, so a slow local reply can still time out.
 
 **Logs.** `provider unavailable: model=… reason=…`, `skipping provider: model=…
 reason=cooldown|daily_cap`, and `finished: route=primary|backup|local-fallback
@@ -196,7 +217,7 @@ GEMINI_DAILY_REQUEST_LIMIT=200
 AI_QUOTA_COOLDOWN_SECONDS=60
 AI_FALLBACK_ON_OVERLOAD=1
 AI_BUSY_RETRIES=2
-AI_BUSY_COOLDOWN_SECONDS=60
+AI_BUSY_COOLDOWN_SECONDS=15
 ```
 
 Keep the existing local Gemma overlay and add the Gemini overlay **last**:
@@ -318,6 +339,45 @@ docker compose -p agora-e2e down -v
 so a successful fallback cannot be reported as a successful Gemini check.
 
 ## Verification status
+
+Verified on 1 January 2027, for reducing unnecessary Gemma handoffs:
+
+- All 443 AI-service tests and Ruff lint/format checks passed. The 400 existing
+  tests were left unchanged; 43 new tests exercise cloud recovery, quota and
+  usage limits, provider retry delays and the unchanged total deadlines.
+- The same 18 injected short Groq HTTP incidents were run against an isolated
+  copy of the original source and the revised source. Originally every case
+  reached Gemma; with the revised Compose policy every case recovered on Groq.
+  This is a controlled regression check, not a measured production failure rate.
+- A real Gemini two-round conversation and feedback passed on the `agora-e2e`
+  tmpfs stack: first reply 1.98 s, second round including assessment 2.70 s,
+  feedback 1.93 s. Feedback identified Gemini. The test scenario and attempt
+  were deleted.
+- A separate process in the e2e AI container injected a primary quota error and
+  one Groq 503, then required a real Groq response while forbidding any Gemma
+  request. The assessment recovered on Groq in 1.05 s. It wrote no records.
+- With the e2e cloud cap set to zero, the real Gemma fallback also completed
+  two rounds and saved feedback: 27.87 s for the opening reply, 19.18 s for
+  the second round including assessment, and 58.58 s for feedback. The test
+  records were deleted and the e2e stack was removed with its volumes.
+- The daily cloud cap remains 200 in the demo. Exhausting it intentionally
+  selects Gemma until the next UTC day; this change does not remove provider
+  quotas, raise the cap or establish a long-term availability improvement.
+- Only the active `agora-demo` AI container was rebuilt and recreated. The
+  backend, frontend and gateway retained their original container IDs and
+  images. Read-only backend health verification reported Gemini available,
+  and the new retry, timeout and cooldown settings were checked in the running
+  AI container.
+
+Repeat the recovery regression checks without spending cloud quota:
+
+```sh
+cd ai-service
+uv run pytest -q tests/test_cloud_recovery.py
+uv run pytest -q
+uv run ruff check .
+uv run ruff format --check .
+```
 
 Verified on 28 December 2026:
 

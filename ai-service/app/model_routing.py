@@ -192,15 +192,22 @@ class QuotaPause:
         with self._lock:
             return monotonic() < self._until
 
-    def start(self, retry_after: float | None = None) -> None:
+    def start(
+        self, retry_after: float | None = None, *, setting: str | None = None
+    ) -> None:
         """Pause for as long as the provider asked, or for the default.
 
         A 429 can be RPM, TPM or RPD. Do not guess which, or permanently
         disable a provider on a short burst. Operators can change the default.
+        An optional setting separates a temporary-failure pause from quota.
         """
         seconds = retry_after
         if seconds is None:
-            seconds = float(os.getenv(self._setting, "").strip() or self._default)
+            seconds = float(
+                (os.getenv(setting, "").strip() if setting else "")
+                or os.getenv(self._setting, "").strip()
+                or self._default
+            )
         seconds = min(max(1.0, seconds), MAX_COOLDOWN_SECONDS)
         with self._lock:
             # Requests in flight together can fail in any order: a later, shorter
@@ -290,6 +297,14 @@ def busy_retries() -> int:
         return 0
 
 
+def backup_retries() -> int:
+    """One optional retry of a transient Groq HTTP failure, within its share."""
+    try:
+        return max(0, min(1, int(os.getenv("AI_BACKUP_RETRIES", "0"))))
+    except ValueError:
+        return 0
+
+
 def provider_reason(exc: ModelHTTPError) -> str:
     """Classify known overload messages without logging any provider body."""
     body = exc.body
@@ -313,19 +328,21 @@ async def run_model(
     limits: UsageLimits,
     history=None,
 ):
-    """Google 503 policy inside the caller's single deadline.
+    """Bounded cloud retries inside the caller's single deadline.
 
     With a handoff on overload, zero to two short retries, then the next model.
     Otherwise keep the existing single short retry. No nested SDK retries.
     Share usage across attempts. Pydantic AI counts successful responses but
     not HTTP failures, so count the rejected request before another attempt.
+    Groq may retry one 408, 498 or 5xx before falling through to Gemma.
     Quota and authentication errors are returned immediately to the caller.
     """
     usage = RunUsage()
     handoff = not using_fallback() and (
         chain_enabled() or bool(busy_fallback_enabled() and fallback_model())
     )
-    retries = busy_retries() if handoff else 1
+    groq = chain_enabled() and using_fallback() and active_model().startswith("groq:")
+    retries = backup_retries() if groq else busy_retries() if handoff else 1
     for attempt in range(retries + 1):
         started = monotonic()
         try:
@@ -356,13 +373,27 @@ async def run_model(
                 provider_reason(exc),
                 (monotonic() - started) * 1000,
             )
-            if (
-                attempt >= retries
-                or exc.status_code != 503
-                or not active_model().startswith("google:")
-            ):
+            google_retry = (
+                active_model().startswith("google:") and exc.status_code == 503
+            )
+            groq_retry = groq and (
+                exc.status_code in (408, 498) or exc.status_code >= 500
+            )
+            if attempt >= retries or not (google_retry or groq_retry):
                 raise
-            if handoff:
+            if groq:
+                # Don't retry before the provider permits, or tie up its whole
+                # share waiting. A longer requested pause belongs to handoff.
+                retry_after = getattr(exc, "retry_after", None)
+                if retry_after is not None and retry_after > 1:
+                    raise
+                delay = max(0.35 + random.uniform(0, 0.1), retry_after or 0)
+                logger.warning(
+                    "%s provider transient failure; retrying Groq once delay_ms=%.0f",
+                    endpoint,
+                    delay * 1000,
+                )
+            elif handoff:
                 delay = (0.35, 0.75)[attempt] + random.uniform(0, 0.1)
                 logger.warning(
                     "%s provider busy; retrying Google attempt=%d/%d delay_ms=%.0f",

@@ -17,6 +17,14 @@ services:
       AI_FALLBACK_ON_OVERLOAD: ${AI_FALLBACK_ON_OVERLOAD:-0}
       AI_BUSY_RETRIES: ${AI_BUSY_RETRIES:-0}
       AI_BUSY_COOLDOWN_SECONDS: ${AI_BUSY_COOLDOWN_SECONDS:-60}
+      # Let the cloud recover before spending the rest of the request on Gemma.
+      # These remain inside the unchanged 30/45/120-second total deadlines.
+      AI_PRIMARY_TIMEOUTS: ${AI_PRIMARY_TIMEOUTS:-10,12,25}
+      AI_BACKUP_TIMEOUTS: ${AI_BACKUP_TIMEOUTS:-5,6,20}
+      AI_BACKUP_RETRIES: ${AI_BACKUP_RETRIES:-1}
+      AI_BACKUP_COOLDOWN_SECONDS: ${AI_BACKUP_COOLDOWN_SECONDS:-60}
+      AI_BACKUP_BUSY_COOLDOWN_SECONDS: ${AI_BACKUP_BUSY_COOLDOWN_SECONDS:-15}
+      AI_LOCAL_COOLDOWN_SECONDS: ${AI_LOCAL_COOLDOWN_SECONDS:-15}
       # Outer clients must allow time for Gemma. Google itself keeps the
       # short cloud deadlines; the whole handoff stays within local deadlines.
       AI_LOCAL_INFERENCE: "1"
