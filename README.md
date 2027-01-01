@@ -2,6 +2,8 @@
 
 **Confidence starts with a conversation.**
 
+[![CI](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/workflows/ci.yml?query=branch%3Amain)
+
 Agora Mind is a place to rehearse a negotiation before the real one: a raise, a
 purchase or a freelance quote. You talk to an AI counterpart that gives ground
 only when your argument earns it. Afterwards you see how far it would really
@@ -192,7 +194,7 @@ The full review, with links to the code, is in [docs/security.md](docs/security.
 | EX3 | Docker Compose from a clean checkout | [Quick start](#quick-start), [`compose.yaml`](compose.yaml) |
 | EX3 | Failure tests and a runbook | [Failure and recovery](#failure-and-recovery), [runbook](docs/runbook.md) |
 | EX3 | AI evaluation set and results | [Cases](ai-service/evals/), [results](docs/evaluation.md) |
-| EX3 | Continuous integration | [Workflows](#continuous-integration). Last green run: [12 December 2026](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/runs/48964956847), commit `1146ce0`. See [Known limitations](#known-limitations) |
+| EX3 | Continuous integration | [Workflows](#continuous-integration). Green on `main`: [31 December 2026](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/runs/53004135841), commit `46df5c6`. [All runs](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/workflows/ci.yml?query=branch%3Amain) |
 | EX3 | Three merged upstream pull requests | [Four merged](#open-source-contributions) |
 | EX3 | Narrated product demo in English | Pending |
 | EX3 | Individual understanding note | Pending |
@@ -219,8 +221,6 @@ models to review edge cases and set up a review agent for an additional pass.
 - Practice needs a running model. Without one, the app is read-only.
 - The argument rating can be wrong. That changes how soon an offer moves, never
   how far it can go.
-- GitHub has not started any CI job since 17 December 2026 because of a billing
-  block on the course organization's account.
 
 ## More documentation
 

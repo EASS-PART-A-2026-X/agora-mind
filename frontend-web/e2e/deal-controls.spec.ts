@@ -77,7 +77,7 @@ for (const width of [1440, 390]) {
         ),
       ).toBe(true);
       await page.screenshot({
-        path: `/private/tmp/agora-nearby-deal-${width}.png`,
+        path: `test-results/agora-nearby-deal-${width}.png`,
         fullPage: true,
       });
       // A pending send prevents racing it with a close. A rejected send restores both controls.

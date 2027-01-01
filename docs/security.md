@@ -28,7 +28,7 @@ AI service (89) and access guard (23), and one in the Streamlit frontend (50):
 |---|---|---|
 | GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) | `pillow` 13.0.0 | A crash in `ImageMath`. No fixed version exists yet. The frontend uses Pillow only to read images and never calls `ImageMath` |
 
-No advisory is ignored. The npm packages of the React frontend are not covered by that audit.
+CI ignores this one advisory only until a fixed version is released (checked 31 December 2026). The npm packages of the React frontend are not covered by that audit.
 
 ## If a key leaks
 
