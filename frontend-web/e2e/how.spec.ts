@@ -65,7 +65,7 @@ for (const width of [1440, 390]) {
     });
     expect(writes).toEqual([]);
     await page.screenshot({
-      path: `/private/tmp/agora-how-video-${width}.png`,
+      path: `test-results/agora-how-video-${width}.png`,
       fullPage: true,
     });
   });

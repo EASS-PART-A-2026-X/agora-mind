@@ -79,7 +79,7 @@ for (const width of [1440, 390]) {
         page.getByRole("button", { name: "Sending…" }),
       ).toBeDisabled();
       await page.screenshot({
-        path: `/private/tmp/agora-pending-reply-${width}.png`,
+        path: `test-results/agora-pending-reply-${width}.png`,
         fullPage: false,
       });
       degraded = false;
