@@ -214,7 +214,14 @@ def _pause(reason: str, retry_after: float | None) -> None:
     if using_local_fallback():
         local_pause.start(retry_after)
     elif using_fallback():
-        backup_pause.start(retry_after)
+        backup_pause.start(
+            retry_after,
+            setting=(
+                "AI_BACKUP_BUSY_COOLDOWN_SECONDS"
+                if reason not in ("quota", "misconfigured")
+                else None
+            ),
+        )
     elif reason == "quota":
         quota_pause.start(retry_after)
     else:
@@ -335,9 +342,9 @@ async def run_agent(
 async def with_quota_fallback(endpoint: str, operation: Callable[[], Awaitable]):
     """Run the operation on the first provider that can answer, one at a time.
 
-    Each provider is tried at most once, and all share one deadline. What moves
-    on to the next is decided by handoff_reason: invalid output, a refusal, a
-    rejected request or the primary's bad credentials never do. No backend
+    Each provider gets one stage, with bounded retries inside it, and all share
+    one deadline. What moves on is decided by handoff_reason: invalid output,
+    a refusal, a rejected request or the primary's bad credentials never do. No backend
     write happens here, so nothing is stored twice.
     """
     if not chain_enabled() and not fallback_models():

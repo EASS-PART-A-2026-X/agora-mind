@@ -52,6 +52,10 @@ all within the existing cloud deadline.
 Setting `AI_BACKUP_MODEL=groq:<model-id>` turns on the full chain, Gemini →
 Groq → local Gemma, for every temporary failure, with one time budget per
 request. See ["Full chain"](../docs/gemini.md#full-chain-gemini--groq--local-gemma).
+The Gemini Compose overlay gives short Groq HTTP failures one bounded retry
+before using Gemma, and separates Groq's short temporary-failure cooldown from
+its quota pause. It also passes the cloud timeouts from your private environment
+file; the total request deadlines and daily cloud cap stay unchanged.
 See [the Gemini setup and verification guide](../docs/gemini.md) for private
 key setup, deadlines, quality checks and measured-latency evaluations.
 
