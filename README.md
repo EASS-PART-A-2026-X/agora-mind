@@ -543,7 +543,7 @@ The full review, with links to the code, is in [docs/security.md](docs/security.
 | EX3 | Continuous integration | [CI/CD](#cicd). Latest green `main` run checked on 1 January 2027: [CI run](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/runs/53149905969), commit `76e62bf`. [All runs](https://github.com/EASS-PART-A-2026-X/agora-mind/actions/workflows/ci.yml?query=branch%3Amain) |
 | EX3 | Three merged upstream pull requests | [Four merged](#open-source-contributions) |
 | EX3 | Narrated product demo in English | Pending |
-| EX3 | Individual understanding note | Pending |
+| EX3 | Individual understanding note | [My understanding of the project](#my-understanding-of-the-project) |
 
 The linked CI run verifies its recorded commit, not later local edits or the
 manual Extended checks workflow. The commands above describe the current
@@ -567,6 +567,44 @@ trying a different answer from a past round, and coaching based on the saved
 conversation and offers. I ran test suites and checked the app in my browser.
 I also used model reviews to look for edge cases. Those reviews support the
 checks; they do not replace tests or my understanding of the code.
+
+## My understanding of the project
+
+My main focus in Agora Mind was the user experience, application logic,
+PostHog analytics and deployment. I used AI tools to help develop these parts,
+and I understand how they connect to the rest of the system.
+
+The project separates the interface, backend and AI service. The interface
+shows the conversation and sends requests. The backend checks those requests,
+applies the negotiation rules and saves the data. The AI service rates
+arguments, writes the counterpart's replies and gives coaching feedback.
+
+An important design choice is that the backend controls the numbers. The AI
+rates an argument, but the backend decides whether the offer changes and by
+how much. The model cannot choose a new price or go beyond the counterpart's
+hidden limit. Pydantic checks the structure of requests and responses, while
+Pydantic AI connects the agents to the models and supports output validation.
+
+I understand why the project needs backup models. A cloud provider can become
+unavailable, reach a quota or respond too slowly. When configured, the system
+can try Gemini, then Groq, then local Gemma. The local model gives another
+option, but it can be slower and can also fail.
+
+PostHog helps me understand the practice flow: whether people start, finish,
+request feedback or try another answer. It records selected events and
+categories without collecting the negotiation text. These measurements show
+how people use the app; they do not prove that their negotiation skills
+improved.
+
+For deployment, Vercel hosts the React interface and an API forwarding
+function. The backend, database and AI service run on my Mac, reached through
+Tailscale Funnel. This means the public demo depends on my computer and
+internet connection.
+
+I also understand the difference between testing and deployment. CI checks
+code, tests and builds, while publishing the demo is a separate manual step.
+Tests with fake model responses check application behavior; real-model
+evaluations are needed to assess the AI's output quality.
 
 ## Known limitations
 
